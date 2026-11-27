@@ -597,6 +597,9 @@ function Tile({
   const blocked = useVoice((s) => s.h265Blocked[p.identity]);
   const setWatching = useVoice((s) => s.setWatching);
   const shareFps = useVoice((s) => s.shareSettings.fps);
+  const shareIsScreen = useVoice((s) => s.shareIsScreen);
+  const showOwnScreen = useVoice((s) => s.showOwnScreen);
+  const setShowOwnScreen = useVoice((s) => s.setShowOwnScreen);
   const ref = useRef<HTMLDivElement>(null);
   const [isFullscreen, setFullscreen] = useState(false);
   const [showStats, setShowStats] = useState(false);
@@ -621,6 +624,7 @@ function Tile({
     const pub = p.getTrackPublication(Track.Source.ScreenShare);
     const track = pub?.track as LocalTrack | RemoteTrack | undefined;
     const canView = isLocal || watching;
+    const hideOwn = isLocal && shareIsScreen && !showOwnScreen;
     const watcherPeople = (viewers ?? []).map((t) => {
       const member = detail.members.find((m) => m.id === t.participant.identity);
       return {
@@ -640,6 +644,26 @@ function Tile({
       >
         {!isLocal && watching && blocked ? (
           <H265Help identity={p.identity} diagnosis={blocked} compact={!focused} onExpand={onClick} />
+        ) : hideOwn ? (
+          // a própria tela inteira: o Concord está dentro dela, e a prévia aqui viraria um túnel infinito
+          <div className={cx('flex h-full flex-col items-center justify-center bg-surface-2 text-center', compact ? 'gap-2 p-3' : 'gap-3 p-6')}>
+            <MonitorUp size={focused ? 44 : 28} className="text-accent" />
+            <p className={cx('font-display font-bold', compact ? 'text-base' : 'text-lg')}>Sua tela está no ar</p>
+            {!compact && (
+              <p className="max-w-sm text-sm text-fg-muted">
+                A prévia fica escondida porque o Concord está dentro da tela que você transmite: mostrar aqui cria um túnel infinito, e quem assiste vê o efeito também.
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowOwnScreen(true);
+              }}
+            >
+              <Eye size={16} /> Mostrar mesmo assim
+            </Button>
+          </div>
         ) : canView && track ? (
           <ZoomableVideo track={track} />
         ) : canView ? (
@@ -695,6 +719,11 @@ function Tile({
             <OverlayButton label="Estatísticas" active={showStats} onClick={() => setShowStats(!showStats)}>
               <Activity size={16} />
             </OverlayButton>
+            {isLocal && shareIsScreen && showOwnScreen && (
+              <OverlayButton label="Esconder a prévia (evita o túnel infinito)" onClick={() => setShowOwnScreen(false)}>
+                <EyeOff size={16} />
+              </OverlayButton>
+            )}
             {!isLocal && (
               <OverlayButton label="Parar de assistir" onClick={() => setWatching(p.identity, false)}>
                 <EyeOff size={16} />

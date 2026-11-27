@@ -128,6 +128,14 @@ interface VoiceStore {
   /** sem ouvir ninguém por decisão do servidor (o Mecenas do contrato): o LiveKit nem entrega o som */
   serverDeafened: boolean;
   /**
+   * Transmitindo a tela inteira (não uma janela): o próprio Concord está dentro da imagem, então mostrar a prévia
+   * aqui cria um túnel infinito (mouses repetidos e, em tela cheia, a imagem esverdeando com rastro), que quem
+   * assiste também vê. A prévia começa escondida; showOwnScreen é a escolha de mostrar mesmo assim.
+   */
+  shareIsScreen: boolean;
+  showOwnScreen: boolean;
+  setShowOwnScreen: (show: boolean) => void;
+  /**
    * Papel no palco (sala em modo apresentação): 'host' modera, 'speaker' foi chamado ao palco, 'audience' só
    * ouve (o LiveKit recusa microfone, câmera e tela). null numa sala comum.
    */
@@ -666,7 +674,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
         if (pub.source === Track.Source.ScreenShare) {
           void stopDesktopShareAudio();
           clearInterval(codecPoll);
-          set({ shareCodec: null, codecRequests: [] });
+          set({ shareCodec: null, codecRequests: [], shareIsScreen: false, showOwnScreen: false });
           // Não foi o "parar" do Concord: o navegador ou o sistema encerrou a captura (botão "Parar de compartilhar"
           // do navegador, a janela capturada fechou ou foi recriada — jogo trocando de tela cheia —, o macOS
           // retirou a permissão). O navegador não deixa voltar sozinho (precisa de um clique); o aviso oferece.
@@ -770,6 +778,8 @@ export const useVoice = create<VoiceStore>((set, get) => {
     serverMuted: false,
     serverDeafened: false,
     stage: null,
+    shareIsScreen: false,
+    showOwnScreen: false,
     speaking: {},
     watching: {},
     recordingScreens: null,
@@ -972,7 +982,9 @@ export const useVoice = create<VoiceStore>((set, get) => {
           },
           screenPublishOptions(settings, preset, codec),
         );
-        set({ shareCodec: codec, codecRequests: [] });
+        // tela inteira ou janela: no app desktop vem do seletor; no navegador, do que a pessoa escolheu nele
+        const surface = (lp.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack.getSettings() as { displaySurface?: string } | undefined)?.displaySurface;
+        set({ shareCodec: codec, codecRequests: [], shareIsScreen: desktopShare ? sourceId!.startsWith('screen:') : surface === 'monitor', showOwnScreen: false });
         watchShareCodec();
         syncLocalFlags();
         void warnIfSoftwareEncoding(lp.getTrackPublication(Track.Source.ScreenShare)?.track, preset.height > 720 || fps > 30);
@@ -1004,7 +1016,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
         stoppingShare = false;
       }
       clearInterval(codecPoll);
-      set({ shareCodec: null, codecRequests: [] });
+      set({ shareCodec: null, codecRequests: [], shareIsScreen: false, showOwnScreen: false });
       syncLocalFlags();
     },
 
@@ -1244,6 +1256,8 @@ export const useVoice = create<VoiceStore>((set, get) => {
       if (!r.ok) return toast.error(r.error ?? 'Não deu para silenciar a sala.');
       toast.success(r.count ? `${r.count} ${r.count === 1 ? 'microfone silenciado' : 'microfones silenciados'}.` : 'Ninguém mais estava com o microfone ligado.');
     },
+
+    setShowOwnScreen: (show) => set({ showOwnScreen: show }),
 
     resync: () => {
       const { status, channelId } = get();
