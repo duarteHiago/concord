@@ -1,4 +1,4 @@
-import { Clapperboard, Gamepad2, Image as ImageIcon, Maximize2, MicOff, PhoneOff, RotateCcw, Shield, Smartphone, Sparkles, Star, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import { Clapperboard, Gamepad2, Image as ImageIcon, Maximize2, MicOff, PhoneOff, RotateCcw, Shield, Smartphone, Sparkles, Star, Video, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { create } from 'zustand';
@@ -12,6 +12,7 @@ import { EFFECTS } from '../lib/voiceEffects';
 import { useApp } from '../store/app';
 import { toast } from '../store/toast';
 import { DirectorBody } from './Director';
+import { usePhoneCam } from './PhoneCamera';
 import { REACTIONS } from './Reactions';
 import { Avatar, cx } from './ui';
 
@@ -505,8 +506,16 @@ function DeckInner() {
             <div className="truncate text-[15px] font-bold">{channel?.name ?? 'Controle'}</div>
             <div className="truncate text-[11px] text-fg-muted">{detail ? detail.server.name : 'Concord'}</div>
           </div>
+          {/* a câmera do celular vira a da call (tela própria, em pé) */}
+          <button
+            type="button"
+            onClick={() => usePhoneCam.getState().set(true)}
+            className="ml-auto flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-surface-3 px-3 text-xs font-bold"
+          >
+            <Video size={15} /> Câmera
+          </button>
           {people.length > 0 && (
-            <div className="ml-auto flex -space-x-2" aria-label={`${people.length} na sala`}>
+            <div className="flex -space-x-2" aria-label={`${people.length} na sala`}>
               {people.slice(0, 6).map((m) => (
                 <span key={m.id} className="rounded-full ring-2 ring-surface-1">
                   <Avatar name={memberName(m)} color={m.avatarColor} src={m.avatarUrl} size={26} />

@@ -42,6 +42,23 @@ export async function createVoiceToken(o: TokenOptions): Promise<string> {
   return at.toJwt();
 }
 
+/**
+ * Token do celular-câmera da conta (ver shared/phoneCamera.ts): só publica a câmera e não recebe nada (o som e o
+ * vídeo da sala continuam no PC). Curto como o de entrar: o LiveKit renova para quem já está dentro.
+ */
+export async function createPhoneCamToken(o: { roomName: string; identity: string; name: string; metadata: string }): Promise<string> {
+  const at = new AccessToken(config.livekit.apiKey, config.livekit.apiSecret, { identity: o.identity, name: o.name, metadata: o.metadata, ttl: '10m' });
+  at.addGrant({
+    room: o.roomName,
+    roomJoin: true,
+    canSubscribe: false,
+    canPublish: true,
+    canPublishData: false,
+    canPublishSources: [TrackSource.CAMERA],
+  });
+  return at.toJwt();
+}
+
 /** Troca as permissões de quem já está na sala (o LiveKit troca todas de uma vez). */
 export async function updateVoicePermission(roomName: string, identity: string, o: Grant) {
   try {

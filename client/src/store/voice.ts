@@ -20,6 +20,7 @@ import {
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { P, has } from '../../../shared/permissions.ts';
+import { phoneCamOwner } from '../../../shared/phoneCamera.ts';
 import { api } from '../lib/api';
 import { desktop, desktopInfo, startDesktopAudio, type DesktopAudio } from '../lib/desktop';
 import { closePopout } from '../lib/popout';
@@ -587,13 +588,14 @@ export const useVoice = create<VoiceStore>((set, get) => {
 
   function wireRoom(room: Room) {
     room
-      .on(RoomEvent.ParticipantConnected, () => {
-        playSound('peerJoin');
+      .on(RoomEvent.ParticipantConnected, (p) => {
+        // o celular-câmera de alguém não é gente chegando: sem o som de entrada
+        if (!phoneCamOwner(p.identity)) playSound('peerJoin');
         syncSubscriptions();
         bump();
       })
       .on(RoomEvent.ParticipantDisconnected, (p) => {
-        playSound('peerLeave');
+        if (!phoneCamOwner(p.identity)) playSound('peerLeave');
         clearTimeout(pendingUnwatch.get(p.identity));
         pendingUnwatch.delete(p.identity);
         clearBlocked(p.identity);

@@ -292,6 +292,8 @@ export interface VoiceState {
   stage?: 'host' | 'speaker' | 'audience' | null;
   /** na plateia, pedindo a vez */
   hand?: boolean;
+  /** câmera do celular ligada no lugar da do computador */
+  phoneCamera?: boolean;
 }
 
 // ---- Contratos de Mecenato (ver server/src/contracts.ts e shared/contracts.ts)

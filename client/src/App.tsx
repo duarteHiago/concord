@@ -38,6 +38,7 @@ import { MobileBottomNav } from './components/MobileNav';
 import { useMobile } from './lib/mobile';
 import { useDevStatsPublisher } from './lib/devStats';
 import { DeckScreen } from './components/Deck';
+import { PhoneCameraScreen } from './components/PhoneCamera';
 import { DirectorRemote, DirectorWindowHost } from './components/Director';
 import { setMotionPref } from './lib/motion';
 import { useVoice } from './store/voice';
@@ -175,6 +176,7 @@ function MainApp() {
       {me && <NudgeCard />}
       {me && <DirectorWindowHost />}
       {me && !remote && <DeckScreen />}
+      {me && !remote && <PhoneCameraScreen />}
       {me && <NudgeMessageToast />}
       {me && <GameOverlay />}
       {me && <ClipToast />}

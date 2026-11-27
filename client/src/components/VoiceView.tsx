@@ -1,6 +1,8 @@
 import { Track, type LocalTrack, type Participant, type RemoteTrack } from 'livekit-client';
 import { useMobile } from '../lib/mobile';
 import { DeckQrButton } from './Deck';
+import { PhoneCameraQrButton } from './PhoneCamera';
+import { phoneCamIdentity, phoneCamOwner } from '../../../shared/phoneCamera.ts';
 import { RecordingControls, RecordingPill } from './Director';
 import {
   Activity,
@@ -146,6 +148,7 @@ export function VoiceView({ channel }: { channel: Channel }) {
             <RecordingControls detail={detail} channel={channel} />
             {canChat && <SearchButton />}
             <DeckQrButton />
+            <PhoneCameraQrButton />
             <JamButton detail={detail} channel={channel} />
             {status === 'connected' && <ConnectionQuality onlyWhenBad={mobile} />}
             {canChat && (
@@ -414,7 +417,8 @@ function Stage({ detail, only }: { detail: ServerDetail; only: Set<string> | nul
   };
   if (!room) return null;
 
-  const everyone: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
+  // o celular-câmera de alguém não é uma pessoa a mais: o vídeo dele entra no quadro da dona (cameraOf)
+  const everyone: Participant[] = [room.localParticipant, ...[...room.remoteParticipants.values()].filter((p) => !phoneCamOwner(p.identity))];
   const participants = only ? everyone.filter((p) => only.has(p.identity)) : everyone;
   const tiles = buildTiles(participants);
   if (only && !tiles.length) {
@@ -510,6 +514,14 @@ function Stage({ detail, only }: { detail: ServerDetail; only: Set<string> | nul
   );
 }
 
+/** Câmera de alguém na sala: a do próprio aparelho ou, se não estiver ligada, a do celular da pessoa. */
+function cameraOf(p: Participant): { track: LocalTrack | RemoteTrack | undefined; phone: boolean } {
+  const own = p.getTrackPublication(Track.Source.Camera);
+  if (own && !own.isMuted && own.track) return { track: own.track as LocalTrack | RemoteTrack, phone: false };
+  const cam = useVoice.getState().room?.remoteParticipants.get(phoneCamIdentity(p.identity))?.getTrackPublication(Track.Source.Camera);
+  return cam && !cam.isMuted && cam.track ? { track: cam.track as RemoteTrack, phone: true } : { track: undefined, phone: false };
+}
+
 function useMemberInfo(detail: ServerDetail, p: Participant) {
   const member = detail.members.find((m) => m.id === p.identity);
   return {
@@ -532,8 +544,7 @@ function Bubble({ detail, tile }: { detail: ServerDetail; tile: TileInfo }) {
   const micPub = p.getTrackPublication(Track.Source.Microphone);
   const muted = !micPub || micPub.isMuted;
   const deafened = useDeafened(detail.server.id, p.identity);
-  const camPub = p.getTrackPublication(Track.Source.Camera);
-  const camTrack = camPub && !camPub.isMuted ? (camPub.track as LocalTrack | RemoteTrack | undefined) : undefined;
+  const { track: camTrack, phone } = cameraOf(p);
 
   return (
     <button
@@ -542,7 +553,7 @@ function Bubble({ detail, tile }: { detail: ServerDetail; tile: TileInfo }) {
       className="flex shrink-0 flex-col items-center gap-1.5"
     >
       <span className={cx('relative block h-16 w-16 overflow-hidden rounded-full ring-4 transition-shadow', speaking && !muted ? 'ring-accent' : 'ring-surface-1')}>
-        {camTrack ? <VideoEl track={camTrack} fit="cover" mirror={tile.isLocal} /> : <Avatar name={name} color={color} src={avatarUrl} frame={frame} size={64} />}
+        {camTrack ? <VideoEl track={camTrack} fit="cover" mirror={tile.isLocal && !phone} /> : <Avatar name={name} color={color} src={avatarUrl} frame={frame} size={64} />}
       </span>
       <span className="flex max-w-24 items-center gap-1 rounded-full bg-surface-1/85 px-2.5 py-0.5 text-xs font-bold backdrop-blur">
         {muted && <MicOff size={11} className="shrink-0 text-danger" />}
@@ -706,8 +717,7 @@ function Tile({
     );
   }
 
-  const camPub = p.getTrackPublication(Track.Source.Camera);
-  const camTrack = camPub && !camPub.isMuted ? (camPub.track as LocalTrack | RemoteTrack | undefined) : undefined;
+  const { track: camTrack, phone: phoneCam } = cameraOf(p);
   const micPub = p.getTrackPublication(Track.Source.Microphone);
   const muted = !micPub || micPub.isMuted;
 
@@ -726,7 +736,7 @@ function Tile({
       className={cx('relative flex cursor-pointer items-center justify-center overflow-hidden bg-surface-2 transition-shadow', shape, speaking && !muted && 'ring-4 ring-accent')}
     >
       {camTrack ? (
-        <VideoEl track={camTrack} fit={focused ? 'contain' : 'cover'} mirror={isLocal} />
+        <VideoEl track={camTrack} fit={focused ? 'contain' : 'cover'} mirror={isLocal && !phoneCam} />
       ) : (
         <Avatar name={name} color={color} src={avatarUrl} frame={frame} size={focused ? 128 : compact ? 52 : 84} speaking={speaking && !muted} />
       )}
