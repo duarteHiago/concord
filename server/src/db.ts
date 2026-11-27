@@ -422,7 +422,7 @@ db.exec(`
   -- antispam do servidor e quarentena (ver antispam.ts)
   CREATE TABLE IF NOT EXISTS antispam_settings (
     server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
-    enabled INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
     sensitivity TEXT NOT NULL DEFAULT 'normal' CHECK (sensitivity IN ('low', 'normal', 'high')),
     quarantine_minutes INTEGER NOT NULL DEFAULT 0,
     exempt_role_ids TEXT NOT NULL DEFAULT '[]'

@@ -83,7 +83,7 @@ function SettingsForm({ detail }: { detail: ServerDetail }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 rounded-xl bg-surface-1 p-4">
         <div>
-          <div className="font-semibold">Ligar o antispam</div>
+          <div className="font-semibold">Antispam ligado</div>
           <div className="text-xs text-fg-muted">O dono, quem modera (apaga mensagens ou expulsa) e os bots ficam sempre de fora.</div>
         </div>
         <Toggle checked={s.enabled} disabled={saving} onChange={(enabled) => void save({ ...s, enabled })} />

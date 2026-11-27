@@ -1,4 +1,4 @@
-// Antispam do servidor: vem desligado; ligado, quem dispara mensagens vai para a quarentena (lê, mas não
+// Antispam do servidor: vem ligado (o dono pode desligar); quem dispara mensagens vai para a quarentena (lê, mas não
 // escreve), o disparo some, a moderação é avisada e pode liberar. Dono, moderação e cargos isentos ficam de fora.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -43,9 +43,10 @@ async function setup(antispam: Record<string, unknown> | null = { enabled: true,
 }
 
 describe('antispam', () => {
-  it('vem desligado: rajada não põe ninguém na quarentena', async () => {
+  it('vem ligado em servidor novo, e desligado não põe ninguém na quarentena', async () => {
     const { owner, member, serverId, text } = await setup(null);
-    assert.equal((await owner.get(`/servers/${serverId}/antispam`)).body.enabled, false);
+    assert.equal((await owner.get(`/servers/${serverId}/antispam`)).body.enabled, true);
+    assert.equal((await owner.put(`/servers/${serverId}/antispam`, { enabled: false, sensitivity: 'normal', quarantineMinutes: 0, exemptRoleIds: [] })).status, 200);
     for (let i = 0; i < 8; i++) assert.equal((await member.post(`/channels/${text[0]}/messages`, { content: `oi ${i}` })).status, 200);
     assert.deepEqual((await owner.get(`/servers/${serverId}/quarantine`)).body, []);
   });

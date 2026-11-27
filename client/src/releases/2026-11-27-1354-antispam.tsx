@@ -34,7 +34,7 @@ export default {
     {
       kicker: 'Moderação',
       title: 'Spam some antes do estrago',
-      text: 'Ligue o antispam nas configurações do servidor. Quem dispara a mesma mensagem pelos canais, manda rajadas ou espalha convites de outros lugares vai para a quarentena: continua lendo, mas não escreve. As mensagens somem, a moderação recebe um aviso e decide se libera, expulsa ou bane.',
+      text: 'Todo servidor agora vem com antispam. Quem dispara a mesma mensagem pelos canais, manda rajadas ou espalha convites de outros lugares vai para a quarentena: continua lendo, mas não escreve. As mensagens somem, a moderação recebe um aviso e decide se libera, expulsa ou bane. Dá para ajustar ou desligar nas configurações do servidor.',
       art: AntispamArt,
     },
   ],

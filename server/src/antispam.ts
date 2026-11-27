@@ -1,5 +1,5 @@
 // Antispam do servidor: pega conta comprometida ou pessoa mal-intencionada disparando mensagens antes do
-// estrago. Cada servidor liga (vem desligado), escolhe a sensibilidade, quanto tempo dura a quarentena e quais
+// estrago. Vem ligado em todo servidor (o dono pode desligar), e cada um escolhe a sensibilidade, quanto tempo dura a quarentena e quais
 // cargos ficam de fora. Quem é pego vai para a quarentena: continua lendo e ouvindo, mas não escreve, não fala,
 // não transmite nem convida ninguém (a máscara entra em access.ts). As mensagens do disparo somem e a moderação
 // é avisada (api.ts), e decide na aba Quarentena: liberar, expulsar ou banir.
@@ -33,7 +33,8 @@ export function antispamSettings(serverId: string): AntispamSettings {
     // vazio
   }
   return {
-    enabled: !!row?.enabled,
+    // vem ligado: servidor sem configuração salva está protegido (o dono pode desligar)
+    enabled: row ? !!row.enabled : true,
     sensitivity: row?.sensitivity ?? 'normal',
     quarantineMinutes: row?.quarantine_minutes ?? 0,
     exemptRoleIds: Array.isArray(exempt) ? exempt.filter((x) => typeof x === 'string') : [],
