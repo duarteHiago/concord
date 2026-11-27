@@ -5,7 +5,7 @@ import { channelPermissions, getChannel } from './access.ts';
 import { config } from './config.ts';
 import { all, get, type ChannelRow } from './db.ts';
 import { botUserId, touchSession, verifySession } from './http.ts';
-import { removeFromRoom, updateVoicePermission, voiceParticipants } from './livekit.ts';
+import { TrackSource, muteTracks, removeFromRoom, updateVoicePermission, voiceParticipants } from './livekit.ts';
 import { socketEvents, timedSocket } from './metrics.ts';
 import { inPlaza, isPeeking, lobbyServerOf, plazaLeaveServer, plazaMembersChanged, registerPlaza, setupPlaza } from './plaza.ts';
 
@@ -23,6 +23,31 @@ export interface VoiceState {
   serverDeafened: boolean;
   /** gravando a sala no próprio aparelho (nada vem para o servidor; só o aviso, para todos verem o selo) */
   recording: boolean;
+  /**
+   * Papel no palco (sala em modo apresentação): 'host' modera e sempre fala, 'speaker' foi chamado ao palco,
+   * 'audience' só ouve. null numa sala comum.
+   */
+  stage: 'host' | 'speaker' | 'audience' | null;
+  /** na plateia, pedindo a vez */
+  hand: boolean;
+}
+
+// ---- Palco (modo apresentação)
+// Numa sala com palco, só quem modera (quem pode "Silenciar membros" ali, o que dá para liberar por cargo nas
+// permissões da sala) e quem a moderação chamou ao palco falam, ligam a câmera ou transmitem. A trava vale no
+// LiveKit (por onde passa o áudio): a plateia recebe um token sem microfone, câmera e tela, então nem um app
+// modificado fura. Quem está na plateia pode levantar a mão; a moderação chama, tira do palco e silencia todos.
+
+/** Papel de alguém numa sala: quem modera é 'host'; os outros, 'speaker' se foram chamados ao palco. */
+export function stageRole(channel: ChannelRow, perms: number, onStage: boolean): VoiceState['stage'] {
+  if (!channel.stage) return null;
+  if (has(perms, P.MUTE_MEMBERS)) return 'host';
+  return onStage ? 'speaker' : 'audience';
+}
+
+/** Permissões que valem na sala: a plateia do palco não fala nem transmite. */
+export function stagePerms(channel: ChannelRow, perms: number, onStage: boolean) {
+  return stageRole(channel, perms, onStage) === 'audience' ? perms & ~(P.SPEAK | P.STREAM) : perms;
 }
 
 let io: Server;
@@ -188,16 +213,56 @@ export function dropVoice(userId: string, reason: string) {
 function syncVoicePermission(v: VoiceState) {
   let perms = 0;
   try {
-    perms = channelPermissions(getChannel(v.channelId), v.userId);
+    const channel = getChannel(v.channelId);
+    const all = channelPermissions(channel, v.userId);
+    // o papel no palco acompanha as permissões (um cargo de moderação dado ou tirado no meio da apresentação)
+    v.stage = stageRole(channel, all, v.stage === 'speaker');
+    perms = stagePerms(channel, all, v.stage === 'speaker');
   } catch {
     // sala apagada: sem permissão nenhuma
   }
-  return updateVoicePermission(v.channelId, v.userId, { perms, serverMuted: v.serverMuted, serverDeafened: v.serverDeafened });
+  return updateVoicePermission(v.channelId, v.userId, { perms, serverMuted: v.serverMuted, serverDeafened: v.serverDeafened }).then(() => perms);
+}
+
+/** Troca o papel no palco e avisa o app da pessoa (que liga ou desliga o microfone, a câmera e a tela). */
+async function syncStage(v: VoiceState, before = v.stage) {
+  const permissions = await syncVoicePermission(v);
+  if (v.stage === 'audience') {
+    v.muted = true;
+    v.camera = false;
+    v.streaming = false;
+  } else {
+    v.hand = false;
+  }
+  io.to(v.socketId).emit('voice:stage', { stage: v.stage, permissions, promoted: before === 'audience' && v.stage === 'speaker' });
 }
 
 /** As permissões de quem está nas salas do servidor mudaram (exigências de confiança): o LiveKit acompanha. */
 export function resyncServerVoice(serverId: string) {
-  for (const v of voice.values()) if (v.serverId === serverId) void syncVoicePermission(v);
+  const here = [...voice.values()].filter((v) => v.serverId === serverId);
+  void Promise.all(
+    here.map(async (v) => {
+      const before = v.stage;
+      if (v.stage) await syncStage(v);
+      else await syncVoicePermission(v);
+      return before !== v.stage;
+    }),
+  ).then((changed) => changed.some(Boolean) && broadcastVoice(serverId));
+}
+
+/** O modo apresentação da sala foi ligado ou desligado: todo mundo nela volta ao começo (plateia ou sala comum). */
+export async function stageChanged(channelId: string) {
+  const inRoom = [...voice.values()].filter((v) => v.channelId === channelId);
+  for (const v of inRoom) {
+    // 'audience' aqui faz o syncStage recalcular sem manter ninguém no palco; quem modera continua 'host'
+    v.stage = 'audience';
+    v.hand = false;
+    const was = v.muted;
+    await syncStage(v);
+    // sala voltou a ser comum: o microfone continua como a pessoa deixou (o app liga de novo se ela falava)
+    if (!v.stage) v.muted = was;
+  }
+  if (inRoom.length) broadcastVoice(inRoom[0].serverId);
 }
 
 export async function setServerMute(serverId: string, userId: string, muted: boolean) {
@@ -431,7 +496,7 @@ export function liveStats() {
   };
 }
 
-const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:codec-fail', 'voice:codec-request', 'reaction', 'activity:set', 'typing', 'dev:ping', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
+const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
   'plaza:hall',
   'plaza:stairs',
   'plaza:room', 'plaza:table', 'plaza:drink', 'plaza:peek', 'plaza:peek-renew', 'plaza:peek-stop', 'plaza:close-table', 'app:visible']);
@@ -570,12 +635,15 @@ export function setupRealtime(httpServer: HttpServer) {
         }
         const serverMuted = isServerMuted(channel.server_id, userId);
         const serverDeafened = isServerDeafened(channel.server_id, userId);
+        // voltou para a mesma sala (a conexão caiu e voltou): continua no palco se estava
+        const keepStage = prev?.channelId === channel.id && prev.stage === 'speaker';
+        const stage = stageRole(channel, perms, keepStage);
         voice.set(userId, {
           userId,
           serverId: channel.server_id,
           channelId: channel.id,
           socketId: socket.id,
-          muted: serverMuted || !has(perms, P.SPEAK),
+          muted: serverMuted || !has(stagePerms(channel, perms, keepStage), P.SPEAK),
           deafened: serverDeafened,
           streaming: false,
           camera: false,
@@ -583,13 +651,18 @@ export function setupRealtime(httpServer: HttpServer) {
           serverDeafened,
           // trocar de sala para a gravação: o consentimento é por sala, quem grava liga de novo
           recording: false,
+          stage,
+          hand: false,
         });
         // entrou numa sala: conta como atividade (a sala AFK começa a contar daqui)
         lastActive.set(userId, Date.now());
         if (prev && prev.serverId !== channel.server_id) broadcastVoice(prev.serverId);
         broadcastVoice(channel.server_id);
         // já entra silenciado: o app não tenta ligar o microfone (o LiveKit recusaria) e mostra o aviso certo
-        ack?.({ ok: true, serverDeafened, serverMuted });
+        ack?.({ ok: true, serverDeafened, serverMuted, stage });
+        // sala com palco: o LiveKit fica igual ao papel de agora (quem voltou de uma queda pode ter ficado com
+        // a permissão de antes)
+        if (stage) void syncStage(voice.get(userId)!);
       } catch (err) {
         ack?.({ ok: false, error: (err as Error).message });
       }
@@ -598,10 +671,12 @@ export function setupRealtime(httpServer: HttpServer) {
     socket.on('voice:update', (data: Partial<Pick<VoiceState, 'muted' | 'deafened' | 'streaming' | 'camera'>>) => {
       const v = voice.get(userId);
       if (!v || v.socketId !== socket.id) return;
-      if (typeof data.muted === 'boolean') v.muted = data.muted || v.serverMuted;
+      // a plateia do palco não fala nem transmite (o LiveKit já recusa; aqui a sala também não mostra)
+      const audience = v.stage === 'audience';
+      if (typeof data.muted === 'boolean') v.muted = data.muted || v.serverMuted || audience;
       if (typeof data.deafened === 'boolean') v.deafened = data.deafened || v.serverDeafened;
-      if (typeof data.streaming === 'boolean') v.streaming = data.streaming;
-      if (typeof data.camera === 'boolean') v.camera = data.camera;
+      if (typeof data.streaming === 'boolean') v.streaming = data.streaming && !audience;
+      if (typeof data.camera === 'boolean') v.camera = data.camera && !audience;
       // mexer no microfone, no fone ou transmitir é atividade (sala AFK)
       lastActive.set(userId, Date.now());
       broadcastVoice(v.serverId);
@@ -637,6 +712,70 @@ export function setupRealtime(httpServer: HttpServer) {
       v.recording = data.recording;
       broadcastVoice(v.serverId);
       ack?.({ ok: true });
+    });
+
+    // ---- Palco: levantar a mão, chamar ao palco, tirar do palco e silenciar todos
+    const stageOf = () => {
+      const v = voice.get(userId);
+      if (!v || v.socketId !== socket.id || !v.stage) return null;
+      try {
+        const channel = getChannel(v.channelId);
+        return channel.stage ? { v, channel } : null;
+      } catch {
+        return null;
+      }
+    };
+    let handToggles: number[] = [];
+    socket.on('stage:hand', (data: { raised?: unknown }, ack?: (r: unknown) => void) => {
+      const ctx = stageOf();
+      if (!ctx || typeof data?.raised !== 'boolean') return ack?.({ ok: false, error: 'Você não está numa sala com palco' });
+      if (ctx.v.stage !== 'audience') return ack?.({ ok: false, error: 'Você já está no palco' });
+      const now = Date.now();
+      handToggles = handToggles.filter((t) => now - t < 60_000);
+      if (handToggles.length >= 10) return ack?.({ ok: false, error: 'Calma: espere um pouco para levantar a mão de novo.' });
+      handToggles.push(now);
+      if (ctx.v.hand === data.raised) return ack?.({ ok: true });
+      ctx.v.hand = data.raised;
+      broadcastVoice(ctx.v.serverId);
+      if (data.raised) {
+        for (const other of voice.values()) {
+          if (other.channelId === ctx.v.channelId && other.stage === 'host') io.to(other.socketId).emit('stage:hand-raised', { userId });
+        }
+      }
+      ack?.({ ok: true });
+    });
+
+    // chamar ao palco (onStage true) ou tirar (false); qualquer um pode sair do palco por conta própria
+    socket.on('stage:set', async (data: { userId?: unknown; onStage?: unknown }, ack?: (r: unknown) => void) => {
+      const ctx = stageOf();
+      if (!ctx || typeof data?.userId !== 'string' || typeof data.onStage !== 'boolean') return ack?.({ ok: false, error: 'Você não está numa sala com palco' });
+      const self = data.userId === userId;
+      if (!(self && !data.onStage) && ctx.v.stage !== 'host') return ack?.({ ok: false, error: 'Só a moderação da sala chama ou tira gente do palco' });
+      const target = voice.get(data.userId);
+      if (!target || target.channelId !== ctx.v.channelId) return ack?.({ ok: false, error: 'Essa pessoa não está nesta sala' });
+      if (target.stage === 'host') return ack?.({ ok: false, error: 'Quem modera a sala já fala no palco' });
+      if ((target.stage === 'speaker') === data.onStage) return ack?.({ ok: true });
+      const was = target.stage;
+      target.stage = data.onStage ? 'speaker' : 'audience';
+      await syncStage(target, was);
+      broadcastVoice(target.serverId);
+      ack?.({ ok: true });
+    });
+
+    // silencia o microfone de todo mundo na sala, menos o de quem pediu (quem está no palco pode religar o seu)
+    socket.on('stage:mute-all', async (_data: unknown, ack?: (r: unknown) => void) => {
+      const ctx = stageOf();
+      if (!ctx || ctx.v.stage !== 'host') return ack?.({ ok: false, error: 'Só a moderação da sala silencia todos' });
+      let count = 0;
+      for (const other of [...voice.values()]) {
+        if (other.channelId !== ctx.v.channelId || other.userId === userId || other.muted) continue;
+        other.muted = true;
+        count++;
+        io.to(other.socketId).emit('stage:muted', { by: userId });
+        await muteTracks(other.channelId, other.userId, [TrackSource.MICROPHONE]);
+      }
+      broadcastVoice(ctx.v.serverId);
+      ack?.({ ok: true, count });
     });
 
     socket.on('voice:leave', () => {

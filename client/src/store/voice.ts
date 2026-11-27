@@ -36,7 +36,13 @@ async function voiceBlockMessage(serverId: string | null, channelId: string | nu
   // import dinâmico: o store do app importa este
   const { useApp } = await import('./app');
   const channel = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId);
-  return trustBlockMessage(channel, action) ?? fallback;
+  const trust = trustBlockMessage(channel, action);
+  if (trust) return trust;
+  // palco: a plateia não fala nem transmite
+  if (channel?.stage && useVoice.getState().stage === 'audience') {
+    return action === 'speak' ? 'Na apresentação, só quem está no palco fala. Levante a mão para pedir a vez.' : 'Na apresentação, só quem está no palco liga a câmera ou transmite.';
+  }
+  return fallback;
 }
 
 export interface SharePreset {
@@ -120,6 +126,17 @@ interface VoiceStore {
   serverMuted: boolean;
   /** sem ouvir ninguém por decisão do servidor (o Mecenas do contrato): o LiveKit nem entrega o som */
   serverDeafened: boolean;
+  /**
+   * Papel no palco (sala em modo apresentação): 'host' modera, 'speaker' foi chamado ao palco, 'audience' só
+   * ouve (o LiveKit recusa microfone, câmera e tela). null numa sala comum.
+   */
+  stage: 'host' | 'speaker' | 'audience' | null;
+  /** levanta ou baixa a mão na plateia */
+  raiseHand: (raised: boolean) => Promise<void>;
+  /** chama alguém ao palco ou tira (a própria pessoa pode descer) */
+  setOnStage: (userId: string, onStage: boolean) => Promise<void>;
+  /** silencia o microfone de todo mundo na sala, menos o seu */
+  muteAll: () => Promise<void>;
   speaking: Record<string, true>;
   watching: Record<string, true>;
   /**
@@ -554,6 +571,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
       cameraOn: false,
       sharing: false,
       serverMuted: false,
+      stage: null,
       ...(get().serverDeafened ? { serverDeafened: false, deafened: deafBeforeServer } : {}),
       speaking: {},
       watching: {},
@@ -749,6 +767,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
     sharing: false,
     serverMuted: false,
     serverDeafened: false,
+    stage: null,
     speaking: {},
     watching: {},
     recordingScreens: null,
@@ -805,10 +824,10 @@ export const useVoice = create<VoiceStore>((set, get) => {
         await room.connect(wsUrl, token, { autoSubscribe: false });
 
         await new Promise<void>((resolve, reject) => {
-          getSocket()?.emit('voice:join', { channelId }, (r: { ok: boolean; error?: string; serverDeafened?: boolean; serverMuted?: boolean }) => {
+          getSocket()?.emit('voice:join', { channelId }, (r: { ok: boolean; error?: string; serverDeafened?: boolean; serverMuted?: boolean; stage?: VoiceStore['stage'] }) => {
             if (!r.ok) return reject(new Error(r.error));
             // já entrou silenciado por um moderador: não tenta ligar o microfone (o LiveKit recusaria)
-            set({ serverMuted: !!r.serverMuted });
+            set({ serverMuted: !!r.serverMuted, stage: r.stage ?? null });
             // já entrou ensurdecido pelo Mecenas (o token veio sem poder ouvir)
             if (r.serverDeafened) {
               deafBeforeServer = get().deafened;
@@ -1115,6 +1134,41 @@ export const useVoice = create<VoiceStore>((set, get) => {
         }
         publishState();
       });
+      // palco: o papel mudou (chamado ao palco, de volta à plateia, modo apresentação ligado ou desligado). O
+      // servidor só avisa depois que o LiveKit já trocou a permissão.
+      socket.on('voice:stage', async ({ stage, permissions, promoted }: { stage: VoiceStore['stage']; permissions: number; promoted?: boolean }) => {
+        const before = get().stage;
+        set({ stage, permissions });
+        if (!has(permissions, P.SPEAK) && get().micOn) await enableMic(false).catch(() => {});
+        if (!has(permissions, P.STREAM)) {
+          const lp = get().room?.localParticipant;
+          if (get().sharing) await get().stopShare().catch(() => {});
+          if (get().cameraOn) await lp?.setCameraEnabled(false).catch(() => {});
+          syncLocalFlags();
+        }
+        if (promoted) {
+          playSound('unmute');
+          toast.success('Você subiu ao palco. Ligue o microfone para falar.');
+        } else if (before === 'speaker' && stage === 'audience') {
+          toast.info('Você voltou para a plateia.');
+        } else if (before && !stage) {
+          toast.info('O modo apresentação acabou: todo mundo pode falar de novo.');
+        } else if (!before && stage === 'audience') {
+          toast.info('A sala entrou em modo apresentação: levante a mão para pedir a vez.');
+        }
+        publishState();
+        bump();
+      });
+      socket.on('stage:muted', async () => {
+        if (get().micOn) await enableMic(false).catch(() => {});
+        micIntent = false;
+        toast.info('A moderação silenciou todo mundo na sala.');
+        publishState();
+      });
+      socket.on('stage:hand-raised', ({ userId }: { userId: string }) => {
+        const name = get().room?.remoteParticipants.get(userId)?.name || 'Alguém';
+        toast.info(`${name} levantou a mão.`);
+      });
       socket.on('voice:server-deafen', ({ deafened }: { deafened: boolean }) => {
         if (deafened === get().serverDeafened) return;
         if (deafened) deafBeforeServer = get().deafened;
@@ -1171,6 +1225,22 @@ export const useVoice = create<VoiceStore>((set, get) => {
         if (get().codecRequests.some((r) => r.identity === viewerId)) return;
         set({ codecRequests: [...get().codecRequests, { identity: viewerId, name: viewerName(viewerId) }] });
       });
+    },
+
+    raiseHand: async (raised) => {
+      const r = await new Promise<{ ok: boolean; error?: string }>((resolve) => getSocket()?.emit('stage:hand', { raised }, resolve));
+      if (!r.ok) toast.error(r.error ?? 'Não deu para levantar a mão.');
+    },
+
+    setOnStage: async (userId, onStage) => {
+      const r = await new Promise<{ ok: boolean; error?: string }>((resolve) => getSocket()?.emit('stage:set', { userId, onStage }, resolve));
+      if (!r.ok) toast.error(r.error ?? 'Não deu para mudar o palco.');
+    },
+
+    muteAll: async () => {
+      const r = await new Promise<{ ok: boolean; error?: string; count?: number }>((resolve) => getSocket()?.emit('stage:mute-all', {}, resolve));
+      if (!r.ok) return toast.error(r.error ?? 'Não deu para silenciar a sala.');
+      toast.success(r.count ? `${r.count} ${r.count === 1 ? 'microfone silenciado' : 'microfones silenciados'}.` : 'Ninguém mais estava com o microfone ligado.');
     },
 
     resync: () => {

@@ -342,6 +342,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_channel_categories ON channel_categories(server_id, position);
 `);
 addColumn('channels', 'category_id', 'TEXT REFERENCES channel_categories(id) ON DELETE SET NULL');
+// sala de voz em modo apresentação (palco): só quem modera e quem foi chamado ao palco fala (ver realtime.ts)
+addColumn('channels', 'stage', 'INTEGER NOT NULL DEFAULT 0');
 
 // Webhooks de entrada (ver webhooks.ts): outro app manda mensagem num canal por um endereço secreto.
 // Cada webhook tem uma conta escondida que assina as mensagens (is_webhook = 1): não entra em servidor,
@@ -1084,6 +1086,8 @@ export interface ChannelRow {
   position: number;
   user_limit: number;
   category_id: string | null;
+  /** 1 = modo apresentação (palco) */
+  stage: number;
 }
 
 export interface CategoryRow {
