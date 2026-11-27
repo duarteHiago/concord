@@ -127,6 +127,8 @@ import {
   isVisiblyOnline,
   visibleOnlineIds,
   resyncServerVoice,
+  stageChanged,
+  stagePerms,
 } from './realtime.ts';
 
 export const api = Router();
@@ -1486,6 +1488,7 @@ api.get('/servers/:id', (req, res) => {
       position: c.position,
       categoryId: c.category_id,
       userLimit: c.user_limit,
+      stage: c.type === 'voice' && !!c.stage,
       overwrites: channelOverwrites(c.id),
       permissions: perms,
       // modo gravação (ver director.ts): o selo aparece em cima do nome da sala
@@ -1735,7 +1738,7 @@ api.post('/servers/:id/channels', (req, res) => {
   res.json({ id });
 });
 
-api.patch('/channels/:id', (req, res) => {
+api.patch('/channels/:id', async (req, res) => {
   const channel = requireChannelPerm(req.params.id, uid(res), P.MANAGE_CHANNELS);
   const before = { ...channel };
   const name = optStr(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX);
@@ -1745,6 +1748,9 @@ api.patch('/channels/:id', (req, res) => {
   if (req.body?.userLimit !== undefined) {
     run('UPDATE channels SET user_limit = ? WHERE id = ?', Math.max(0, Math.min(99, int(req.body.userLimit, 'limite'))), channel.id);
   }
+  // modo apresentação (palco): só nas salas de voz
+  const stageChange = typeof req.body?.stage === 'boolean' && channel.type === 'voice' && req.body.stage !== !!channel.stage;
+  if (stageChange) run('UPDATE channels SET stage = ? WHERE id = ?', req.body.stage ? 1 : 0, channel.id);
   // trocar de categoria (null = fora de qualquer uma): entra no fim da lista do mesmo tipo lá
   if (req.body?.categoryId !== undefined) {
     const categoryId = categoryIn(channel.server_id, req.body.categoryId);
@@ -1777,10 +1783,13 @@ api.patch('/channels/:id', (req, res) => {
       ...change('Nome', before.name, after.name),
       ...change('Tópico', before.topic, after.topic),
       ...change('Limite de pessoas', before.user_limit || 'sem limite', after.user_limit || 'sem limite'),
+      ...change('Modo apresentação', !!before.stage, !!after.stage),
       ...change('Categoria', catName(before.category_id), catName(after.category_id)),
     ],
   });
   serverChanged(channel.server_id);
+  // quem já está na sala passa a seguir o palco (ou volta a falar, se ele foi desligado)
+  if (stageChange) await stageChanged(channel.id);
   res.json({ ok: true });
 });
 
@@ -2923,7 +2932,10 @@ api.post('/channels/:id/voice-token', humansOnly, async (req, res) => {
     if (inRoom >= channel.user_limit && !has(channelPermissions(channel, me), P.MOVE_MEMBERS)) fail(403, 'A sala está cheia');
   }
   const user = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
-  const perms = channelPermissions(channel, me);
+  // palco: quem chega entra na plateia (sem microfone, câmera e tela), a não ser quem modera; quem só
+  // reconectou e estava no palco continua lá
+  const prev = getVoiceState(me);
+  const perms = stagePerms(channel, channelPermissions(channel, me), prev?.channelId === channel.id && prev.stage === 'speaker');
   const token = await createVoiceToken({
     roomName: channel.id,
     identity: me,

@@ -247,6 +247,8 @@ export interface Channel {
   /** categoria da barra lateral (null = fora de qualquer categoria) */
   categoryId: string | null;
   userLimit: number;
+  /** sala de voz em modo apresentação (palco) */
+  stage?: boolean;
   overwrites: Overwrite[];
   permissions: number;
   /** modo gravação ligado (salas de voz do servidor da equipe) */
@@ -286,6 +288,10 @@ export interface VoiceState {
   serverDeafened?: boolean;
   /** gravando a sala no próprio aparelho (selo "Gravando" para todos) */
   recording?: boolean;
+  /** papel no palco: 'host' modera, 'speaker' foi chamado, 'audience' só ouve; null numa sala comum */
+  stage?: 'host' | 'speaker' | 'audience' | null;
+  /** na plateia, pedindo a vez */
+  hand?: boolean;
 }
 
 // ---- Contratos de Mecenato (ver server/src/contracts.ts e shared/contracts.ts)

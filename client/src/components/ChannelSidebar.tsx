@@ -1,5 +1,7 @@
 import {
   Bell,
+  Hand,
+  Presentation,
   BellOff,
   ChevronDown,
   FolderPlus,
@@ -419,7 +421,11 @@ function RoomCard({ detail, channel }: { detail: ServerDetail; channel: Channel 
       )}
     >
       <div className="flex h-11 items-center gap-2 px-3 text-[15px]">
-        <Volume2 size={17} className={cx('shrink-0', participants.length ? 'text-fg' : 'opacity-70')} />
+        {channel.stage ? (
+          <Presentation size={17} aria-label="sala em modo apresentação" className={cx('shrink-0', participants.length ? 'text-fg' : 'opacity-70')} />
+        ) : (
+          <Volume2 size={17} className={cx('shrink-0', participants.length ? 'text-fg' : 'opacity-70')} />
+        )}
         <span className={cx('flex-1 truncate font-semibold', expanded || participants.length ? 'text-fg' : 'text-fg-muted')}>{channel.name}</span>
         {channel.recording && <RecordingPill className="shrink-0" />}
         {isPrivate && <Lock size={13} className="shrink-0 text-fg-subtle" />}
@@ -471,7 +477,8 @@ function VoiceParticipant({ detail, state, speaking }: { detail: ServerDetail; s
       {state.streaming && <MonitorUp size={14} className="text-accent" aria-label="transmitindo" />}
       {state.camera && <Video size={14} className="text-fg-subtle" aria-label="câmera ligada" />}
       {/* mutado e ensurdecido são independentes: quem está com os dois mostra os dois ícones */}
-      {state.muted && <MicOff size={14} className={state.serverMuted ? 'text-danger' : 'text-fg-subtle'} aria-label="microfone desligado" />}
+      {state.hand && <Hand size={14} className="text-accent" aria-label="levantou a mão" />}
+      {state.muted && state.stage !== 'audience' && <MicOff size={14} className={state.serverMuted ? 'text-danger' : 'text-fg-subtle'} aria-label="microfone desligado" />}
       {state.deafened && <HeadphoneOff size={14} className="text-danger" aria-label="ensurdecido" />}
     </button>
   );

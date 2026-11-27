@@ -1,4 +1,4 @@
-import { Ban, BadgeCheck, Bell, BellOff, Crown, Flag, Gamepad2, Gem, Headphones, MessageSquare, MessageSquarePlus, MicOff, MonitorX, Pencil, PhoneOff, Plus, Send, UserRound, UserX, Volume2, X, Zap } from 'lucide-react';
+import { Ban, BadgeCheck, Bell, BellOff, Crown, Flag, Gamepad2, Gem, Headphones, MessageSquare, MessageSquarePlus, MicOff, MonitorX, Pencil, Presentation, PhoneOff, Plus, Send, UserMinus, UserRound, UserX, Volume2, X, Zap } from 'lucide-react';
 import { sendNudge } from '../lib/nudge';
 import { memberName } from '../lib/types';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -41,6 +41,8 @@ export function MemberPopover() {
   const setVolume = useVoice((s) => s.setVolume);
   const toggleLocalMute = useVoice((s) => s.toggleLocalMute);
   const localMuted = useVoice((s) => (userId ? !!s.localMuted[userId] : false));
+  const myStage = useVoice((s) => s.stage);
+  const setOnStage = useVoice((s) => s.setOnStage);
   const openModal = useApp((s) => s.openModal);
   const saveSettings = useApp((s) => s.saveSettings);
   const openDm = useApp((s) => s.openDm);
@@ -399,6 +401,16 @@ export function MemberPopover() {
                 <MicOff size={15} />
                 {localMuted ? 'Silenciado para mim (toque para ouvir)' : 'Silenciar para mim'}
               </button>
+              {/* palco: a moderação chama alguém da plateia ou tira do palco */}
+              {myStage === 'host' && (voiceState.stage === 'audience' || voiceState.stage === 'speaker') && (
+                <button
+                  onClick={() => void setOnStage(member.id, voiceState.stage === 'audience')}
+                  className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-medium text-fg-muted transition-colors hover:bg-white/10 hover:text-fg"
+                >
+                  {voiceState.stage === 'audience' ? <Presentation size={15} /> : <UserMinus size={15} />}
+                  {voiceState.stage === 'audience' ? (voiceState.hand ? 'Chamar ao palco (levantou a mão)' : 'Chamar ao palco') : 'Tirar do palco'}
+                </button>
+              )}
             </>
           )}
 

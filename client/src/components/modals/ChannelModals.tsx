@@ -131,6 +131,7 @@ export function ChannelSettingsModal({ serverId, channelId }: { serverId: string
   const [name, setName] = useState(channel?.name ?? '');
   const [topic, setTopic] = useState(channel?.topic ?? '');
   const [userLimit, setUserLimit] = useState(channel?.userLimit ?? 0);
+  const [stage, setStage] = useState(!!channel?.stage);
   const [categoryId, setCategoryId] = useState(channel?.categoryId ?? null);
   const [saving, setSaving] = useState(false);
   if (!detail || !channel) return null;
@@ -138,7 +139,7 @@ export function ChannelSettingsModal({ serverId, channelId }: { serverId: string
   async function save() {
     setSaving(true);
     try {
-      await api.patch(`/channels/${channelId}`, { name, topic, userLimit, categoryId });
+      await api.patch(`/channels/${channelId}`, { name, topic, userLimit, categoryId, ...(channel?.type === 'voice' ? { stage } : {}) });
       toast.success('Canal atualizado');
     } catch (err) {
       toast.error(err);
@@ -172,6 +173,18 @@ export function ChannelSettingsModal({ serverId, channelId }: { serverId: string
               </span>
               <input type="range" min={0} max={99} value={userLimit} onChange={(e) => setUserLimit(Number(e.target.value))} className="w-full" />
             </label>
+          )}
+          {channel.type === 'voice' && (
+            <div className="flex items-center justify-between gap-4 rounded-xl bg-surface-0 p-3">
+              <div>
+                <div className="text-sm font-semibold">Modo apresentação</div>
+                <div className="text-xs text-fg-muted">
+                  Quem entra fica na plateia, só ouvindo, e pode levantar a mão. Quem tem "Silenciar membros" nesta sala modera: fala, chama gente ao
+                  palco e silencia todos. Dá para liberar isso por cargo em Permissões.
+                </div>
+              </div>
+              <Toggle checked={stage} onChange={setStage} />
+            </div>
           )}
           {channel.type === 'voice' && has(detail.permissions, P.MANAGE_SERVER) && (
             <AfkRoomToggle serverId={serverId} channelId={channelId} afkChannelId={detail.server.afkChannelId ?? null} timeout={detail.server.afkTimeout ?? 15} />
