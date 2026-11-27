@@ -3,6 +3,7 @@ import { config } from './config.ts';
 import { all, get, type ChannelRow, type OverwriteRow, type RoleRow, type ServerRow } from './db.ts';
 import { fail } from './http.ts';
 import { trustMask } from './trust.ts';
+import { QUARANTINE_MASK, isQuarantined } from './antispam.ts';
 
 export function getServer(serverId: string): ServerRow {
   return get<ServerRow>('SELECT * FROM servers WHERE id = ?', serverId) ?? fail(404, 'Servidor não encontrado');
@@ -40,6 +41,8 @@ export function serverPermissions(serverId: string, userId: string): number {
   if (server.owner_id === userId) return ALL_PERMISSIONS;
   let perms = everyoneRole(serverId).permissions;
   for (const r of memberRoles(serverId, userId)) perms |= r.permissions;
+  // quarentena do antispam: só ver e ouvir, até a moderação liberar (ou o prazo acabar)
+  if (isQuarantined(serverId, userId)) return perms & QUARANTINE_MASK;
   return perms & P.ADMINISTRATOR ? ALL_PERMISSIONS : perms;
 }
 
@@ -65,8 +68,10 @@ export function channelPermissions(channel: ChannelRow, userId: string): number 
     everyoneRole(channel.server_id).id,
     memberRoles(channel.server_id, userId).map((r) => r.id),
   );
-  // exigências de confiança do servidor/canal (ver trust.ts): tira falar/transmitir de quem não alcança o mínimo
-  return trustMask(channel.server_id, channel.id, userId, base, perms) & afk;
+  // exigências de confiança do servidor/canal (ver trust.ts): tira falar/transmitir de quem não alcança o mínimo.
+  // Na quarentena, nem um cargo liberado no canal devolve o que ela tirou.
+  const quarantine = isQuarantined(channel.server_id, userId) ? QUARANTINE_MASK : ~0;
+  return trustMask(channel.server_id, channel.id, userId, base, perms) & afk & quarantine;
 }
 
 /** Posição do cargo mais alto do membro (dono = infinito). */

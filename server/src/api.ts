@@ -22,6 +22,20 @@ import {
   requireServerPerm,
   serverPermissions,
 } from './access.ts';
+import {
+  QUARANTINE_MINUTES,
+  SENSITIVITIES,
+  antispamSettings,
+  checkMessage,
+  expiredQuarantines,
+  forgetRecent,
+  isQuarantined,
+  quarantine,
+  quarantineList,
+  release,
+  saveAntispamSettings,
+  type Sensitivity,
+} from './antispam.ts';
 import { config } from './config.ts';
 import {
   all,
@@ -2713,6 +2727,133 @@ api.post('/channels/:id/messages', async (req, res) => {
   if (!root || alsoChannel) markRead(me, channel.id, msg.createdAt);
   jamFromChat(channel, me, content);
   res.json(msg);
+  // depois de responder: quem disparou spam fica sabendo pelo aviso de quarentena, e a mensagem some
+  await guardSpam(channel, me, { id, content }).catch((err) => console.error('[antispam]', err));
+});
+
+// ============================================================ Antispam e quarentena (ver antispam.ts)
+
+/** Fica de fora do antispam: dono, bots, quem modera (apaga mensagens, expulsa ou administra) e os cargos isentos. */
+function spamExempt(serverId: string, userId: string, exemptRoleIds: string[]) {
+  if (getServer(serverId).owner_id === userId) return true;
+  if (get<{ is_bot: number }>('SELECT is_bot FROM users WHERE id = ?', userId)?.is_bot) return true;
+  const perms = serverPermissions(serverId, userId);
+  if (has(perms, P.MANAGE_MESSAGES) || has(perms, P.KICK_MEMBERS)) return true;
+  return memberRoles(serverId, userId).some((r) => exemptRoleIds.includes(r.id));
+}
+
+/** Confere a mensagem; se for spam, apaga o disparo, põe a pessoa na quarentena e avisa a moderação. */
+async function guardSpam(channel: ChannelRow, me: string, msg: { id: string; content: string }) {
+  const settings = antispamSettings(channel.server_id);
+  if (!settings.enabled || isQuarantined(channel.server_id, me) || spamExempt(channel.server_id, me, settings.exemptRoleIds)) return;
+  const hit = checkMessage(channel.server_id, me, { id: msg.id, channelId: channel.id, content: msg.content }, settings.sensitivity);
+  if (!hit) return;
+  forgetRecent(channel.server_id, me);
+  const until = quarantine(channel.server_id, me, hit.reason, settings.quarantineMinutes);
+  let deleted = 0;
+  for (const id of hit.messageIds) {
+    const row = get<MessageRow>('SELECT * FROM messages WHERE id = ? AND author_id = ?', id, me);
+    if (!row) continue;
+    const ch = getChannel(row.channel_id);
+    run('DELETE FROM messages WHERE id = ?', id);
+    deleteAttachments(id);
+    deleted++;
+    if (row.thread_id) {
+      const t = recount(row.thread_id);
+      if (t) await emitToChannel(ch, 'thread:update', { channelId: ch.id, rootId: t.id, thread: threadJson(t) });
+    }
+    await emitToChannel(ch, 'message:delete', { id, channelId: ch.id });
+  }
+  audit(channel.server_id, null, 'member_quarantine', { target: userTarget(me), reason: `Antispam: ${hit.reason}`, actorName: 'Antispam' });
+  const server = getServer(channel.server_id);
+  // o app de todo mundo recalcula as permissões (a pessoa perde o campo de mensagem) e a voz acompanha
+  serverChanged(server.id);
+  resyncServerVoice(server.id);
+  emitToUser(me, 'antispam:quarantined', { serverId: server.id, serverName: server.name, reason: hit.reason, until });
+  const name = get<{ display_name: string }>('SELECT display_name FROM users WHERE id = ?', me)?.display_name ?? 'Alguém';
+  for (const { user_id } of all<{ user_id: string }>('SELECT user_id FROM members WHERE server_id = ?', server.id)) {
+    const perms = serverPermissions(server.id, user_id);
+    if (user_id !== me && (has(perms, P.KICK_MEMBERS) || has(perms, P.BAN_MEMBERS) || has(perms, P.MANAGE_MESSAGES))) {
+      emitToUser(user_id, 'antispam:caught', { serverId: server.id, serverName: server.name, userId: me, name, reason: hit.reason, deleted });
+    }
+  }
+}
+
+// quarentenas com prazo: quando acaba, a pessoa volta a escrever e o app de todo mundo fica sabendo
+setInterval(() => {
+  for (const { serverId, userId } of expiredQuarantines()) {
+    serverChanged(serverId);
+    resyncServerVoice(serverId);
+    emitToUser(userId, 'antispam:released', { serverId });
+  }
+}, 30_000).unref();
+
+const canSeeQuarantine = (perms: number) => has(perms, P.KICK_MEMBERS) || has(perms, P.BAN_MEMBERS) || has(perms, P.MANAGE_MESSAGES);
+
+api.get('/servers/:id/antispam', (req, res) => {
+  const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_SERVER);
+  res.json(antispamSettings(server.id));
+});
+
+api.put('/servers/:id/antispam', (req, res) => {
+  const me = uid(res);
+  const server = requireServerPerm(req.params.id, me, P.MANAGE_SERVER);
+  const before = antispamSettings(server.id);
+  const b = req.body ?? {};
+  const sensitivity = SENSITIVITIES.includes(b.sensitivity) ? (b.sensitivity as Sensitivity) : fail(400, 'Sensibilidade inválida');
+  const minutes = QUARANTINE_MINUTES.includes(b.quarantineMinutes) ? (b.quarantineMinutes as number) : fail(400, 'Duração inválida');
+  const roles = new Set(all<{ id: string }>('SELECT id FROM roles WHERE server_id = ? AND is_default = 0', server.id).map((r) => r.id));
+  const exempt = Array.isArray(b.exemptRoleIds) ? [...new Set(b.exemptRoleIds.filter((id: unknown) => typeof id === 'string' && roles.has(id)))] as string[] : [];
+  const after = { enabled: b.enabled === true, sensitivity, quarantineMinutes: minutes, exemptRoleIds: exempt };
+  saveAntispamSettings(server.id, after);
+  const label = { low: 'baixa', normal: 'normal', high: 'alta' };
+  const duration = (m: number) => (m === 0 ? 'até liberar' : m < 60 ? `${m} min` : m === 60 ? '1 hora' : `${m / 60} horas`);
+  audit(server.id, me, 'antispam_settings', {
+    target: { type: 'server', id: server.id, name: server.name },
+    ifChanged: true,
+    changes: [
+      ...change('Ligado', before.enabled, after.enabled),
+      ...change('Sensibilidade', label[before.sensitivity], label[after.sensitivity]),
+      ...change('Quarentena', duration(before.quarantineMinutes), duration(after.quarantineMinutes)),
+      ...change('Cargos isentos', before.exemptRoleIds.length, after.exemptRoleIds.length),
+    ],
+  });
+  res.json(after);
+});
+
+api.get('/servers/:id/quarantine', (req, res) => {
+  const me = uid(res);
+  const server = requireMember(req.params.id, me);
+  if (!canSeeQuarantine(serverPermissions(server.id, me))) fail(403, 'Você não tem permissão para isso');
+  res.json(
+    quarantineList(server.id).map((q) => {
+      const u = get<UserRow>('SELECT * FROM users WHERE id = ?', q.user_id);
+      return {
+        userId: q.user_id,
+        username: u?.username ?? '',
+        displayName: u?.display_name ?? 'Conta apagada',
+        avatarColor: u?.avatar_color ?? '#888',
+        avatarUrl: u?.avatar_url ?? null,
+        reason: q.reason,
+        createdAt: q.created_at,
+        until: q.until,
+      };
+    }),
+  );
+});
+
+/** Liberar: falso positivo (ou a pessoa já recuperou a conta). Expulsar e banir usam as rotas de sempre. */
+api.delete('/servers/:id/quarantine/:userId', (req, res) => {
+  const me = uid(res);
+  const server = requireMember(req.params.id, me);
+  if (!canSeeQuarantine(serverPermissions(server.id, me))) fail(403, 'Você não tem permissão para isso');
+  if (!isQuarantined(server.id, req.params.userId)) fail(404, 'Essa pessoa não está na quarentena');
+  release(server.id, req.params.userId);
+  audit(server.id, me, 'member_release', { target: userTarget(req.params.userId) });
+  serverChanged(server.id);
+  resyncServerVoice(server.id);
+  emitToUser(req.params.userId, 'antispam:released', { serverId: server.id });
+  res.json({ ok: true });
 });
 
 // ============================================================ Jam do Spotify na sala de voz (ver realtime.ts)

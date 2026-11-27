@@ -22,6 +22,7 @@ export const AUDIT_ACTIONS = {
   server_icon: { group: 'server', verb: 'trocou o ícone do servidor' },
   server_icon_remove: { group: 'server', verb: 'tirou o ícone do servidor' },
   trust_rules: { group: 'server', verb: 'mudou as exigências de segurança de' },
+  antispam_settings: { group: 'server', verb: 'mudou o antispam de' },
 
   channel_create: { group: 'channels', verb: 'criou o canal' },
   channel_update: { group: 'channels', verb: 'editou o canal' },
@@ -41,6 +42,8 @@ export const AUDIT_ACTIONS = {
   member_kick: { group: 'moderation', verb: 'expulsou' },
   member_ban: { group: 'moderation', verb: 'baniu' },
   member_unban: { group: 'moderation', verb: 'desbaniu' },
+  member_quarantine: { group: 'moderation', verb: 'pôs em quarentena' },
+  member_release: { group: 'moderation', verb: 'tirou da quarentena' },
 
   voice_mute: { group: 'voice', verb: 'silenciou' },
   voice_unmute: { group: 'voice', verb: 'tirou o silêncio de' },
