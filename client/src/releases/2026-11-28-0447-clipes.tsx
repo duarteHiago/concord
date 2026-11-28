@@ -81,7 +81,7 @@ export default {
     {
       kicker: 'Clipes',
       title: 'Recorte e mostre para a galera',
-      text: 'Em Clipes, no topo da lista de canais, ficam os seus replays salvos: recorte até 20 segundos e publique. O feed abre no meio da tela, um clipe por vez, rolando para cima. Dois toques no vídeo curtem, e o balão abre os comentários.',
+      text: 'Em Clipes, no topo da lista de canais, ficam os seus replays salvos: recorte até 20 segundos e publique. Eles aparecem no meio da sala, sem fechar o papo: um clipe por vez, com as curtidas e os comentários ao lado. Dois toques no vídeo curtem.',
       art: FeedArt,
       action: { label: 'Ver os clipes', run: openClips },
     },
