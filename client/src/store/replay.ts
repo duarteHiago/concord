@@ -173,13 +173,19 @@ export const useReplay = create<ReplayStore>((set, get) => ({
       const app = useApp.getState();
       const detail = voice.serverId ? app.details[voice.serverId] : undefined;
       const room = detail?.channels.find((c) => c.id === voice.channelId);
-      const meta = await saveReplay(new Blob([shot.data], { type: 'video/mp4' }), {
-        serverId: voice.serverId ?? '',
-        serverName: detail?.server.name ?? '',
-        roomName: room?.name ?? 'sala',
-        createdAt: Date.now(),
-        seconds: Math.round(shot.seconds),
-      });
+      const meta = await saveReplay(
+        new Blob([shot.data], { type: 'video/mp4' }),
+        {
+          serverId: voice.serverId ?? '',
+          serverName: detail?.server.name ?? '',
+          roomName: room?.name ?? 'sala',
+          createdAt: Date.now(),
+          seconds: Math.round(shot.seconds),
+          mode: shot.mode,
+        },
+        // cada câmera à parte: no editor dá para mover, mudar o tamanho e tirar
+        shot.cams.map((c) => ({ identity: c.identity, name: c.name, color: c.color, offset: c.offset, rect: c.rect, data: new Blob([c.data], { type: 'video/mp4' }) })),
+      );
       playSound('replaySaved');
       void get().refreshLibrary();
       const s = Math.round(shot.seconds);

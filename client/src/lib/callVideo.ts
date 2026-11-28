@@ -329,6 +329,26 @@ declare class MediaStreamTrackProcessor<T> {
  * O navegador tem o caminho leve? (Chrome, Edge, app desktop). Ele tira o vídeo da linha da interface e codifica
  * na placa de vídeo; sem ele, fica o `RoomVideo` (canvas + MediaRecorder), mais pesado.
  */
+/** O que o replay devolve ao salvar: o vídeo da sala (com o áudio) e cada câmera separada, para o editor. */
+export interface ReplayShot {
+  data: ArrayBuffer;
+  seconds: number;
+  cams: ReplayCamShot[];
+  /** tinha transmissão (câmeras em balões no canto) ou não (grade) */
+  mode: 'screen' | 'grid';
+}
+
+export interface ReplayCamShot {
+  identity: string;
+  name: string;
+  color: string;
+  data: ArrayBuffer;
+  /** onde a câmera começa, em segundos do replay */
+  offset: number;
+  /** lugar dela no vídeo da sala (frações), null se não coube */
+  rect: { x: number; y: number; w: number; h: number } | null;
+}
+
 export const canRecordVideoFast = () =>
   typeof window !== 'undefined' && 'MediaStreamTrackProcessor' in window && 'VideoEncoder' in window && 'AudioEncoder' in window && 'OffscreenCanvas' in window;
 
@@ -481,8 +501,8 @@ export class FastRoomVideo {
 
   private shots = 0;
 
-  /** Replay: um MP4 com os últimos segundos guardados (sem recodificar). */
-  snapshot(): Promise<{ data: ArrayBuffer; seconds: number }> {
+  /** Replay: um MP4 com os últimos segundos guardados (sem recodificar) e, à parte, as câmeras. */
+  snapshot(): Promise<ReplayShot> {
     const id = ++this.shots;
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -494,7 +514,7 @@ export class FastRoomVideo {
         clearTimeout(timeout);
         this.worker.removeEventListener('message', onShot);
         if (e.data.error) reject(new Error(e.data.error));
-        else resolve({ data: e.data.data, seconds: e.data.seconds });
+        else resolve({ data: e.data.data, seconds: e.data.seconds, cams: e.data.cams ?? [], mode: e.data.mode ?? 'grid' });
       };
       this.worker.addEventListener('message', onShot);
       this.worker.postMessage({ type: 'snapshot', id });

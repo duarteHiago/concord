@@ -1,16 +1,20 @@
 // Editor de clipes: abre um replay salvo (até 2 min), a pessoa escolhe um trecho de até 20 s na linha do tempo e
 // publica no feed do servidor (ou só baixa). O recorte acontece no aparelho (lib/clipExport.ts); só o trecho sobe.
 // Começa com os últimos 20 s marcados: quem salvou o replay acabou de ver o lance.
+// Replays novos guardam as câmeras à parte: elas viram camadas por cima da prévia (CamLayers.tsx) e a exportação
+// desenha o clipe de novo com o arranjo escolhido (lib/clipCompose.ts). Replays antigos só recortam.
 import { Download, Pause, Play, Scissors, Send, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CLIP_MAX_SECONDS, CLIP_MIN_SECONDS, CLIP_TITLE_MAX } from '../../../../shared/highlights.ts';
 import { useBackHandler } from '../../lib/backStack';
+import { composeClip } from '../../lib/clipCompose';
 import { cutClip } from '../../lib/clipExport';
-import { downloadBlob, replayFile, replayFileName } from '../../lib/replayLibrary';
+import { downloadBlob, replayCamFile, replayFile, replayFileName } from '../../lib/replayLibrary';
 import { useApp } from '../../store/app';
 import { useReplay } from '../../store/replay';
 import { toast } from '../../store/toast';
 import { Spinner, cx } from '../ui';
+import { CamChips, CamLayers, initialLayout, type CamState } from './CamLayers';
 import { clock, uploadClip } from './clipUtils';
 
 const THUMBS = 12;
@@ -39,6 +43,69 @@ export default function ClipEditor() {
   const drag = useRef<Drag | null>(null);
   const rangeRef = useRef(range);
   rangeRef.current = range;
+
+  // ---- câmeras em camadas (replays novos)
+  const cams = meta.cams ?? [];
+  const stage = useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = useState(16 / 9);
+  const [camBlobs, setCamBlobs] = useState<Record<string, Blob>>({});
+  const [camUrls, setCamUrls] = useState<Record<string, string>>({});
+  const [layout, setLayout] = useState<Record<string, CamState>>(() => initialLayout(cams));
+  const camEls = useRef(new Map<string, HTMLVideoElement>());
+
+  useEffect(() => {
+    const made: string[] = [];
+    let dead = false;
+    void (async () => {
+      const blobs: Record<string, Blob> = {};
+      const urls: Record<string, string> = {};
+      for (const c of meta.cams ?? []) {
+        const b = await replayCamFile(c.file);
+        if (!b) continue;
+        blobs[c.file] = b;
+        urls[c.file] = URL.createObjectURL(b);
+        made.push(urls[c.file]);
+      }
+      if (dead) return made.forEach((u) => URL.revokeObjectURL(u));
+      setCamBlobs(blobs);
+      setCamUrls(urls);
+    })();
+    return () => {
+      dead = true;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [meta.id, meta.cams]);
+
+  /** Deixa cada câmera no mesmo instante do vídeo da sala (e some quando ela não estava ligada). */
+  const syncCams = useCallback(() => {
+    const v = video.current;
+    if (!v) return;
+    for (const c of cams) {
+      const el = camEls.current.get(c.file);
+      if (!el) continue;
+      const local = v.currentTime - c.offset;
+      // folga de um pouco mais de um quadro: a câmera costuma começar uns milissegundos depois do vídeo da sala
+      const off = local < -0.3 || (Number.isFinite(el.duration) && el.duration > 0 && local > el.duration + 0.3);
+      const holder = el.closest<HTMLElement>('[data-cam]');
+      if (holder) holder.style.visibility = off ? 'hidden' : '';
+      if (off) {
+        if (!el.paused) el.pause();
+        continue;
+      }
+      if (Math.abs(el.currentTime - local) > (v.paused ? 0.03 : 0.15)) el.currentTime = local;
+      if (!v.paused && el.paused) void el.play().catch(() => {});
+      if (v.paused && !el.paused) el.pause();
+    }
+  }, [cams]);
+  const registerCam = useCallback(
+    (file: string, el: HTMLVideoElement | null) => {
+      if (el) {
+        camEls.current.set(file, el);
+        el.onloadedmetadata = () => syncCams();
+      } else camEls.current.delete(file);
+    },
+    [syncCams],
+  );
 
   useEffect(() => {
     let u: string | null = null;
@@ -100,6 +167,7 @@ export default function ClipEditor() {
     if (!v) return;
     const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : meta.seconds;
     setDur(d);
+    if (v.videoWidth && v.videoHeight) setAspect(v.videoWidth / v.videoHeight);
     const len = Math.min(CLIP_MAX_SECONDS, d);
     setRange([Math.max(0, d - len), d]);
     v.currentTime = Math.max(0, d - len);
@@ -115,12 +183,13 @@ export default function ClipEditor() {
         const [a, b] = rangeRef.current;
         if (v.currentTime >= b - 0.02 || v.currentTime < a - 0.25) v.currentTime = a;
         setTime(v.currentTime);
+        syncCams();
       }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [playing, syncCams]);
 
   const toggle = useCallback(() => {
     const v = video.current;
@@ -218,7 +287,16 @@ export default function ClipEditor() {
     if (!blob) throw new Error('O replay não carregou.');
     video.current?.pause();
     setBusy({ label: 'Recortando', p: 0 });
-    return cutClip(blob, a, b, (p) => setBusy({ label: 'Recortando', p }));
+    const progress = (p: number) => setBusy({ label: 'Recortando', p });
+    if (!cams.length) return cutClip(blob, a, b, progress);
+    // com as câmeras em camadas: desenha o clipe de novo, com cada câmera onde a pessoa deixou
+    const placed = cams
+      .filter((c) => layout[c.file]?.visible && camBlobs[c.file])
+      .map((c) => {
+        const { visible: _v, ...place } = layout[c.file];
+        return { blob: camBlobs[c.file], offset: c.offset, place };
+      });
+    return composeClip(blob, placed, a, b, progress);
   };
 
   const download = async () => {
@@ -275,7 +353,8 @@ export default function ClipEditor() {
         </div>
 
         <div className="min-h-0 overflow-y-auto px-5 pb-5 md:px-6 md:pb-6">
-          <div className="relative aspect-video w-full overflow-hidden rounded-[20px] bg-black ring-1 ring-line">
+          {/* o quadro da prévia também é o palco das câmeras (sem overflow-hidden: os botões delas passam da borda) */}
+          <div ref={stage} className="relative aspect-video w-full rounded-[20px] bg-black ring-1 ring-line">
             {missing ? (
               <div className="grid h-full place-items-center px-6 text-center text-sm text-white/70">Este replay não está mais neste aparelho.</div>
             ) : url ? (
@@ -285,15 +364,35 @@ export default function ClipEditor() {
                 playsInline
                 onLoadedMetadata={onMeta}
                 onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+                onSeeked={(e) => {
+                  setTime(e.currentTarget.currentTime);
+                  syncCams();
+                }}
+                onPause={() => {
+                  setPlaying(false);
+                  syncCams();
+                }}
                 onClick={toggle}
-                className="h-full w-full cursor-pointer object-contain"
+                className="h-full w-full cursor-pointer rounded-[20px] object-contain"
               />
             ) : (
               <div className="grid h-full place-items-center">
                 <Spinner />
               </div>
+            )}
+            {url && cams.length > 0 && (
+              <CamLayers
+                cams={cams}
+                urls={camUrls}
+                layout={layout}
+                aspect={aspect}
+                stage={stage}
+                register={registerCam}
+                onChange={(file, next) => {
+                  setLayout((cur) => ({ ...cur, [file]: next }));
+                  requestAnimationFrame(syncCams);
+                }}
+              />
             )}
           </div>
 
@@ -338,6 +437,19 @@ export default function ClipEditor() {
               Arraste as bordas ou o trecho · <kbd className="font-mono text-fg">I</kbd> e <kbd className="font-mono text-fg">O</kbd> marcam começo e fim · espaço toca
             </span>
           </div>
+
+          <CamChips
+            cams={cams}
+            layout={layout}
+            onToggle={(file) => {
+              setLayout((cur) => ({ ...cur, [file]: { ...cur[file], visible: !cur[file]?.visible } }));
+              requestAnimationFrame(syncCams);
+            }}
+            onReset={() => {
+              setLayout(initialLayout(cams));
+              requestAnimationFrame(syncCams);
+            }}
+          />
 
           {/* título e publicar */}
           <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-center">
