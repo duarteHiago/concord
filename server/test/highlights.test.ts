@@ -120,3 +120,37 @@ describe('clipes: só nos servidores da lista', () => {
     assert.equal((await upload(server, owner, id, fakeMp4(5))).status, 403);
   });
 });
+
+describe('clipes: marcar alguém', () => {
+  let server: TestServer;
+  before(async () => {
+    server = await startServer({ PUSH_DRY_RUN: '1' });
+  });
+  after(() => server.stop());
+
+  it('quem é marcado no título ou num comentário recebe o aviso; quem não é do servidor, não', async () => {
+    const owner = await signUp(server, 'dono');
+    const friend = await signUp(server, 'amigo');
+    const outsider = await signUp(server, 'fora');
+    const serverId = (await owner.post('/servers', { name: 'Marcar' })).body.id as string;
+    const code = (await owner.post(`/servers/${serverId}/invites`, {})).body.code;
+    await friend.post(`/invites/${code}`);
+    const sub = (n: number) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/clip-${n}-${Math.random()}`, keys: { p256dh: 'BKey' + n, auth: 'auth' + n } });
+    await friend.post('/push/subscribe', { subscription: sub(1) });
+    await outsider.post('/push/subscribe', { subscription: sub(2) });
+    const sent = async (c: Client) => (await c.get('/push/_sent')).body as { title: string; body: string; target: { clip?: { serverId: string; id: string } } }[];
+
+    const up = await upload(server, owner, serverId, fakeMp4(8), `olha isso @${friend.username} e @${outsider.username}`);
+    assert.equal(up.status, 200);
+    let got = await sent(friend);
+    assert.equal(got.length, 1);
+    assert.match(got[0].title, /marcou você num clipe/);
+    assert.deepEqual(got[0].target.clip, { serverId, id: up.body.id });
+    assert.equal((await sent(outsider)).length, 0);
+
+    await owner.post(`/highlights/${up.body.id}/comments`, { content: `@${friend.username} kkkk` });
+    got = await sent(friend);
+    assert.equal(got.length, 2);
+    assert.match(got[1].title, /comentário/);
+  });
+});

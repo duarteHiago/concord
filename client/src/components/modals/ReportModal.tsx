@@ -17,7 +17,8 @@ export type ReportTarget = Extract<ModalState, { type: 'report' }>['target'];
 export function ReportModal({ target }: { target: ReportTarget }) {
   const close = useApp((s) => s.closeModal);
   const isUser = target.kind === 'user';
-  const [stream] = useState(() => isUser && hasVisibleVideo(target.userId));
+  // do perfil é sempre a conta; a transmissão se denuncia pelo botão em cima da live
+  const [stream] = useState(() => isUser && !target.account && hasVisibleVideo(target.userId));
   const [frames, setFrames] = useState<string[] | null>(stream ? null : []);
   const [sendFrames, setSendFrames] = useState(true);
   const [category, setCategory] = useState<ReportCategory | null>(null);

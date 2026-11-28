@@ -16,6 +16,7 @@ import { toast } from '../../store/toast';
 import { Spinner, cx } from '../ui';
 import { CamChips, CamLayers, ScreenLayers, initialLayout, type CamState } from './CamLayers';
 import { clock, uploadClip } from './clipUtils';
+import { MentionInput } from './MentionInput';
 
 const THUMBS = 12;
 
@@ -484,13 +485,15 @@ export default function ClipEditor() {
 
           {/* título e publicar */}
           <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-center">
-            <input
+            <MentionInput
+              serverId={meta.serverId}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onValueChange={setTitle}
               maxLength={CLIP_TITLE_MAX}
               disabled={!canPublish}
-              placeholder={canPublish ? 'Dê um título (opcional): "a virada no último round"' : 'Os clipes não estão liberados neste servidor'}
-              className="min-w-0 flex-1 rounded-full bg-surface-3 px-4 py-2.5 text-[14px] outline-none ring-1 ring-line placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60 disabled:opacity-50"
+              placeholder={canPublish ? 'Dê um título (opcional, @ marca alguém): "a virada no último round"' : 'Os clipes não estão liberados neste servidor'}
+              wrapperClassName="min-w-0 flex-1"
+              className="w-full rounded-full bg-surface-3 px-4 py-2.5 text-[14px] outline-none ring-1 ring-line placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60 disabled:opacity-50"
             />
             <div className="flex gap-2">
               <button onClick={() => void download()} disabled={!blob || !!busy || !dur} className="flex flex-1 items-center justify-center gap-2 rounded-full bg-surface-3 px-4 py-2.5 text-[14px] font-bold transition hover:bg-surface-4 disabled:opacity-40 md:flex-none">

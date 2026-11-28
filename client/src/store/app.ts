@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import { api, getToken, setToken, setUnauthorizedHandler } from '../lib/api';
 import { connectSocket, disconnectSocket } from '../lib/socket';
 import { applyTheme, DEFAULT_THEME, normalizeTheme } from '../lib/theme';
-import { receiveChannelMessage, receiveDirectMessage, receiveFriendRequest, receiveMention, receiveThreadActivity, type MentionEvent, type ThreadActivity } from '../lib/mentions';
+import { receiveChannelMessage, receiveDirectMessage, receiveFriendRequest, receiveClipMention, receiveMention, receiveThreadActivity, type ClipMentionEvent, type MentionEvent, type ThreadActivity } from '../lib/mentions';
 import { useUnreads } from './unreads';
 import { useThreads } from './threads';
 import { reportVisibility, syncPush } from '../lib/push';
@@ -79,7 +79,7 @@ export type Modal =
   | { type: 'contractRenewal' }
   | { type: 'finePix'; fineId: string; amountCents: number }
   | { type: 'ban'; serverId: string; userId: string; name: string; then?: () => void }
-  | { type: 'report'; target: { kind: 'message' | 'dm_message'; id: string; authorName: string } | { kind: 'user'; userId: string; name: string } }
+  | { type: 'report'; target: { kind: 'message' | 'dm_message'; id: string; authorName: string } | { kind: 'user'; userId: string; name: string; /** só a conta (perfil): nunca vira denúncia da transmissão */ account?: boolean } }
   | { type: 'confirm'; title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<void> | void };
 
 interface AppState {
@@ -333,6 +333,7 @@ export const useApp = create<AppState>((set, get) => {
     socket.on('director:shake', () => directorShake());
     socket.on('reaction', (r: unknown) => window.dispatchEvent(new CustomEvent('concord:reaction', { detail: r })));
     socket.on('mention', (m: MentionEvent) => receiveMention(m));
+    socket.on('highlights:mention', (m: ClipMentionEvent) => receiveClipMention(m));
     // leitura e nível de aviso mudados em outro aparelho
     socket.on('read:update', (d: { channelId: string; lastReadAt: number }) => useUnreads.getState().applyRead(d.channelId, d.lastReadAt));
     socket.on('notify-levels:update', (d: { targetId: string; level: NotifyLevel | null; mutedUntil: number | null }) =>

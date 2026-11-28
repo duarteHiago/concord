@@ -29,7 +29,7 @@ export interface PushPayload {
   /** foto de quem mandou (o Android mostra; o iPhone usa o ícone do app) */
   icon?: string | null;
   /** o que abrir ao tocar (o mesmo formato dos avisos do app) */
-  target: { serverId: string; channelId: string; threadId?: string } | { dmId: string };
+  target: { serverId: string; channelId: string; threadId?: string } | { dmId: string } | { clip: { serverId: string; id: string } };
 }
 
 /** Chaves VAPID: do ambiente, ou geradas uma vez e guardadas no banco (assim o deploy não precisa de segredo novo). */

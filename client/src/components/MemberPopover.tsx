@@ -421,12 +421,13 @@ export function MemberPopover() {
             <button
               onClick={() => {
                 close();
-                openModal({ type: 'report', target: { kind: 'user', userId: member.id, name } });
+                // a transmissão se denuncia pela bandeira em cima da live; aqui é a conta
+                openModal({ type: 'report', target: { kind: 'user', userId: member.id, name, account: true } });
               }}
               className="mt-3 flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-medium text-fg-muted transition-colors hover:bg-white/10 hover:text-fg"
             >
               <Flag size={15} />
-              {voiceState?.streaming || voiceState?.camera || voiceState?.phoneCamera ? `Denunciar ${name} ou a transmissão` : `Denunciar ${name}`}
+              Denunciar
             </button>
           )}
 

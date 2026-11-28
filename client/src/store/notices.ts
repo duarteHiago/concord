@@ -2,7 +2,8 @@
 import { create } from 'zustand';
 
 /** threadId: abre também o painel da thread (resposta ou menção dentro de uma thread) */
-export type NoticeTarget = { serverId: string; channelId: string; threadId?: string } | { dmId: string } | { friends: true };
+/** clip: abre o feed de clipes do servidor já no clipe (alguém marcou a pessoa num clipe) */
+export type NoticeTarget = { serverId: string; channelId: string; threadId?: string } | { dmId: string } | { friends: true } | { clip: { serverId: string; id: string } };
 
 export interface Notice {
   id: string;

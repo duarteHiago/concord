@@ -67,26 +67,24 @@ export function ReplayButton({ className, iconSize = 16 }: { className: string; 
             </div>
             {on ? (
               <>
-                <p className="mt-2 text-[13px] leading-snug text-fg-muted">
-                  Sempre com os últimos {REPLAY_SECONDS / 60} min da sala. Salvar não desliga: dá para clipar quantas vezes quiser e recortar depois em Clipes → Meus replays.
-                </p>
                 <button
                   onClick={() => {
                     setOpen(false);
                     void useReplay.getState().save();
                   }}
                   disabled={saving}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2 text-[14px] font-bold text-on-accent transition hover:bg-accent-hover disabled:opacity-60"
+                  className="mt-3 w-full rounded-full bg-accent py-2 text-[14px] font-bold text-on-accent transition hover:bg-accent-hover disabled:opacity-60"
                 >
-                  {saving ? 'Salvando…' : 'Salvar os últimos 2 min'}
-                  <kbd className="rounded bg-white/20 px-1.5 font-mono text-[10px]">{key}</kbd>
+                  {saving ? 'Salvando…' : 'Salvar replay'}
                 </button>
+                <p className="mt-1.5 text-center text-[11px] text-fg-subtle">
+                  ou <kbd className="font-mono">{key}</kbd> · recorte em Clipes
+                </p>
               </>
             ) : (
               <>
                 <p className="mt-2 text-[13px] leading-snug text-fg-muted">
-                  Guarda sempre os últimos {REPLAY_SECONDS / 60} min da sala (tela, câmeras e vozes), só no seu aparelho. Rolou um lance? <b className="text-fg">{key}</b> salva, e depois você
-                  recorta até 20 s para os clipes do servidor.
+                  Guarda os últimos {REPLAY_SECONDS / 60} min da sala no seu aparelho. <b className="text-fg">{key}</b> salva.
                 </p>
                 <div className="mt-3 flex rounded-full bg-surface-3 p-1 text-[12px] font-bold">
                   {(
@@ -109,11 +107,8 @@ export function ReplayButton({ className, iconSize = 16 }: { className: string; 
                 </div>
               </>
             )}
-            <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-2xl bg-surface-3 px-3 py-2 text-[13px]">
-              <span className="min-w-0 flex-1 leading-tight">
-                <b className="block">Deixar ligado</b>
-                <span className="text-[12px] text-fg-muted">Liga sozinho quando você entra numa sala</span>
-              </span>
+            <label title="Liga sozinho quando você entra numa sala" className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-2xl bg-surface-3 px-3 py-2 text-[13px] font-bold">
+              <span className="min-w-0 flex-1">Deixar ligado</span>
               <input type="checkbox" checked={auto} onChange={toggleAuto} className="h-4 w-4 accent-[var(--color-accent)]" />
             </label>
             {on ? (
@@ -124,7 +119,7 @@ export function ReplayButton({ className, iconSize = 16 }: { className: string; 
                 }}
                 className="mt-2 w-full rounded-full py-1.5 text-[13px] font-bold text-fg-muted transition hover:bg-surface-3 hover:text-fg"
               >
-                Desligar o replay
+                Desligar
               </button>
             ) : (
               <button
@@ -137,7 +132,7 @@ export function ReplayButton({ className, iconSize = 16 }: { className: string; 
                 Ligar o replay
               </button>
             )}
-            <p className="mt-2.5 text-[11px] leading-snug text-fg-subtle">Quem está na sala vê um ícone pequeno de replay ao lado do seu nome.</p>
+            <p className="mt-2 text-center text-[11px] text-fg-subtle">A sala vê um ícone de replay no seu nome.</p>
           </div>,
           document.body,
         )}

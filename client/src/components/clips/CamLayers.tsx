@@ -328,44 +328,32 @@ export function CamChips({
   onToggleScreen?: (file: string) => void;
 }) {
   if (!cams.length && !screens.length) return null;
+  // só os chips: tela (ícone) e câmera (bolinha da pessoa); tocar tira ou põe de volta. Sem rótulos nem dica longa.
+  const chip = (on: boolean) => cx('flex items-center gap-1 rounded-full py-0.5 pr-2 pl-1 text-[12px] font-semibold transition', on ? 'bg-accent/12 text-accent' : 'bg-surface-3 text-fg-subtle line-through hover:text-fg');
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-1.5">
-      {screens.length > 0 && <span className="mr-1 text-[12px] font-bold text-fg-muted">Telas</span>}
+    <div className="mt-2.5 flex flex-wrap items-center gap-1">
       {screens.map((sc) => {
         const on = !!screenOn[sc.file];
         return (
-          <button
-            key={sc.file}
-            onClick={() => onToggleScreen?.(sc.file)}
-            className={cx('flex items-center gap-1.5 rounded-full py-1 pr-2.5 pl-2 text-[12px] font-bold transition', on ? 'bg-accent/12 text-accent' : 'bg-surface-3 text-fg-subtle line-through hover:text-fg')}
-            title={on ? 'Tirar esta tela do clipe' : 'Pôr a tela de volta no clipe'}
-          >
-            <MonitorUp size={13} /> {sc.name}
+          <button key={sc.file} onClick={() => onToggleScreen?.(sc.file)} className={chip(on)} title={on ? `Tirar a tela de ${sc.name}` : `Pôr a tela de ${sc.name} de volta`}>
+            <MonitorUp size={13} className="ml-1" /> {sc.name}
           </button>
         );
       })}
-      {screens.length > 0 && cams.length > 0 && <span className="mx-1 h-4 w-px bg-line" />}
-      {cams.length > 0 && <span className="mr-1 text-[12px] font-bold text-fg-muted">Câmeras</span>}
       {cams.map((c) => {
         const on = !!layout[c.file]?.visible;
         return (
-          <button
-            key={c.file}
-            onClick={() => onToggle(c.file)}
-            className={cx('flex items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 text-[12px] font-bold transition', on ? 'bg-accent/12 text-accent' : 'bg-surface-3 text-fg-subtle line-through hover:text-fg')}
-            title={on ? 'Tirar do clipe' : 'Pôr de volta no clipe'}
-          >
-            <span className="grid h-5 w-5 place-items-center rounded-full text-[10px] text-white" style={{ background: c.color }}>
+          <button key={c.file} onClick={() => onToggle(c.file)} className={chip(on)} title={on ? `Tirar a câmera de ${c.name} (arraste a câmera para mover, o canto muda o tamanho)` : `Pôr a câmera de ${c.name} de volta`}>
+            <span className="grid h-4 w-4 place-items-center rounded-full text-[9px] text-white" style={{ background: c.color }}>
               {(c.name.trim()[0] ?? '?').toUpperCase()}
             </span>
             {c.name}
           </button>
         );
       })}
-      <button onClick={onReset} className="ml-1 flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-bold text-fg-muted transition hover:bg-surface-3 hover:text-fg" title="Voltar telas e câmeras para como estavam">
-        <RotateCcw size={12} /> Original
+      <button onClick={onReset} aria-label="Voltar ao original" title="Voltar telas e câmeras para como estavam" className="grid h-6 w-6 place-items-center rounded-full text-fg-subtle transition hover:bg-surface-3 hover:text-fg">
+        <RotateCcw size={13} />
       </button>
-      <span className="ml-auto text-[11px] text-fg-subtle max-sm:hidden">Arraste para mover · canto muda o tamanho</span>
     </div>
   );
 }

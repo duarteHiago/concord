@@ -12,6 +12,7 @@ import { audit, change, userTarget } from './audit.ts';
 import { config } from './config.ts';
 import { all, get, run, tx, type HighlightCommentRow, type HighlightRow, type UserRow } from './db.ts';
 import { HttpError, fail, humansOnly, str, uid } from './http.ts';
+import { absoluteUrl, pushTo } from './push.ts';
 import { emitToServer, emitToUser } from './realtime.ts';
 import { limiter } from './recovery.ts';
 import { trustMask } from './trust.ts';
@@ -110,6 +111,41 @@ export function mp4Info(buf: Buffer): Mp4Info | null {
   return found ? { seconds, width, height } : null;
 }
 
+// ---------------------------------------------------------------- menções (@usuario no título e nos comentários)
+
+/**
+ * Avisa quem foi marcado com @usuario (membros do servidor, menos quem escreveu): aviso no app e push no celular.
+ * Sem @todos nos clipes, para ninguém usar o feed para chamar o servidor inteiro.
+ */
+function notifyClipMentions(clip: HighlightRow, authorId: string, text: string, kind: 'title' | 'comment') {
+  const names = [...new Set([...text.matchAll(/(^|\s)@([a-zA-Z0-9_.]{3,32})/g)].map((m) => m[2].toLowerCase()))];
+  if (!names.length) return;
+  const members = all<{ id: string; username: string }>('SELECT u.id, u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.server_id = ?', clip.server_id);
+  const targets = members.filter((m) => m.id !== authorId && names.includes(m.username.toLowerCase())).slice(0, 20);
+  if (!targets.length) return;
+  const author = get<{ display_name: string; avatar_url: string | null; avatar_color: string }>('SELECT display_name, avatar_url, avatar_color FROM users WHERE id = ?', authorId);
+  const server = getServer(clip.server_id);
+  const who = author?.display_name ?? 'Alguém';
+  const where = kind === 'title' ? 'marcou você num clipe' : 'marcou você num comentário de clipe';
+  for (const t of targets) {
+    emitToUser(t.id, 'highlights:mention', {
+      serverId: clip.server_id,
+      serverName: server.name,
+      clipId: clip.id,
+      kind,
+      text,
+      author: { displayName: who, avatarUrl: author?.avatar_url ?? null, avatarColor: author?.avatar_color ?? '#1f4fd1' },
+    });
+    pushTo(t.id, {
+      title: `${who} ${where}`,
+      body: text,
+      tag: `clip-${clip.id}`,
+      icon: absoluteUrl(author?.avatar_url ?? null),
+      target: { clip: { serverId: clip.server_id, id: clip.id } },
+    });
+  }
+}
+
 // ---------------------------------------------------------------- rotas
 
 export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
@@ -194,6 +230,7 @@ export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
     const clip = clipJson(get<HighlightWithAuthor>(`${CLIP_SELECT} WHERE h.id = ?`, id)!, me);
     // quem está com o feed aberto vê o aviso "clipe novo" (cada um pede o clipe com a própria curtida)
     emitToServer(server.id, 'highlights:new', { serverId: server.id, id, authorId: me });
+    if (title) notifyClipMentions(get<HighlightRow>('SELECT * FROM highlights WHERE id = ?', id)!, me, title, 'title');
     res.json(clip);
   });
 
@@ -256,6 +293,7 @@ export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
     emitToServer(clip.server_id, 'highlights:counts', { ...counts(clip), comment });
     // quem publicou fica sabendo (sem som: só atualiza o feed, se estiver aberto)
     if (clip.author_id !== me) emitToUser(clip.author_id, 'highlights:commented', { serverId: clip.server_id, id: clip.id, serverName: getServer(clip.server_id).name });
+    notifyClipMentions(clip, me, content, 'comment');
     res.json(comment);
   });
 
