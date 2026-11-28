@@ -231,7 +231,7 @@ function Shell() {
   const channelId = useApp((s) => (s.activeServerId ? s.activeChannels[s.activeServerId] : undefined));
   const memberListOpen = useApp((s) => s.memberListOpen);
   const channel = detail?.channels.find((c) => c.id === channelId);
-  // feed de clipes do servidor aberto: ocupa o meio, no lugar do canal (como uma transmissão)
+  // feed de clipes do servidor aberto: no palco da sala de voz (VoiceView) ou no lugar do canal de texto
   const clipsHere = useReplay((s) => !!s.feedServerId && s.feedServerId === activeServerId);
   const view = `${clipsHere ? 'clipes|' : ''}${settingsOpen ? 'config' : profileOpen ? 'perfil' : releasesOpen ? 'novidades' : threadsOpen ? 'threads' : ''}|${activeServerId}|${channelId}`;
 
@@ -248,12 +248,6 @@ function Shell() {
         <ReleasesView />
       ) : threadsOpen ? (
         <ThreadsView />
-      ) : clipsHere ? (
-        <main className="panel relative flex min-w-0 flex-1 flex-col overflow-hidden">
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center"><Spinner size={36} /></div>}>
-            <ClipsFeed />
-          </Suspense>
-        </main>
       ) : activeServerId === HOME ? (
         <DmView />
       ) : activeServerId ? (
@@ -262,7 +256,11 @@ function Shell() {
         ) : (
           <>
             <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
-              {channel?.type === 'forum' ? (
+              {clipsHere ? (
+                <Suspense fallback={<div className="flex flex-1 items-center justify-center"><Spinner size={32} /></div>}>
+                  <ClipsFeed />
+                </Suspense>
+              ) : channel?.type === 'forum' ? (
                 <ForumView channel={channel} />
               ) : channel ? (
                 <ChatView channel={channel} />

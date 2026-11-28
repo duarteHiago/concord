@@ -1,13 +1,13 @@
-// Feed de clipes do servidor: um clipe por tela, rolando na vertical (como Reels e TikTok). O clipe que está na tela
-// toca sozinho, os outros param; curtir (coração ou dois toques no vídeo) e comentar (painel ao lado, ou de baixo no
-// celular). A aba "Meus replays" lista os replays guardados neste aparelho, para abrir o editor e recortar.
-import { ChevronDown, ChevronUp, Clapperboard, Download, Heart, History, MessageCircle, Scissors, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+// Feed de clipes do servidor: uma parada pequena no meio da tela (no palco da sala de voz, ou no lugar do canal de
+// texto), sem tirar o papo da lateral. Um clipe por vez, rolando na vertical: o vídeo à esquerda e, ao lado, quem
+// postou, as curtidas e os comentários já abertos. O clipe que está na tela toca sozinho, os outros param.
+// A aba "Meus replays" lista os replays guardados neste aparelho, para abrir o editor e recortar.
+import { ChevronDown, ChevronUp, Download, Heart, History, Scissors, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLIP_COMMENT_MAX, CLIP_MAX_SECONDS, REPLAY_SECONDS } from '../../../../shared/highlights.ts';
 import { P, has } from '../../../../shared/permissions.ts';
 import { api } from '../../lib/api';
 import { useBackHandler } from '../../lib/backStack';
-import { useMobile } from '../../lib/mobile';
 import { downloadBlob, removeReplay, replayFile, replayFileName, type ReplayMeta } from '../../lib/replayLibrary';
 import { currentShortcuts } from '../../lib/shortcuts';
 import type { Highlight, HighlightComment } from '../../lib/types';
@@ -36,72 +36,70 @@ function useHighlightEvents(serverId: string, fn: (e: HighlightEvent) => void) {
   }, [serverId]);
 }
 
-/** o som vale para o feed inteiro (como no Reels): mutou um, os próximos vêm mudos */
+/** o som vale para o feed inteiro: mutou um, os próximos vêm mudos */
 let feedMuted = false;
 
 export default function ClipsFeed() {
   const serverId = useReplay((s) => s.feedServerId)!;
   const tab = useReplay((s) => s.feedTab);
   const close = useReplay((s) => s.closeFeed);
-  const detail = useApp((s) => s.details[serverId]);
+  const library = useReplay((s) => s.library);
   useBackHandler(true, close);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !useReplay.getState().editing) close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close]);
-
-  const setTab = (t: 'feed' | 'mine') => useReplay.setState({ feedTab: t });
-  const library = useReplay((s) => s.library);
   useEffect(() => {
     void useReplay.getState().refreshLibrary();
   }, []);
 
+  const setTab = (t: 'feed' | 'mine') => useReplay.setState({ feedTab: t });
+  const scroller = useRef<HTMLDivElement>(null);
+
   return (
-    <div className="clips-root relative flex min-h-0 flex-1 flex-col" aria-label="Clipes do servidor">
-      <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
-        <Clapperboard size={24} className="shrink-0 text-fg-subtle max-sm:hidden" />
-        <div className="min-w-0 flex-1 leading-tight">
-          <h1 className="truncate text-xl font-bold md:text-2xl">Clipes</h1>
-          <div className="truncate text-[13px] text-fg-muted">Os lances de {detail?.server.name ?? 'servidor'}</div>
-        </div>
-        <nav className="flex shrink-0 rounded-full bg-surface-3 p-1 text-[13px] font-bold">
+    <div className="clips-root @container relative flex h-full min-h-0 flex-1 flex-col" aria-label="Clipes do servidor">
+      <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
+        <nav className="flex rounded-full bg-surface-3 p-1 text-[13px] font-bold">
           {(
             [
-              ['feed', 'Feed'],
+              ['feed', 'Clipes'],
               ['mine', `Meus replays${library.length ? ` · ${library.length}` : ''}`],
             ] as const
           ).map(([id, label]) => (
-            <button key={id} onClick={() => setTab(id)} className={cx('rounded-full px-3.5 py-1.5 transition', tab === id ? 'bg-surface-1 text-fg shadow-sm' : 'text-fg-muted hover:text-fg')}>
+            <button key={id} onClick={() => setTab(id)} className={cx('rounded-full px-3 py-1 transition', tab === id ? 'bg-surface-1 text-fg shadow-sm' : 'text-fg-muted hover:text-fg')}>
               {label}
             </button>
           ))}
         </nav>
-        <button onClick={close} aria-label="Fechar os clipes" title="Fechar os clipes" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-surface-3 hover:text-fg">
-          <X size={20} />
-        </button>
-      </header>
-      {tab === 'feed' ? <Feed serverId={serverId} onOpenMine={() => setTab('mine')} /> : <MyReplays serverId={serverId} />}
+        <div className="ml-auto flex items-center gap-1">
+          {tab === 'feed' && (
+            <>
+              <button onClick={() => scroller.current?.scrollBy({ top: -scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Clipe anterior" title="Clipe anterior (↑)" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+                <ChevronUp size={18} />
+              </button>
+              <button onClick={() => scroller.current?.scrollBy({ top: scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Próximo clipe" title="Próximo clipe (↓)" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+                <ChevronDown size={18} />
+              </button>
+            </>
+          )}
+          <button onClick={close} aria-label="Fechar os clipes" title="Fechar os clipes" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+      {tab === 'feed' ? <Feed serverId={serverId} scroller={scroller} onOpenMine={() => setTab('mine')} /> : <MyReplays serverId={serverId} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- feed
 
-function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => void }) {
+function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: React.RefObject<HTMLDivElement | null>; onOpenMine: () => void }) {
   const [items, setItems] = useState<Highlight[] | null>(null);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
   const [fresh, setFresh] = useState(0);
-  const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [muted, setMuted] = useState(feedMuted);
-  const scroller = useRef<HTMLDivElement>(null);
-  const mobile = useMobile();
   const library = useReplay((s) => s.library);
+  const me = useApp((s) => s.me);
 
   const load = useCallback(
     async (before?: number) => {
@@ -132,9 +130,8 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
     };
     window.addEventListener('concord:clip-published', on);
     return () => window.removeEventListener('concord:clip-published', on);
-  }, [load]);
+  }, [load, scroller]);
 
-  const me = useApp((s) => s.me);
   useHighlightEvents(serverId, (e) => {
     if (e.type === 'highlights:new') {
       if (e.authorId !== me?.id) setFresh((n) => n + 1);
@@ -157,7 +154,7 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
     );
     root.querySelectorAll('[data-index]').forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [items]);
+  }, [items, scroller]);
 
   // perto do fim: busca mais
   useEffect(() => {
@@ -165,31 +162,24 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
     if (active >= items.length - 3) void load(items[items.length - 1].createdAt);
   }, [active, items, more, loading, load]);
 
-  const go = useCallback((delta: number) => {
-    const root = scroller.current;
-    if (!root) return;
-    root.scrollBy({ top: delta * root.clientHeight, behavior: 'smooth' });
-  }, []);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (useReplay.getState().editing) return;
-      if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'j') {
+      const root = scroller.current;
+      if (!root) return;
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
         e.preventDefault();
-        go(1);
-      } else if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'k') {
+        root.scrollBy({ top: root.clientHeight, behavior: 'smooth' });
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
         e.preventDefault();
-        go(-1);
-      } else if (e.key === 'm') {
-        feedMuted = !feedMuted;
-        setMuted(feedMuted);
+        root.scrollBy({ top: -root.clientHeight, behavior: 'smooth' });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go]);
+  }, [scroller]);
 
   const toggleMute = () => {
     feedMuted = !feedMuted;
@@ -199,51 +189,35 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
   if (!items) {
     return (
       <div className="flex flex-1 items-center justify-center">
-        <Spinner size={36} />
+        <Spinner size={32} />
       </div>
     );
   }
 
   if (!items.length) return <EmptyFeed hasReplays={library.length > 0} onOpenMine={onOpenMine} />;
 
-  const commentsClip = commentsFor ? items.find((x) => x.id === commentsFor) : undefined;
-
   return (
     <div className="relative flex min-h-0 flex-1">
       <div ref={scroller} className="no-scrollbar h-full min-w-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain">
         {items.map((clip, i) => (
-          <section key={clip.id} data-index={i} className="relative flex h-full w-full snap-start snap-always items-center justify-center [container-type:size]">
+          <section key={clip.id} data-index={i} className="flex h-full w-full snap-start snap-always items-center justify-center px-4 py-3">
             <ClipCard
               clip={clip}
               active={i === active}
               near={Math.abs(i - active) <= 1}
               muted={muted}
               onToggleMute={toggleMute}
-              onComments={() => setCommentsFor(commentsFor === clip.id ? null : clip.id)}
-              commentsOpen={commentsFor === clip.id}
               onChange={(next) => setItems((cur) => cur?.map((x) => (x.id === next.id ? next : x)) ?? cur)}
               onRemoved={() => setItems((cur) => cur?.filter((x) => x.id !== clip.id) ?? cur)}
             />
           </section>
         ))}
         {loading && (
-          <div className="flex h-24 items-center justify-center">
+          <div className="flex h-16 items-center justify-center">
             <Spinner />
           </div>
         )}
       </div>
-
-      {/* setas para trocar de clipe no computador (a roda do mouse e ↑ ↓ também trocam) */}
-      {!mobile && (
-        <div className="absolute top-1/2 right-5 z-10 flex -translate-y-1/2 flex-col gap-2">
-          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Clipe anterior" className="grid h-11 w-11 place-items-center rounded-full bg-surface-3 text-fg transition hover:bg-surface-4 disabled:opacity-30">
-            <ChevronUp size={22} />
-          </button>
-          <button onClick={() => go(1)} disabled={active >= items.length - 1 && !more} aria-label="Próximo clipe" className="grid h-11 w-11 place-items-center rounded-full bg-surface-3 text-fg transition hover:bg-surface-4 disabled:opacity-30">
-            <ChevronDown size={22} />
-          </button>
-        </div>
-      )}
 
       {fresh > 0 && (
         <button
@@ -251,18 +225,10 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
             setFresh(0);
             void load().then(() => scroller.current?.scrollTo({ top: 0, behavior: 'smooth' }));
           }}
-          className="absolute top-3 left-1/2 z-30 -translate-x-1/2 animate-pop-in rounded-full bg-accent px-4 py-2 text-[13px] font-bold text-on-accent shadow-lg"
+          className="absolute top-2 left-1/2 z-30 -translate-x-1/2 animate-pop-in rounded-full bg-accent px-3.5 py-1.5 text-[12px] font-bold text-on-accent shadow-lg"
         >
           {fresh === 1 ? '1 clipe novo' : `${fresh} clipes novos`} ↑
         </button>
-      )}
-
-      {commentsClip && (
-        <Comments
-          clip={commentsClip}
-          onClose={() => setCommentsFor(null)}
-          onCount={(commentCount) => setItems((cur) => cur?.map((x) => (x.id === commentsClip.id ? { ...x, commentCount } : x)) ?? cur)}
-        />
       )}
     </div>
   );
@@ -272,37 +238,19 @@ function EmptyFeed({ hasReplays, onOpenMine }: { hasReplays: boolean; onOpenMine
   const key = useApp((s) => (s.me ? currentShortcuts().saveReplay : ''));
   return (
     <div className="flex flex-1 items-center justify-center px-6">
-      <div className="max-w-md text-center">
-        <div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-3xl bg-accent/12 text-accent">
-          <Clapperboard size={30} />
-        </div>
-        <h2 className="font-display text-2xl font-bold">Nenhum clipe por aqui ainda</h2>
-        <ol className="mt-5 space-y-2.5 text-left text-[14px] text-fg-muted">
-          <Step n={1}>
-            Numa sala de voz, ligue o <b className="text-fg">Replay</b> (o botão <History size={13} className="inline -mt-0.5" /> ao lado de gravar). Ele guarda os últimos {REPLAY_SECONDS / 60} minutos da
-            sala, só no seu aparelho.
-          </Step>
-          <Step n={2}>
-            Rolou um lance? Aperte <kbd className="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-fg">{key}</kbd> ou "Salvar replay".
-          </Step>
-          <Step n={3}>Recorte até {CLIP_MAX_SECONDS} segundos e publique aqui para a galera curtir e comentar.</Step>
-        </ol>
+      <div className="max-w-sm text-center">
+        <h2 className="font-display text-lg font-bold">Nenhum clipe por aqui ainda</h2>
+        <p className="mt-2 text-[13px] leading-relaxed text-fg-muted">
+          Numa sala de voz, ligue o replay (o botão <History size={12} className="-mt-0.5 inline" /> na barra de baixo). Ele guarda os últimos {REPLAY_SECONDS / 60} min. Rolou um lance? Aperte{' '}
+          <kbd className="rounded bg-surface-3 px-1 font-mono text-[11px] text-fg">{key}</kbd>, recorte até {CLIP_MAX_SECONDS} s e publique aqui.
+        </p>
         {hasReplays && (
-          <button onClick={onOpenMine} className="mt-6 inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-bold text-on-accent transition hover:bg-accent-hover">
-            <Scissors size={16} /> Recortar um replay salvo
+          <button onClick={onOpenMine} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-[13px] font-bold text-on-accent transition hover:bg-accent-hover">
+            <Scissors size={14} /> Recortar um replay salvo
           </button>
         )}
       </div>
     </div>
-  );
-}
-
-function Step({ n, children }: { n: number; children: React.ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-3 text-[12px] font-bold text-fg">{n}</span>
-      <span>{children}</span>
-    </li>
   );
 }
 
@@ -311,17 +259,16 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
 interface CardProps {
   clip: Highlight;
   active: boolean;
-  /** vizinho do que está na tela: já baixa o começo */
+  /** vizinho do que está na tela: já baixa o começo e os comentários */
   near: boolean;
   muted: boolean;
   onToggleMute: () => void;
-  onComments: () => void;
-  commentsOpen: boolean;
   onChange: (c: Highlight) => void;
   onRemoved: () => void;
 }
 
-function ClipCard({ clip, active, near, muted, onToggleMute, onComments, commentsOpen, onChange, onRemoved }: CardProps) {
+/** Cartão do clipe: vídeo à esquerda, conversa à direita (empilha quando o espaço é estreito). */
+function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved }: CardProps) {
   const video = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -330,7 +277,7 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onComments, comment
   const perms = useApp((s) => s.details[clip.serverId]?.permissions ?? 0);
   const canDelete = clip.author.id === me?.id || has(perms, P.MANAGE_MESSAGES);
   const lastTap = useRef(0);
-  // apagar pede um segundo toque (a janela de confirmação do app fica por baixo do feed)
+  // apagar pede um segundo toque
   const [arming, setArming] = useState(false);
   useEffect(() => {
     if (!arming) return;
@@ -370,7 +317,7 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onComments, comment
   const tap = () => {
     const now = Date.now();
     if (now - lastTap.current < 280) {
-      // dois toques: curte (nunca descurte, como no Instagram)
+      // dois toques: curte (nunca descurte)
       lastTap.current = 0;
       setBurst((b) => b + 1);
       if (!clip.liked) void like(true);
@@ -402,69 +349,91 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onComments, comment
     }
   };
 
-  // vídeo da sala (16:9) no meio, ações à direita; no celular, as ações ficam por cima, no canto
   return (
-    <div className={cx('flex h-full w-full items-center justify-center gap-4 px-3 py-3 transition-[padding] md:px-20', commentsOpen && 'md:pr-[400px]')}>
-      <div className="relative w-full max-w-[min(1180px,calc((100cqh-24px)*16/9))]">
-        <div className="relative aspect-video overflow-hidden rounded-[22px] bg-black shadow-[0_24px_60px_-30px_rgba(0,0,0,0.6)] ring-1 ring-line md:rounded-[28px]">
-          <video
-            ref={video}
-            src={clip.url}
-            preload={active || near ? 'auto' : 'metadata'}
-            playsInline
-            loop
-            muted={muted}
-            onClick={tap}
-            onTimeUpdate={(e) => {
-              const v = e.currentTarget;
-              if (v.duration) setProgress(v.currentTime / v.duration);
-            }}
-            className="h-full w-full cursor-pointer object-contain"
-          />
-          {paused && (
-            <div className="pointer-events-none absolute inset-0 grid place-items-center">
-              <span className="grid h-16 w-16 place-items-center rounded-full bg-black/45 backdrop-blur">
-                <span className="ml-1 h-0 w-0 border-y-[12px] border-l-[20px] border-y-transparent border-l-white" />
-              </span>
-            </div>
-          )}
-          {burst > 0 && <HeartBurst key={burst} />}
-          {/* nome e título por cima do vídeo, embaixo */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t text-white from-black/80 via-black/30 to-transparent px-4 pt-14 pb-4 md:px-5">
-            <div className="flex items-center gap-2 text-[13px]">
-              <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={26} />
-              <b className="truncate">{clip.author.displayName}</b>
-              <span className="shrink-0 text-white/60">· {timeAgo(clip.createdAt)}</span>
-            </div>
-            {clip.title && <p className="mt-1.5 line-clamp-2 pr-16 text-[15px] leading-snug font-semibold md:pr-0">{clip.title}</p>}
+    <article className="flex w-full max-w-[900px] flex-col overflow-hidden rounded-[22px] bg-surface-2 ring-1 ring-line @2xl:flex-row">
+      {/* vídeo */}
+      <div className="relative aspect-video w-full shrink-0 bg-black @2xl:w-[62%]">
+        <video
+          ref={video}
+          src={clip.url}
+          preload={active || near ? 'auto' : 'metadata'}
+          playsInline
+          loop
+          muted={muted}
+          onClick={tap}
+          onTimeUpdate={(e) => {
+            const v = e.currentTarget;
+            if (v.duration) setProgress(v.currentTime / v.duration);
+          }}
+          className="h-full w-full cursor-pointer object-contain"
+        />
+        {paused && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-black/45 backdrop-blur">
+              <span className="ml-1 h-0 w-0 border-y-[9px] border-l-[15px] border-y-transparent border-l-white" />
+            </span>
           </div>
-          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
-            <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
-          </div>
+        )}
+        {burst > 0 && <HeartBurst key={burst} />}
+        <button
+          onClick={onToggleMute}
+          aria-label={muted ? 'Ligar o som' : 'Tirar o som'}
+          title={muted ? 'Ligar o som' : 'Tirar o som'}
+          className="absolute right-2 bottom-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65"
+        >
+          {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        </button>
+        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
+          <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
         </div>
       </div>
 
-      {/* ações */}
-      <div className="flex shrink-0 flex-col items-center gap-4 max-md:absolute max-md:right-4 max-md:bottom-24">
-        <Action label={clip.liked ? 'Descurtir' : 'Curtir'} count={clip.likeCount} onClick={() => void like()} on={clip.liked}>
-          <Heart size={26} className={cx('transition', clip.liked && 'scale-110 fill-danger text-danger')} />
-        </Action>
-        <Action label="Comentários" count={clip.commentCount} onClick={onComments} on={commentsOpen}>
-          <MessageCircle size={25} />
-        </Action>
-        <Action label={muted ? 'Ligar o som' : 'Tirar o som'} onClick={onToggleMute}>
-          {muted ? <VolumeX size={24} /> : <Volume2 size={24} />}
-        </Action>
-        <Action label="Baixar o clipe" onClick={() => void download(clip)}>
-          <Download size={23} />
-        </Action>
-        {canDelete && (
-          <Action label={arming ? 'Toque de novo para apagar' : 'Apagar o clipe'} onClick={() => void remove()} danger={arming}>
-            <Trash2 size={22} />
-          </Action>
-        )}
+      {/* quem postou, curtidas e comentários */}
+      <div className="relative min-h-[220px] min-w-0 flex-1 @2xl:min-h-0">
+        <div className="absolute inset-0 flex flex-col">
+          <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2.5">
+            <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={30} />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="flex items-baseline gap-1.5 text-[13px]">
+                <b className="truncate">{clip.author.displayName}</b>
+                <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
+              </div>
+              {clip.title && <p className="mt-0.5 line-clamp-2 text-[13px] text-fg">{clip.title}</p>}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 border-y border-line px-2.5 py-1.5">
+            <button
+              onClick={() => void like()}
+              aria-label={clip.liked ? 'Descurtir' : 'Curtir'}
+              className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-bold transition hover:bg-surface-3', clip.liked ? 'text-danger' : 'text-fg-muted')}
+            >
+              <Heart size={16} className={cx(clip.liked && 'fill-danger')} />
+              <span className="tabular-nums">{compact(clip.likeCount)}</span>
+            </button>
+            <span className="px-1.5 text-[12px] text-fg-subtle tabular-nums">
+              {clip.commentCount} {clip.commentCount === 1 ? 'comentário' : 'comentários'}
+            </span>
+            <div className="ml-auto flex items-center">
+              <button onClick={() => void download(clip)} aria-label="Baixar o clipe" title="Baixar o clipe" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+                <Download size={15} />
+              </button>
+              {canDelete && (
+                <button
+                  onClick={() => void remove()}
+                  aria-label={arming ? 'Toque de novo para apagar' : 'Apagar o clipe'}
+                  title={arming ? 'Toque de novo para apagar' : 'Apagar o clipe'}
+                  className={cx('flex h-8 items-center gap-1 rounded-full px-2 text-[12px] font-bold transition', arming ? 'bg-danger text-white' : 'text-fg-muted hover:bg-surface-3 hover:text-fg')}
+                >
+                  <Trash2 size={15} />
+                  {arming && 'Apagar?'}
+                </button>
+              )}
+            </div>
+          </div>
+          {near ? <Comments clip={clip} onCount={(commentCount) => onChange({ ...clip, commentCount })} /> : <div className="flex-1" />}
+        </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -478,52 +447,34 @@ async function download(clip: Highlight) {
   }
 }
 
-function Action({ label, count, on, danger, onClick, children }: { label: string; count?: number; on?: boolean; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button onClick={onClick} aria-label={label} title={label} className="group flex flex-col items-center gap-1 text-[12px] font-bold">
-      <span
-        className={cx(
-          'grid h-12 w-12 place-items-center rounded-full ring-1 transition group-active:scale-90',
-          danger ? 'animate-pop-in bg-danger text-white ring-danger' : on ? 'bg-accent/12 text-accent ring-accent/30' : 'bg-surface-3 text-fg ring-line group-hover:bg-surface-4',
-        )}
-      >
-        {children}
-      </span>
-      {count !== undefined && <span className="tabular-nums text-fg-muted">{compact(count)}</span>}
-      {danger && <span className="text-[11px] text-danger">Apagar?</span>}
-    </button>
-  );
-}
-
 function HeartBurst() {
   return (
     <div className="pointer-events-none absolute inset-0 grid place-items-center">
-      <Heart size={110} className="animate-[clip-heart_700ms_ease-out_forwards] fill-danger text-danger drop-shadow-[0_10px_30px_rgba(0,0,0,0.45)]" />
+      <Heart size={72} className="animate-[clip-heart_700ms_ease-out_forwards] fill-danger text-danger drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]" />
     </div>
   );
 }
 
-// ---------------------------------------------------------------- comentários
+// ---------------------------------------------------------------- comentários (já abertos ao lado do vídeo)
 
-function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => void; onCount: (n: number) => void }) {
+function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => void }) {
   const [list, setList] = useState<HighlightComment[] | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const me = useApp((s) => s.me);
   const perms = useApp((s) => s.details[clip.serverId]?.permissions ?? 0);
   const mod = has(perms, P.MANAGE_MESSAGES);
-  const end = useRef<HTMLDivElement>(null);
-  useBackHandler(true, onClose);
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setList(null);
+    let dead = false;
     api
       .get<HighlightComment[]>(`/highlights/${clip.id}/comments`)
-      .then(setList)
-      .catch((err) => {
-        toast.error(err);
-        setList([]);
-      });
+      .then((l) => !dead && setList(l))
+      .catch(() => !dead && setList([]));
+    return () => {
+      dead = true;
+    };
   }, [clip.id]);
 
   useHighlightEvents(clip.serverId, (e) => {
@@ -532,8 +483,9 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
     if (e.removedComment) setList((cur) => cur?.filter((c) => c.id !== e.removedComment) ?? cur);
   });
 
+  // o mais novo embaixo, perto do campo
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [list?.length]);
 
   const send = async () => {
@@ -562,49 +514,37 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
     }
   };
 
-  const count = list?.length ?? clip.commentCount;
   return (
-    <aside className="absolute z-30 flex flex-col bg-popover shadow-2xl ring-1 ring-line max-md:inset-x-0 max-md:bottom-0 max-md:h-[62dvh] max-md:animate-slide-up max-md:rounded-t-[28px] md:top-3 md:right-3 md:bottom-3 md:w-[370px] md:animate-pop-in md:rounded-[28px]">
-      <div className="flex items-center gap-2 px-5 pt-5 pb-3">
-        <h3 className="flex-1 font-display text-lg font-bold">
-          Comentários <span className="text-fg-subtle">{count}</span>
-        </h3>
-        <button onClick={onClose} aria-label="Fechar os comentários" className="grid h-9 w-9 place-items-center rounded-full bg-surface-3 hover:bg-surface-4">
-          <X size={18} />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5">
+    <>
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-4 py-2.5">
         {!list ? (
-          <div className="flex justify-center py-10">
-            <Spinner />
+          <div className="flex justify-center py-4">
+            <Spinner size={18} />
           </div>
         ) : !list.length ? (
-          <p className="py-10 text-center text-sm text-fg-muted">Ninguém comentou ainda. Seja a primeira pessoa!</p>
+          <p className="py-4 text-center text-[12px] text-fg-subtle">Ninguém comentou ainda.</p>
         ) : (
-          <ul className="space-y-4 pb-3">
+          <ul className="space-y-2.5">
             {list.map((c) => (
-              <li key={c.id} className="group flex gap-3">
-                <Avatar name={c.author.displayName} color={c.author.avatarColor} src={c.author.avatarUrl} size={32} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2 text-[13px]">
-                    <b className="truncate">{c.author.displayName}</b>
-                    <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(c.createdAt)}</span>
-                  </div>
-                  <p className="text-[14px] leading-snug break-words whitespace-pre-wrap text-fg">{c.content}</p>
-                </div>
+              <li key={c.id} className="group flex gap-2">
+                <Avatar name={c.author.displayName} color={c.author.avatarColor} src={c.author.avatarUrl} size={22} />
+                <p className="min-w-0 flex-1 text-[13px] leading-snug break-words">
+                  <b className="mr-1.5">{c.author.displayName}</b>
+                  <span className="text-fg">{c.content}</span>
+                  <span className="ml-1.5 text-[11px] text-fg-subtle">{timeAgo(c.createdAt)}</span>
+                </p>
                 {(c.author.id === me?.id || mod) && (
-                  <button onClick={() => void remove(c)} aria-label="Apagar comentário" className="h-7 w-7 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-surface-3 hover:text-fg md:hidden md:group-hover:grid max-md:grid">
-                    <Trash2 size={14} />
+                  <button onClick={() => void remove(c)} aria-label="Apagar comentário" className="hidden h-6 w-6 shrink-0 place-items-center rounded-full text-fg-subtle group-hover:grid hover:bg-surface-3 hover:text-fg">
+                    <Trash2 size={12} />
                   </button>
                 )}
               </li>
             ))}
-            <div ref={end} />
           </ul>
         )}
       </div>
       <form
-        className="flex items-center gap-2 border-t border-line p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]"
+        className="flex items-center gap-1.5 border-t border-line p-2"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -615,13 +555,13 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
           onChange={(e) => setText(e.target.value)}
           maxLength={CLIP_COMMENT_MAX}
           placeholder="Comente o lance…"
-          className="min-w-0 flex-1 rounded-full bg-surface-3 px-4 py-2.5 text-[14px] text-fg outline-none ring-1 ring-line placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60"
+          className="min-w-0 flex-1 rounded-full bg-surface-3 px-3.5 py-2 text-[13px] text-fg outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60"
         />
-        <button type="submit" disabled={!text.trim() || sending} aria-label="Enviar comentário" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition hover:bg-accent-hover disabled:opacity-40">
-          <Send size={17} />
+        <button type="submit" disabled={!text.trim() || sending} aria-label="Enviar comentário" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition hover:bg-accent-hover disabled:opacity-40">
+          <Send size={14} />
         </button>
       </form>
-    </aside>
+    </>
   );
 }
 
@@ -635,29 +575,22 @@ function MyReplays({ serverId }: { serverId: string }) {
   const sorted = useMemo(() => [...library].sort((a, b) => Number(b.serverId === serverId) - Number(a.serverId === serverId) || b.createdAt - a.createdAt), [library, serverId]);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-10 md:px-10">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-5 flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="font-display text-2xl font-bold">Meus replays</h2>
-            <p className="mt-1 text-sm text-fg-muted">
-              Ficam só neste aparelho, até 6 (os mais velhos saem sozinhos). Abra um para recortar até {CLIP_MAX_SECONDS} s e publicar.
-            </p>
-          </div>
-          <span className={cx('rounded-full px-3 py-1.5 text-[12px] font-bold', status === 'on' ? 'bg-accent/12 text-accent' : 'bg-surface-3 text-fg-muted')}>
-            {status === 'on' ? `Replay ligado · ${key} salva` : 'Replay desligado'}
-          </span>
-        </div>
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-6">
+      <div className="mx-auto max-w-[900px]">
+        <p className="mb-3 text-[12px] text-fg-muted">
+          Ficam só neste aparelho, até 6 (os mais velhos saem sozinhos). Abra um para recortar até {CLIP_MAX_SECONDS} s e publicar.
+          {status === 'on' && <span className="ml-1 font-bold text-accent">Replay ligado · {key} salva.</span>}
+        </p>
         {!sorted.length ? (
-          <div className="rounded-[28px] bg-surface-2 px-6 py-14 text-center ring-1 ring-line">
-            <History size={30} className="mx-auto mb-3 text-fg-subtle" />
-            <p className="font-bold">Nenhum replay salvo neste aparelho</p>
-            <p className="mx-auto mt-1 max-w-sm text-sm text-fg-muted">
+          <div className="rounded-[22px] bg-surface-2 px-6 py-10 text-center ring-1 ring-line">
+            <History size={26} className="mx-auto mb-2 text-fg-subtle" />
+            <p className="text-sm font-bold">Nenhum replay salvo neste aparelho</p>
+            <p className="mx-auto mt-1 max-w-xs text-[12px] text-fg-muted">
               Ligue o replay numa sala de voz e aperte <b className="text-fg">{key}</b> quando rolar um lance.
             </p>
           </div>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
             {sorted.map((r) => (
               <ReplayCard key={r.id} meta={r} onOpen={() => openEditor(r)} />
             ))}
@@ -694,29 +627,29 @@ function ReplayCard({ meta, onOpen }: { meta: ReplayMeta; onOpen: () => void }) 
   };
 
   return (
-    <li className="group overflow-hidden rounded-[24px] bg-surface-2 ring-1 ring-line transition hover:ring-line-strong">
+    <li className="group overflow-hidden rounded-[18px] bg-surface-2 ring-1 ring-line transition hover:ring-line-strong">
       <button onClick={onOpen} className="relative block aspect-video w-full overflow-hidden bg-black">
-        {/* o quadro do meio como capa */}
-        {url && <video src={`${url}#t=${Math.max(1, Math.round(meta.seconds * 0.85))}`} preload="metadata" muted className="h-full w-full object-cover opacity-90 transition group-hover:scale-[1.02] group-hover:opacity-100" />}
-        <span className="absolute right-2.5 bottom-2.5 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">{clock(meta.seconds)}</span>
+        {/* um quadro perto do fim como capa (onde o lance costuma estar) */}
+        {url && <video src={`${url}#t=${Math.max(1, Math.round(meta.seconds * 0.85))}`} preload="metadata" muted className="h-full w-full object-cover" />}
+        <span className="absolute right-2 bottom-2 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">{clock(meta.seconds)}</span>
         <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
-          <span className="flex items-center gap-1.5 rounded-full bg-surface-1 px-3.5 py-1.5 text-[13px] font-bold text-fg">
-            <Scissors size={14} /> Recortar
+          <span className="flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-[12px] font-bold text-on-accent">
+            <Scissors size={13} /> Recortar
           </span>
         </span>
       </button>
-      <div className="flex items-center gap-2 px-4 py-3">
+      <div className="flex items-center gap-1 px-3 py-2">
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="truncate text-[14px] font-bold">{meta.roomName}</div>
-          <div className="truncate text-[12px] text-fg-muted">
+          <div className="truncate text-[13px] font-bold">{meta.roomName}</div>
+          <div className="truncate text-[11px] text-fg-muted">
             {meta.serverName} · {timeAgo(meta.createdAt)}
           </div>
         </div>
-        <button onClick={() => void save()} aria-label="Baixar o replay inteiro" title="Baixar o replay inteiro" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
-          <Download size={16} />
+        <button onClick={() => void save()} aria-label="Baixar o replay inteiro" title="Baixar o replay inteiro" className="grid h-7 w-7 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+          <Download size={14} />
         </button>
-        <button onClick={() => void remove()} aria-label="Apagar o replay" title="Apagar o replay deste aparelho" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
-          <Trash2 size={16} />
+        <button onClick={() => void remove()} aria-label="Apagar o replay" title="Apagar o replay deste aparelho" className="grid h-7 w-7 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+          <Trash2 size={14} />
         </button>
       </div>
     </li>
