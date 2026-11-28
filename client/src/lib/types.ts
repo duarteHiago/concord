@@ -219,6 +219,8 @@ export interface ServerSummary {
   verified?: boolean;
   /** o servidor tem a Praça (só vem na lista de servidores da pessoa) */
   plaza?: boolean;
+  /** o servidor tem os clipes (para as notas de Novidades dos clipes) */
+  highlights?: boolean;
   /** público: aparece em "Descobrir" e qualquer um entra sem convite */
   public?: boolean;
   /** descrição curta (mostrada em "Descobrir") */
@@ -288,6 +290,8 @@ export interface VoiceState {
   serverDeafened?: boolean;
   /** gravando a sala no próprio aparelho (selo "Gravando" para todos) */
   recording?: boolean;
+  /** replay ligado: guarda os últimos 2 min da sala no aparelho para salvar clipes (selo para todos) */
+  replay?: boolean;
   /** papel no palco: 'host' modera, 'speaker' foi chamado, 'audience' só ouve; null numa sala comum */
   stage?: 'host' | 'speaker' | 'audience' | null;
   /** na plateia, pedindo a vez */
@@ -433,6 +437,8 @@ export interface ServerDetail {
   jams?: Jam[];
   /** gravar a sala está liberado neste servidor (enquanto a gravação está em teste na produção) */
   recording?: boolean;
+  /** clipes do servidor (replay + feed) liberados aqui */
+  highlights?: boolean;
   /** Praça do servidor liberada aqui (null = não), com quantas pessoas estão nela agora */
   plaza?: { count: number } | null;
   online: string[];
@@ -615,5 +621,30 @@ export interface ForumReply {
   content: string;
   createdAt: number;
   editedAt: number | null;
+  author: User;
+}
+
+// ---- Clipes do servidor (ver server/src/highlights.ts)
+
+export interface Highlight {
+  id: string;
+  serverId: string;
+  title: string;
+  url: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  likeCount: number;
+  commentCount: number;
+  liked: boolean;
+  createdAt: number;
+  author: User;
+}
+
+export interface HighlightComment {
+  id: string;
+  clipId: string;
+  content: string;
+  createdAt: number;
   author: User;
 }

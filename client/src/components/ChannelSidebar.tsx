@@ -29,6 +29,7 @@ import {
   Square,
 } from 'lucide-react';
 import { PlazaButton } from './plaza/PlazaButton';
+import { ClipsButton, ReplayBadge, ReplayLine } from './clips/ReplayControls';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { P, has } from '../../../shared/permissions.ts';
 import { api } from '../lib/api';
@@ -142,6 +143,8 @@ function ServerHeader({ detail }: { detail: ServerDetail }) {
       </button>
       {/* a Praça do servidor (quando ele tem): sempre à vista, logo abaixo do nome */}
       {detail.plaza && <PlazaButton serverId={detail.server.id} initialCount={detail.plaza.count} />}
+      {/* clipes do servidor (replay + feed), onde estão liberados */}
+      {detail.highlights && <ClipsButton serverId={detail.server.id} />}
       {open && (
         <div className="absolute top-full right-3 left-3 z-30 animate-pop-in space-y-0.5 rounded-3xl bg-popover p-2 shadow-2xl ring-1 ring-line">
           {has(perms, P.CREATE_INVITE) && item('Convidar amigos', <UserPlus size={16} />, () => openModal({ type: 'invite', serverId: detail.server.id }))}
@@ -474,6 +477,7 @@ function VoiceParticipant({ detail, state, speaking }: { detail: ServerDetail; s
           REC
         </span>
       )}
+      {state.replay && <ReplayBadge />}
       {state.streaming && <MonitorUp size={14} className="text-accent" aria-label="transmitindo" />}
       {(state.camera || state.phoneCamera) && <Video size={14} className="text-fg-subtle" aria-label={state.phoneCamera && !state.camera ? 'câmera do celular ligada' : 'câmera ligada'} />}
       {/* mutado e ensurdecido são independentes: quem está com os dois mostra os dois ícones */}
@@ -544,6 +548,7 @@ function VoicePanel() {
         </button>
       </div>
       {(recording || recStatus === 'saving') && <RecordingLine />}
+      <ReplayLine />
     </div>
   );
 }

@@ -28,8 +28,11 @@ export interface Release {
   also?: string[];
   /** escritos do ponto de vista de quem sofria com o problema */
   fixes?: string[];
-  /** só para parte das pessoas: 'plaza' = quem está num servidor com a Praça (enquanto ela não é de todos) */
-  audience?: 'plaza';
+  /**
+   * só para parte das pessoas: 'plaza' = quem está num servidor com a Praça, 'highlights' = num servidor com os
+   * clipes (enquanto não são de todos)
+   */
+  audience?: 'plaza' | 'highlights';
 }
 
 /** A pessoa está em algum servidor com a Praça? */
@@ -38,8 +41,14 @@ function hasPlaza() {
   return s.servers.some((x) => x.plaza) || Object.values(s.details).some((d) => !!d.plaza);
 }
 
-/** A nota é para esta pessoa? (as da Praça só para quem tem a Praça em algum servidor) */
-export const releaseVisible = (r: Release) => r.audience !== 'plaza' || hasPlaza();
+/** A pessoa está em algum servidor com os clipes? */
+function hasHighlights() {
+  const s = useApp.getState();
+  return s.servers.some((x) => x.highlights) || Object.values(s.details).some((d) => !!d.highlights);
+}
+
+/** A nota é para esta pessoa? (as da Praça e dos clipes só para quem tem em algum servidor) */
+export const releaseVisible = (r: Release) => (r.audience === 'plaza' ? hasPlaza() : r.audience === 'highlights' ? hasHighlights() : true);
 
 const modules = import.meta.glob<{ default: Release }>('./*.tsx', { eager: true });
 

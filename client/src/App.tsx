@@ -43,6 +43,7 @@ import { DirectorRemote, DirectorWindowHost } from './components/Director';
 import { setMotionPref } from './lib/motion';
 import { useVoice } from './store/voice';
 import { usePlaza } from './store/plaza';
+import { useReplay } from './store/replay';
 import { PeekNotice } from './components/plaza/PeekNotice';
 import { RoomChatDock } from './components/RoomChatDock';
 import './lib/visibility';
@@ -58,6 +59,9 @@ const IS_ADMIN = PATH === '/admin';
 const AdminPortal = lazy(() => import('./components/admin/AdminPortal'));
 /** Praça do servidor (components/plaza/): só carrega quando alguém abre */
 const PlazaView = lazy(() => import('./components/plaza/PlazaView'));
+/** Clipes do servidor (components/clips/): o feed e o editor só carregam quando abrem (o editor traz o mediabunny) */
+const ClipsFeed = lazy(() => import('./components/clips/ClipsFeed'));
+const ClipEditor = lazy(() => import('./components/clips/ClipEditor'));
 
 export default function App() {
   if (IS_DEV_WINDOW) return <DevWindow />;
@@ -95,6 +99,8 @@ function MainApp() {
   });
   const room = useVoice((s) => s.room);
   const plazaOpen = usePlaza((s) => s.serverId !== null);
+  const clipsOpen = useReplay((s) => s.feedServerId !== null);
+  const editingReplay = useReplay((s) => s.editing !== null);
   useClaimAfterLogin();
   useDevStatsPublisher(me ? room : null);
 
@@ -197,6 +203,20 @@ function MainApp() {
             Sair da praça
           </button>
         </div>
+      )}
+      {me && clipsOpen && (
+        <ErrorBoundary area="painel" resetKey="clipes">
+          <Suspense fallback={<div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#060914]"><Spinner size={36} /></div>}>
+            <ClipsFeed />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {me && editingReplay && (
+        <ErrorBoundary area="painel" resetKey="editor-de-clipe">
+          <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80"><Spinner size={36} /></div>}>
+            <ClipEditor />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );

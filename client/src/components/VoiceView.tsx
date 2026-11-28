@@ -44,6 +44,8 @@ import { ReactionLayer, ReactionsButton } from './Reactions';
 import { VoiceEffectsButton } from './VoiceEffectsButton';
 import { StickerButton, StickerLayer } from './Stickers';
 import { ClipButton } from './Clip';
+import { ReplayButton } from './clips/ReplayControls';
+import { canReplay } from '../store/replay';
 import { JamButton } from './Jam';
 import { CodecRequests, H265Help, ShareCodecBadge } from './H265Help';
 import { isPoppedOut, popOutVideo } from '../lib/popout';
@@ -1005,6 +1007,10 @@ function StatsBadge({ track, targetFps }: { track: LocalTrack | RemoteTrack; tar
 function ControlDock({ channel }: { channel: Channel }) {
   const { micOn, deafened, cameraOn, sharing, serverMuted, toggleMic, toggleDeafen, toggleCamera, stopShare, leave } = useVoice();
   const openModal = useApp((s) => s.openModal);
+  const highlights = useApp((s) => !!(s.activeServerId && s.details[s.activeServerId]?.highlights));
+  // replay (clipes): a mesma permissão da gravação, onde os clipes estão liberados, no caminho leve do vídeo
+  const mobile = useMobile();
+  const canClip = highlights && canReplay() && has(channel.permissions, P.RECORD_CALLS) && !mobile;
 
   const round = (label: string, onClick: () => void, icon: ReactNode, tone: 'default' | 'off' | 'danger' = 'default') => (
     <button
@@ -1033,6 +1039,7 @@ function ControlDock({ channel }: { channel: Channel }) {
         <ReactionsButton />
         <StickerButton channel={channel} />
         <ClipButton />
+        {canClip && <ReplayButton className="flex h-[52px] w-[52px] items-center justify-center rounded-full transition-all hover:scale-105" iconSize={20} />}
         {/* celular: o navegador não deixa capturar a tela, então o botão (o maior da barra) nem aparece */}
         {(sharing || !!navigator.mediaDevices?.getDisplayMedia) && (
         <button

@@ -864,6 +864,39 @@ db.exec(`
     PRIMARY KEY (server_id, scene)
   );
 `);
+// Clipes do servidor (ver highlights.ts): o recorte curto que alguém publicou do replay, com curtidas e
+// comentários. O vídeo fica em /uploads/highlights; apagar o clipe apaga o arquivo.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS highlights (
+    id TEXT PRIMARY KEY,
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    like_count INTEGER NOT NULL DEFAULT 0,
+    comment_count INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_highlights_server ON highlights(server_id, created_at);
+  CREATE TABLE IF NOT EXISTS highlight_likes (
+    highlight_id TEXT NOT NULL REFERENCES highlights(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (highlight_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS highlight_comments (
+    id TEXT PRIMARY KEY,
+    highlight_id TEXT NOT NULL REFERENCES highlights(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_highlight_comments ON highlight_comments(highlight_id, created_at);
+`);
 const version = Number((db.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string } | undefined)?.value ?? 1);
 if (version < 2) {
   // v2: permissão "Alterar o próprio apelido" (1 << 14) passa a vir no @everyone
@@ -1174,6 +1207,29 @@ export interface ForumReplyRow {
   content: string;
   created_at: number;
   edited_at: number | null;
+}
+
+export interface HighlightRow {
+  id: string;
+  server_id: string;
+  author_id: string;
+  title: string;
+  url: string;
+  size: number;
+  duration_ms: number;
+  width: number;
+  height: number;
+  like_count: number;
+  comment_count: number;
+  created_at: number;
+}
+
+export interface HighlightCommentRow {
+  id: string;
+  highlight_id: string;
+  author_id: string;
+  content: string;
+  created_at: number;
 }
 
 export interface PatchDropRow {

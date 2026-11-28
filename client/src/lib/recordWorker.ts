@@ -3,7 +3,10 @@
 // num canvas fora da tela, codifica com o WebCodecs pedindo a placa de vídeo (como o OBS faz) e empacota em MP4
 // junto com o áudio. Se o codificador atrasar, descarta o quadro em vez de acumular fila (o vídeo perde um
 // quadro, mas o PC não engasga).
-import { Muxer, StreamTarget } from 'mp4-muxer';
+//
+// Modo replay (clipes): em vez de ir para o disco, os pedaços já codificados ficam num anel com os últimos minutos
+// (ver `replay`). "Salvar replay" monta um MP4 com o que está no anel, sem recodificar nada.
+import { ArrayBufferTarget, Muxer, StreamTarget } from 'mp4-muxer';
 
 interface Person {
   identity: string;
@@ -20,11 +23,12 @@ interface Source {
 }
 
 type In =
-  | { type: 'init'; width: number; height: number; fps: number; bitrate: number; audio: { sampleRate: number; channels: number } | null }
+  | { type: 'init'; width: number; height: number; fps: number; bitrate: number; audio: { sampleRate: number; channels: number } | null; replay?: number }
   | { type: 'source'; id: string; identity: string; kind: 'camera' | 'screen'; readable: ReadableStream<VideoFrame> }
   | { type: 'remove'; id: string }
   | { type: 'audio'; readable: ReadableStream<AudioData> }
   | { type: 'scene'; people: Person[]; avatars?: [string, ImageBitmap][] }
+  | { type: 'snapshot'; id: number }
   | { type: 'stop' };
 
 const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
@@ -34,7 +38,7 @@ let H = 720;
 let FPS = 30;
 let canvas: OffscreenCanvas;
 let g: OffscreenCanvasRenderingContext2D;
-let muxer: Muxer<StreamTarget>;
+let muxer: Muxer<StreamTarget> | null = null;
 let video: VideoEncoder;
 let audio: AudioEncoder | null = null;
 let ticker: ReturnType<typeof setInterval> | undefined;
@@ -45,6 +49,70 @@ let people: Person[] = [];
 const sources = new Map<string, Source>();
 const avatars = new Map<string, ImageBitmap>();
 let audioReader: ReadableStreamDefaultReader<AudioData> | null = null;
+
+// ---------------------------------------------------------------- replay: anel dos últimos minutos
+
+interface Packet {
+  data: Uint8Array;
+  key: boolean;
+  ts: number;
+  dur: number;
+}
+/** segundos guardados (0 = gravação comum, direto para o disco) */
+let replayUs = 0;
+const buffered = { video: [] as Packet[], audio: [] as Packet[] };
+let videoMeta: EncodedVideoChunkMetadata | undefined;
+let audioMeta: EncodedAudioChunkMetadata | undefined;
+let acodecName: 'aac' | 'opus' | null = null;
+/**
+ * O áudio chega com o relógio da captura e o vídeo usa o do worker (desde `started`): no anel, o áudio passa para o
+ * relógio do vídeo, medido no primeiro pedaço de áudio.
+ */
+let audioShift: number | null = null;
+
+const packetOf = (chunk: EncodedVideoChunk | EncodedAudioChunk): Packet => {
+  const data = new Uint8Array(chunk.byteLength);
+  chunk.copyTo(data);
+  return { data, key: chunk.type === 'key', ts: chunk.timestamp, dur: chunk.duration ?? 0 };
+};
+
+/** Joga fora o começo do anel, sempre de quadro-chave em quadro-chave (o vídeo tem que começar num). */
+function prune() {
+  const v = buffered.video;
+  if (!v.length) return;
+  const cutoff = v[v.length - 1].ts - replayUs;
+  // procura o último quadro-chave que ainda deixa a janela inteira dentro do anel
+  let drop = 0;
+  for (let i = 1; i < v.length && v[i].ts <= cutoff; i++) if (v[i].key) drop = i;
+  if (drop) v.splice(0, drop);
+  const start = v[0].ts;
+  let a = 0;
+  while (a < buffered.audio.length && buffered.audio[a].ts < start) a++;
+  if (a) buffered.audio.splice(0, a);
+}
+
+/** Monta um MP4 com o que está no anel agora. */
+function snapshot(): { data: ArrayBuffer; seconds: number } | null {
+  const v = buffered.video;
+  const first = v.findIndex((p) => p.key);
+  if (first < 0 || !videoMeta) return null;
+  const packets = v.slice(first);
+  const start = packets[0].ts;
+  const audio = buffered.audio.filter((p) => p.ts >= start);
+  const out = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: 'avc', width: W, height: H, frameRate: FPS },
+    ...(acodecName && audioMeta && audio.length ? { audio: { codec: acodecName, sampleRate: audioMeta.decoderConfig?.sampleRate ?? 48000, numberOfChannels: audioMeta.decoderConfig?.numberOfChannels ?? 2 } } : {}),
+    fastStart: 'in-memory',
+    // tira o mesmo tanto das duas faixas: o áudio continua junto com o vídeo
+    firstTimestampBehavior: 'cross-track-offset',
+  });
+  packets.forEach((p, i) => out.addVideoChunkRaw(p.data, p.key ? 'key' : 'delta', p.ts, p.dur, i === 0 ? videoMeta : undefined));
+  if (acodecName && audioMeta && audio.length) audio.forEach((p, i) => out.addAudioChunkRaw(p.data, 'key', p.ts, p.dur, i === 0 ? audioMeta : undefined));
+  out.finalize();
+  const last = packets[packets.length - 1];
+  return { data: out.target.buffer, seconds: (last.ts + last.dur - start) / 1e6 };
+}
 
 async function pickVideoConfig(bitrate: number): Promise<VideoEncoderConfig> {
   // nível do H.264: 4.2 para 1080p60, 4.0 para o resto
@@ -83,8 +151,10 @@ async function init(m: Extract<In, { type: 'init' }>) {
   g = canvas.getContext('2d', { alpha: false })!;
   const vconf = await pickVideoConfig(m.bitrate);
   const acodec = m.audio ? await pickAudioCodec(m.audio.sampleRate, m.audio.channels) : null;
+  acodecName = acodec;
+  replayUs = (m.replay ?? 0) * 1e6;
 
-  muxer = new Muxer({
+  if (!replayUs) muxer = new Muxer({
     target: new StreamTarget({
       onData: (data: Uint8Array, position: number) => {
         const copy = data.slice();
@@ -99,15 +169,31 @@ async function init(m: Extract<In, { type: 'init' }>) {
     minFragmentDuration: 1,
   });
 
+  let lastPrune = 0;
   video = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    output: (chunk, meta) => {
+      if (muxer) return muxer.addVideoChunk(chunk, meta);
+      // replay: guarda no anel (a configuração do codificador vem junto do primeiro pedaço)
+      if (meta?.decoderConfig) videoMeta = meta;
+      buffered.video.push(packetOf(chunk));
+      if (chunk.timestamp - lastPrune > 1e6) {
+        lastPrune = chunk.timestamp;
+        prune();
+      }
+    },
     error: (e) => post({ type: 'error', message: `Vídeo: ${e.message}` }),
   });
   video.configure(vconf);
 
   if (m.audio && acodec) {
     audio = new AudioEncoder({
-      output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+      output: (chunk, meta) => {
+        if (muxer) return muxer.addAudioChunk(chunk, meta);
+        if (meta?.decoderConfig) audioMeta = meta;
+        const p = packetOf(chunk);
+        p.ts += audioShift ?? 0;
+        buffered.audio.push(p);
+      },
       error: (e) => post({ type: 'error', message: `Áudio: ${e.message}` }),
     });
     audio.configure(
@@ -146,6 +232,7 @@ async function readAudio(readable: ReadableStream<AudioData>) {
     for (;;) {
       const { value, done } = await audioReader.read();
       if (done || !value) break;
+      if (replayUs && audioShift === null) audioShift = Math.round((performance.now() - started) * 1000) - value.timestamp;
       if (audio && audio.state === 'configured') audio.encode(value);
       value.close();
     }
@@ -163,7 +250,8 @@ function tick() {
   }
   draw();
   const frame = new VideoFrame(canvas, { timestamp: Math.round((performance.now() - started) * 1000), duration: Math.round(1e6 / FPS) });
-  video.encode(frame, { keyFrame: frameNo % (FPS * 2) === 0 });
+  // replay: quadro-chave a cada segundo, para o recorte começar perto de onde a pessoa escolheu
+  video.encode(frame, { keyFrame: frameNo % (replayUs ? FPS : FPS * 2) === 0 });
   frame.close();
   frameNo++;
 }
@@ -184,6 +272,8 @@ async function stop() {
     await video?.flush();
     await audio?.flush();
     muxer?.finalize();
+    buffered.video = [];
+    buffered.audio = [];
   } catch (e) {
     post({ type: 'error', message: (e as Error).message });
   }
@@ -224,6 +314,16 @@ self.onmessage = (e: MessageEvent<In>) => {
         avatars.set(id, bmp);
       }
       break;
+    case 'snapshot': {
+      try {
+        const shot = snapshot();
+        if (shot) post({ type: 'snapshot', id: m.id, data: shot.data, seconds: shot.seconds }, [shot.data]);
+        else post({ type: 'snapshot', id: m.id, error: 'O replay ainda não guardou nada. Espere uns segundos.' });
+      } catch (e) {
+        post({ type: 'snapshot', id: m.id, error: (e as Error).message });
+      }
+      break;
+    }
     case 'stop':
       void stop();
       break;

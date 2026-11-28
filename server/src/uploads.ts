@@ -2,10 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { PACK_STICKER_MAX_BYTES } from '../../shared/cosmetics.ts';
+import { CLIP_MAX_BYTES } from '../../shared/highlights.ts';
 import { config } from './config.ts';
 import { fail } from './http.ts';
 
-export type UploadKind = 'avatars' | 'icons' | 'backgrounds' | 'banners' | 'sounds' | 'cards' | 'patches' | 'stickers' | 'packs' | 'files';
+export type UploadKind = 'avatars' | 'icons' | 'backgrounds' | 'banners' | 'sounds' | 'cards' | 'patches' | 'stickers' | 'packs' | 'files' | 'highlights';
 
 const MB = 1024 * 1024;
 // GIFs animados não são redimensionados no navegador, por isso os limites de foto são folgados
@@ -22,6 +23,8 @@ const LIMITS: Record<UploadKind, number> = {
   packs: PACK_STICKER_MAX_BYTES,
   // anexos das conversas: o mesmo limite do Discord grátis
   files: 20 * MB,
+  // clipes do feed (ver highlights.ts)
+  highlights: CLIP_MAX_BYTES,
 };
 
 /** Identifica o formato pelos primeiros bytes (não confia no Content-Type). */
@@ -58,7 +61,7 @@ function checkSize(kind: UploadKind, body: unknown): Buffer {
   return buf;
 }
 
-export function saveImage(kind: Exclude<UploadKind, 'sounds'>, owner: string, body: unknown): string {
+export function saveImage(kind: Exclude<UploadKind, 'sounds' | 'highlights'>, owner: string, body: unknown): string {
   const buf = checkSize(kind, body);
   const ext = detectImage(buf) ?? fail(400, 'Formato não suportado (use PNG, JPG, GIF ou WEBP)');
   return store(kind, owner, buf, ext);
@@ -101,8 +104,15 @@ export function saveAttachment(owner: string, body: unknown, fileName: string): 
   return { url: store('files', owner, buf, ext, 16), image: false };
 }
 
+/** Clipe do feed: só MP4 de verdade (pela assinatura dos bytes). Nome aleatório longo, como os anexos. */
+export function saveHighlightVideo(owner: string, body: unknown): { url: string; buf: Buffer } {
+  const buf = checkSize('highlights', body);
+  if (buf.length < 12 || buf.toString('ascii', 4, 8) !== 'ftyp') fail(400, 'O clipe precisa ser um vídeo MP4');
+  return { url: store('highlights', owner, buf, 'mp4', 16), buf };
+}
+
 export function removeUpload(url: string | null | undefined) {
-  const m = url?.match(/^\/uploads\/(avatars|icons|backgrounds|banners|sounds|cards|patches|stickers|packs|files)\/([\w.-]+)$/);
+  const m = url?.match(/^\/uploads\/(avatars|icons|backgrounds|banners|sounds|cards|patches|stickers|packs|files|highlights)\/([\w.-]+)$/);
   if (!m) return;
   try {
     unlinkSync(join(config.uploadsDir, m[1], basename(m[2])));

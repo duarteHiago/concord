@@ -376,6 +376,8 @@ export class FastRoomVideo {
     audioTrack: MediaStreamTrack,
     onChunk: (data: Uint8Array, position: number) => void,
     onError: (message: string) => void,
+    /** replay: guarda só os últimos N segundos na memória (ver `snapshot`), nada vai para `onChunk` */
+    replay?: number,
   ): Promise<FastRoomVideo> {
     const v = new FastRoomVideo(room, quality, personInfo, onChunk, onError);
     const settings = audioTrack.getSettings();
@@ -398,6 +400,7 @@ export class FastRoomVideo {
         fps: v.q.fps,
         bitrate: v.q.bps,
         audio: { sampleRate: settings.sampleRate ?? 48000, channels: settings.channelCount ?? 2 },
+        replay,
       });
     }).catch((err) => {
       v.dispose();
@@ -474,6 +477,28 @@ export class FastRoomVideo {
         .then((bmp) => this.worker.postMessage({ type: 'scene', people, avatars: [[p.identity, bmp]] }, [bmp]))
         .catch(() => {});
     }
+  }
+
+  private shots = 0;
+
+  /** Replay: um MP4 com os últimos segundos guardados (sem recodificar). */
+  snapshot(): Promise<{ data: ArrayBuffer; seconds: number }> {
+    const id = ++this.shots;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.worker.removeEventListener('message', onShot);
+        reject(new Error('O replay demorou para responder.'));
+      }, 15_000);
+      const onShot = (e: MessageEvent) => {
+        if (e.data.type !== 'snapshot' || e.data.id !== id) return;
+        clearTimeout(timeout);
+        this.worker.removeEventListener('message', onShot);
+        if (e.data.error) reject(new Error(e.data.error));
+        else resolve({ data: e.data.data, seconds: e.data.seconds });
+      };
+      this.worker.addEventListener('message', onShot);
+      this.worker.postMessage({ type: 'snapshot', id });
+    });
   }
 
   async stop(): Promise<{ frames: number; dropped: number }> {

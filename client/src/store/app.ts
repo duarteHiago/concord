@@ -345,6 +345,10 @@ export const useApp = create<AppState>((set, get) => {
     socket.on('sticker-packs:changed', () => useStickerPacks.getState().changed());
     // fórum: a tela aberta recarrega; quem postou fica sabendo de respostas e mudanças de status
     socket.on('forum:changed', (d: { channelId: string; postId?: string }) => window.dispatchEvent(new CustomEvent('concord:forum', { detail: d })));
+    // clipes do servidor: o feed aberto escuta (clipe novo, apagado, curtidas e comentários)
+    for (const type of ['highlights:new', 'highlights:removed', 'highlights:counts', 'highlights:commented'] as const) {
+      socket.on(type, (d: Record<string, unknown>) => window.dispatchEvent(new CustomEvent('concord:highlights', { detail: { ...d, type } })));
+    }
     socket.on('forum:status', (d: { title: string; status: string }) => {
       const label = FORUM_STATUSES.find((x) => x.id === d.status)?.label ?? d.status;
       toast.success(`Seu post "${d.title}" agora está: ${label}`);
