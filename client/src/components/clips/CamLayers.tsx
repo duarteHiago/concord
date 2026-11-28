@@ -2,11 +2,11 @@
 // prévia. Arrastar move (segue o dedo na hora e, ao soltar, assenta com mola no lugar, encaixando nas bordas e nos
 // cantos), o canto aumenta e diminui, o botão troca entre retângulo e círculo e o X tira (dá para trazer de volta
 // nos chips de baixo). O arranjo vale para o clipe todo e é o mesmo que a exportação desenha (lib/clipCompose.ts).
-import { Circle, RectangleHorizontal, RotateCcw, X } from 'lucide-react';
+import { Circle, MonitorUp, RectangleHorizontal, RotateCcw, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { camHeight, camWidth, type CamPlacement } from '../../lib/clipCompose';
+import { camHeight, camWidth, screenSlots, type CamPlacement } from '../../lib/clipCompose';
 import { reduceMotion } from '../../lib/motion';
-import type { ReplayCam } from '../../lib/replayLibrary';
+import type { ReplayCam, ReplayScreen } from '../../lib/replayLibrary';
 import { cx } from '../ui';
 
 export interface CamState extends CamPlacement {
@@ -234,12 +234,118 @@ export function CamLayers({
   );
 }
 
-/** Chips embaixo da prévia: quem está no clipe, tirar e trazer de volta, e voltar ao arranjo original. */
-export function CamChips({ cams, layout, onToggle, onReset }: { cams: ReplayCam[]; layout: Record<string, CamState>; onToggle: (file: string) => void; onReset: () => void }) {
-  if (!cams.length) return null;
+// ---------------------------------------------------------------- telas transmitidas
+
+/**
+ * As telas transmitidas por cima da prévia. Não se arrastam: dividem o quadro lado a lado, como no vídeo da sala.
+ * Tirar a tela de alguém (X) faz as outras crescerem, deslizando para o lugar novo.
+ */
+export function ScreenLayers({
+  screens,
+  urls,
+  visible,
+  live,
+  aspect,
+  onRemove,
+  register,
+}: {
+  screens: ReplayScreen[];
+  urls: Record<string, string>;
+  visible: Record<string, boolean>;
+  /** no ar neste instante do replay (quem começou a transmitir depois ainda não ocupa lugar) */
+  live: (s: ReplayScreen) => boolean;
+  aspect: number;
+  onRemove: (file: string) => void;
+  register: (file: string, el: HTMLVideoElement | null) => void;
+}) {
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const shown = screens.filter((s) => visible[s.file] && urls[s.file]);
+  const placed = shown.filter((s) => live(s) && s.file !== leaving);
+  const slots = screenSlots(placed.length, aspect, 1);
+  const motion = reduceMotion() ? 'none' : 'left 420ms cubic-bezier(0.2,0.9,0.25,1.04), top 420ms cubic-bezier(0.2,0.9,0.25,1.04), width 420ms cubic-bezier(0.2,0.9,0.25,1.04), height 420ms cubic-bezier(0.2,0.9,0.25,1.04), opacity 200ms, transform 200ms';
+  return (
+    <>
+      {shown.map((sc) => {
+        const i = placed.indexOf(sc);
+        const slot = i >= 0 ? slots[i] : null;
+        const gone = sc.file === leaving;
+        return (
+          <div
+            key={sc.file}
+            data-cam={sc.file}
+            className="group absolute z-[5] overflow-hidden rounded-[10px] bg-black"
+            style={{
+              left: `${((slot?.x ?? 0) / aspect) * 100}%`,
+              top: `${(slot?.y ?? 0) * 100}%`,
+              width: `${((slot?.w ?? aspect) / aspect) * 100}%`,
+              height: `${(slot?.h ?? 1) * 100}%`,
+              opacity: slot && !gone ? 1 : 0,
+              transform: gone ? 'scale(0.92)' : 'none',
+              pointerEvents: slot && !gone ? 'auto' : 'none',
+              transition: motion,
+            }}
+          >
+            <video ref={(el) => register(sc.file, el)} src={urls[sc.file]} muted playsInline preload="auto" className="pointer-events-none h-full w-full object-contain" />
+            <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white">Tela de {sc.name}</span>
+            <button
+              onClick={() => {
+                if (reduceMotion()) return onRemove(sc.file);
+                setLeaving(sc.file);
+                setTimeout(() => {
+                  setLeaving(null);
+                  onRemove(sc.file);
+                }, 200);
+              }}
+              aria-label={`Tirar a tela de ${sc.name}`}
+              title="Tirar esta tela do clipe"
+              className="absolute top-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-white opacity-0 transition hover:bg-danger group-hover:opacity-100"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** Chips embaixo da prévia: telas e câmeras no clipe, tirar e trazer de volta, e voltar ao arranjo original. */
+export function CamChips({
+  cams,
+  layout,
+  onToggle,
+  onReset,
+  screens = [],
+  screenOn = {},
+  onToggleScreen,
+}: {
+  cams: ReplayCam[];
+  layout: Record<string, CamState>;
+  onToggle: (file: string) => void;
+  onReset: () => void;
+  screens?: ReplayScreen[];
+  screenOn?: Record<string, boolean>;
+  onToggleScreen?: (file: string) => void;
+}) {
+  if (!cams.length && !screens.length) return null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-[12px] font-bold text-fg-muted">Câmeras</span>
+      {screens.length > 0 && <span className="mr-1 text-[12px] font-bold text-fg-muted">Telas</span>}
+      {screens.map((sc) => {
+        const on = !!screenOn[sc.file];
+        return (
+          <button
+            key={sc.file}
+            onClick={() => onToggleScreen?.(sc.file)}
+            className={cx('flex items-center gap-1.5 rounded-full py-1 pr-2.5 pl-2 text-[12px] font-bold transition', on ? 'bg-accent/12 text-accent' : 'bg-surface-3 text-fg-subtle line-through hover:text-fg')}
+            title={on ? 'Tirar esta tela do clipe' : 'Pôr a tela de volta no clipe'}
+          >
+            <MonitorUp size={13} /> {sc.name}
+          </button>
+        );
+      })}
+      {screens.length > 0 && cams.length > 0 && <span className="mx-1 h-4 w-px bg-line" />}
+      {cams.length > 0 && <span className="mr-1 text-[12px] font-bold text-fg-muted">Câmeras</span>}
       {cams.map((c) => {
         const on = !!layout[c.file]?.visible;
         return (
@@ -256,7 +362,7 @@ export function CamChips({ cams, layout, onToggle, onReset }: { cams: ReplayCam[
           </button>
         );
       })}
-      <button onClick={onReset} className="ml-1 flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-bold text-fg-muted transition hover:bg-surface-3 hover:text-fg" title="Voltar as câmeras para onde estavam">
+      <button onClick={onReset} className="ml-1 flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-bold text-fg-muted transition hover:bg-surface-3 hover:text-fg" title="Voltar telas e câmeras para como estavam">
         <RotateCcw size={12} /> Original
       </button>
       <span className="ml-auto text-[11px] text-fg-subtle max-sm:hidden">Arraste para mover · canto muda o tamanho</span>

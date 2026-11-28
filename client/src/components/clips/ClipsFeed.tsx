@@ -2,8 +2,9 @@
 // texto), sem tirar o papo da lateral. Um clipe por vez, rolando na vertical: o vídeo à esquerda e, ao lado, quem
 // postou, as curtidas e os comentários já abertos. O clipe que está na tela toca sozinho, os outros param.
 // A aba "Meus replays" lista os replays guardados neste aparelho, para abrir o editor e recortar.
-import { ChevronDown, ChevronUp, Download, Heart, History, Scissors, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Heart, History, Maximize2, Scissors, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CLIP_COMMENT_MAX, CLIP_MAX_SECONDS, REPLAY_SECONDS } from '../../../../shared/highlights.ts';
 import { P, has } from '../../../../shared/permissions.ts';
 import { api } from '../../lib/api';
@@ -166,7 +167,8 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (useReplay.getState().editing) return;
+      // o editor ou o clipe em tela cheia estão por cima: as setas não mexem no feed atrás
+      if (useReplay.getState().editing || document.querySelector('[data-clip-lightbox]')) return;
       const root = scroller.current;
       if (!root) return;
       if (e.key === 'ArrowDown' || e.key === 'PageDown') {
@@ -269,6 +271,8 @@ interface CardProps {
 
 /** Cartão do clipe: vídeo à esquerda, conversa à direita (empilha quando o espaço é estreito). */
 function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved }: CardProps) {
+  /** aberto em tela cheia (o vídeo pequeno pausa enquanto isso) */
+  const [big, setBig] = useState<number | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -352,7 +356,7 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
   return (
     <article className="flex w-full max-w-[900px] flex-col overflow-hidden rounded-[22px] bg-surface-2 ring-1 ring-line @2xl:flex-row">
       {/* vídeo */}
-      <div className="relative aspect-video w-full shrink-0 bg-black @2xl:w-[62%]">
+      <div className="group/clip relative aspect-video w-full shrink-0 bg-black @2xl:w-[62%]">
         <video
           ref={video}
           src={clip.url}
@@ -375,6 +379,36 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
           </div>
         )}
         {burst > 0 && <HeartBurst key={burst} />}
+        <button
+          onClick={() => {
+            const v = video.current;
+            setBig(v?.currentTime ?? 0);
+            v?.pause();
+          }}
+          aria-label="Abrir em tela cheia"
+          title="Abrir em tela cheia"
+          className="absolute top-2 right-2 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition group-hover/clip:opacity-100 hover:bg-black/65 focus-visible:opacity-100"
+        >
+          <Maximize2 size={15} />
+        </button>
+        {big !== null && (
+          <ClipLightbox
+            clip={clip}
+            startAt={big}
+            muted={muted}
+            onToggleMute={onToggleMute}
+            onLike={() => void like()}
+            onCount={(commentCount) => onChange({ ...clip, commentCount })}
+            onClose={(t) => {
+              setBig(null);
+              const v = video.current;
+              if (v && active) {
+                v.currentTime = t;
+                void v.play().catch(() => {});
+              }
+            }}
+          />
+        )}
         <button
           onClick={onToggleMute}
           aria-label={muted ? 'Ligar o som' : 'Tirar o som'}
@@ -456,6 +490,100 @@ function HeartBurst() {
 }
 
 // ---------------------------------------------------------------- comentários (já abertos ao lado do vídeo)
+
+// ---------------------------------------------------------------- clipe em tela cheia
+
+/** O clipe grande por cima de tudo, com o app borrado atrás e a conversa ao lado. Esc, X ou clicar fora fecham. */
+function ClipLightbox({
+  clip,
+  startAt,
+  muted,
+  onToggleMute,
+  onLike,
+  onCount,
+  onClose,
+}: {
+  clip: Highlight;
+  startAt: number;
+  muted: boolean;
+  onToggleMute: () => void;
+  onLike: () => void;
+  onCount: (n: number) => void;
+  onClose: (t: number) => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [progress, setProgress] = useState(0);
+  const close = useCallback(() => onClose(video.current?.currentTime ?? 0), [onClose]);
+  useBackHandler(true, close);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
+
+  return createPortal(
+    <div data-clip-lightbox className="fixed inset-0 z-[70] flex animate-fade-in items-center justify-center bg-black/45 p-4 backdrop-blur-xl md:p-8" onMouseDown={close}>
+      <div
+        role="dialog"
+        aria-label="Clipe em tela cheia"
+        onMouseDown={(e) => e.stopPropagation()}
+        className="flex max-h-full w-full max-w-[1400px] animate-pop-in flex-col overflow-hidden rounded-[26px] bg-surface-2 shadow-2xl ring-1 ring-line lg:flex-row"
+      >
+        <div className="relative flex min-w-0 flex-1 items-center bg-black">
+          <video
+            ref={video}
+            src={clip.url}
+            autoPlay
+            loop
+            playsInline
+            muted={muted}
+            onLoadedMetadata={(e) => {
+              e.currentTarget.currentTime = startAt;
+            }}
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (v.duration) setProgress(v.currentTime / v.duration);
+            }}
+            onClick={(e) => (e.currentTarget.paused ? void e.currentTarget.play() : e.currentTarget.pause())}
+            className="aspect-video max-h-[calc(100dvh-4rem)] w-full cursor-pointer object-contain"
+          />
+          <button onClick={onToggleMute} aria-label={muted ? 'Ligar o som' : 'Tirar o som'} className="absolute right-3 bottom-4 grid h-9 w-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65">
+            {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+          </button>
+          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
+            <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
+          </div>
+        </div>
+        <div className="flex h-[300px] w-full shrink-0 flex-col lg:h-auto lg:w-[340px]">
+          <div className="flex items-start gap-2.5 px-4 pt-4 pb-3">
+            <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={34} />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="flex items-baseline gap-1.5 text-[14px]">
+                <b className="truncate">{clip.author.displayName}</b>
+                <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
+              </div>
+              {clip.title && <p className="mt-0.5 text-[14px] text-fg">{clip.title}</p>}
+            </div>
+            <button onClick={close} aria-label="Fechar a tela cheia" title="Fechar (Esc)" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="flex items-center gap-1 border-y border-line px-2.5 py-1.5">
+            <button onClick={onLike} aria-label={clip.liked ? 'Descurtir' : 'Curtir'} className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-bold transition hover:bg-surface-3', clip.liked ? 'text-danger' : 'text-fg-muted')}>
+              <Heart size={16} className={cx(clip.liked && 'fill-danger')} />
+              <span className="tabular-nums">{compact(clip.likeCount)}</span>
+            </button>
+            <span className="px-1.5 text-[12px] text-fg-subtle tabular-nums">
+              {clip.commentCount} {clip.commentCount === 1 ? 'comentário' : 'comentários'}
+            </span>
+          </div>
+          <Comments clip={clip} onCount={onCount} />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => void }) {
   const [list, setList] = useState<HighlightComment[] | null>(null);

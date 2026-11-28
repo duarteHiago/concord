@@ -334,6 +334,8 @@ export interface ReplayShot {
   data: ArrayBuffer;
   seconds: number;
   cams: ReplayCamShot[];
+  /** cada tela transmitida à parte (no tamanho do replay), para tirar a de alguém no editor */
+  screens: { identity: string; name: string; data: ArrayBuffer; offset: number }[];
   /** tinha transmissão (câmeras em balões no canto) ou não (grade) */
   mode: 'screen' | 'grid';
 }
@@ -514,7 +516,7 @@ export class FastRoomVideo {
         clearTimeout(timeout);
         this.worker.removeEventListener('message', onShot);
         if (e.data.error) reject(new Error(e.data.error));
-        else resolve({ data: e.data.data, seconds: e.data.seconds, cams: e.data.cams ?? [], mode: e.data.mode ?? 'grid' });
+        else resolve({ data: e.data.data, seconds: e.data.seconds, cams: e.data.cams ?? [], screens: e.data.screens ?? [], mode: e.data.mode ?? 'grid' });
       };
       this.worker.addEventListener('message', onShot);
       this.worker.postMessage({ type: 'snapshot', id });
