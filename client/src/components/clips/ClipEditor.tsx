@@ -254,30 +254,30 @@ export default function ClipEditor() {
   return (
     <div className="fixed inset-0 z-[70] flex animate-fade-in items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6" onMouseDown={() => !busy && close()}>
       <div
-        className="flex max-h-full w-full max-w-[1040px] animate-pop-in flex-col overflow-hidden rounded-[28px] bg-[#0d1224] text-white shadow-2xl ring-1 ring-white/10"
+        className="flex max-h-full w-full max-w-[1040px] animate-pop-in flex-col overflow-hidden rounded-[28px] bg-surface-2 text-fg shadow-2xl ring-1 ring-line"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Recortar replay"
       >
         <div className="flex items-center gap-3 px-5 pt-5 pb-3 md:px-6">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/8">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-surface-3">
             <Scissors size={18} />
           </span>
           <div className="min-w-0 flex-1 leading-tight">
             <h2 className="font-display text-lg font-bold">Recortar o lance</h2>
-            <p className="truncate text-[12px] text-white/50">
+            <p className="truncate text-[12px] text-fg-muted">
               {meta.roomName} · {meta.serverName} · {new Date(meta.createdAt).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </p>
           </div>
-          <button onClick={close} disabled={!!busy} aria-label="Fechar o editor" className="grid h-9 w-9 place-items-center rounded-full bg-white/8 hover:bg-white/15 disabled:opacity-40">
+          <button onClick={close} disabled={!!busy} aria-label="Fechar o editor" className="grid h-9 w-9 place-items-center rounded-full bg-surface-3 hover:bg-surface-4 disabled:opacity-40">
             <X size={18} />
           </button>
         </div>
 
         <div className="min-h-0 overflow-y-auto px-5 pb-5 md:px-6 md:pb-6">
-          <div className="relative aspect-video w-full overflow-hidden rounded-[20px] bg-black ring-1 ring-white/10">
+          <div className="relative aspect-video w-full overflow-hidden rounded-[20px] bg-black ring-1 ring-line">
             {missing ? (
-              <div className="grid h-full place-items-center px-6 text-center text-sm text-white/60">Este replay não está mais neste aparelho.</div>
+              <div className="grid h-full place-items-center px-6 text-center text-sm text-white/70">Este replay não está mais neste aparelho.</div>
             ) : url ? (
               <video
                 ref={video}
@@ -299,7 +299,7 @@ export default function ClipEditor() {
 
           {/* linha do tempo */}
           <div className="mt-4 flex items-center gap-3">
-            <button onClick={toggle} disabled={!url} aria-label={playing ? 'Pausar' : 'Tocar o trecho'} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-[#0f1b3d] transition hover:bg-white/90 disabled:opacity-40">
+            <button onClick={toggle} disabled={!url} aria-label={playing ? 'Pausar' : 'Tocar o trecho'} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition hover:bg-accent-hover disabled:opacity-40">
               {playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" className="ml-0.5" />}
             </button>
             <div
@@ -308,7 +308,7 @@ export default function ClipEditor() {
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onUp}
-              className="relative h-16 min-w-0 flex-1 cursor-pointer touch-none select-none overflow-hidden rounded-2xl bg-white/6 ring-1 ring-white/10"
+              className="relative h-16 min-w-0 flex-1 cursor-pointer touch-none select-none overflow-hidden rounded-2xl bg-black ring-1 ring-line"
             >
               <div className="absolute inset-0 flex">
                 {Array.from({ length: THUMBS }, (_, i) => (
@@ -316,10 +316,10 @@ export default function ClipEditor() {
                 ))}
               </div>
               {/* fora do trecho fica escuro */}
-              <div className="absolute inset-y-0 left-0 bg-[#060914]/75" style={{ width: `${pct(a)}%` }} />
-              <div className="absolute inset-y-0 right-0 bg-[#060914]/75" style={{ width: `${100 - pct(b)}%` }} />
+              <div className="absolute inset-y-0 left-0 bg-black/60" style={{ width: `${pct(a)}%` }} />
+              <div className="absolute inset-y-0 right-0 bg-black/60" style={{ width: `${100 - pct(b)}%` }} />
               {dur > 0 && (
-                <div onPointerDown={onDown('move')} className="absolute inset-y-0 cursor-grab rounded-xl ring-[3px] ring-[#ff7a6a] ring-inset active:cursor-grabbing" style={{ left: `${pct(a)}%`, width: `${pct(len)}%` }}>
+                <div onPointerDown={onDown('move')} className="absolute inset-y-0 cursor-grab rounded-xl ring-[3px] ring-accent ring-inset active:cursor-grabbing" style={{ left: `${pct(a)}%`, width: `${pct(len)}%` }}>
                   <Handle side="start" onPointerDown={onDown('start')} />
                   <Handle side="end" onPointerDown={onDown('end')} />
                 </div>
@@ -327,15 +327,15 @@ export default function ClipEditor() {
               {dur > 0 && <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]" style={{ left: `${pct(time)}%` }} />}
             </div>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-14 text-[12px] text-white/55">
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-14 text-[12px] text-fg-muted">
             <span className="tabular-nums">
               {clock(a, true)} – {clock(b, true)}
             </span>
-            <span className={cx('rounded-full px-2 py-0.5 font-bold tabular-nums', len > CLIP_MAX_SECONDS - 0.05 ? 'bg-[#ff7a6a]/20 text-[#ff9d91]' : 'bg-white/8 text-white/80')}>
+            <span className={cx('rounded-full px-2 py-0.5 font-bold tabular-nums', len > CLIP_MAX_SECONDS - 0.05 ? 'bg-accent/15 text-accent' : 'bg-surface-3 text-fg')}>
               {len.toFixed(1).replace('.', ',')} s de {CLIP_MAX_SECONDS} s
             </span>
             <span className="ml-auto max-sm:hidden">
-              Arraste as bordas ou o trecho · <kbd className="font-mono text-white/70">I</kbd> e <kbd className="font-mono text-white/70">O</kbd> marcam começo e fim · espaço toca
+              Arraste as bordas ou o trecho · <kbd className="font-mono text-fg">I</kbd> e <kbd className="font-mono text-fg">O</kbd> marcam começo e fim · espaço toca
             </span>
           </div>
 
@@ -347,10 +347,10 @@ export default function ClipEditor() {
               maxLength={CLIP_TITLE_MAX}
               disabled={!canPublish}
               placeholder={canPublish ? 'Dê um título (opcional): "a virada no último round"' : 'Os clipes não estão liberados neste servidor'}
-              className="min-w-0 flex-1 rounded-full bg-white/8 px-4 py-2.5 text-[14px] outline-none ring-1 ring-white/10 placeholder:text-white/35 focus:ring-2 focus:ring-[#ff7a6a]/70 disabled:opacity-50"
+              className="min-w-0 flex-1 rounded-full bg-surface-3 px-4 py-2.5 text-[14px] outline-none ring-1 ring-line placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60 disabled:opacity-50"
             />
             <div className="flex gap-2">
-              <button onClick={() => void download()} disabled={!blob || !!busy || !dur} className="flex flex-1 items-center justify-center gap-2 rounded-full bg-white/8 px-4 py-2.5 text-[14px] font-bold ring-1 ring-white/10 transition hover:bg-white/14 disabled:opacity-40 md:flex-none">
+              <button onClick={() => void download()} disabled={!blob || !!busy || !dur} className="flex flex-1 items-center justify-center gap-2 rounded-full bg-surface-3 px-4 py-2.5 text-[14px] font-bold transition hover:bg-surface-4 disabled:opacity-40 md:flex-none">
                 {busy && !canPublish ? (
                   <>
                     <Spinner size={16} /> {Math.round(busy.p * 100)}%
@@ -362,7 +362,7 @@ export default function ClipEditor() {
                 )}
               </button>
               {canPublish && (
-                <button onClick={() => void publish()} disabled={!blob || !!busy || !dur} className="flex flex-[2] items-center justify-center gap-2 rounded-full bg-[#ff7a6a] px-5 py-2.5 text-[14px] font-bold shadow-[0_10px_30px_-12px_#ff7a6a] transition hover:brightness-110 disabled:opacity-40 md:flex-none">
+                <button onClick={() => void publish()} disabled={!blob || !!busy || !dur} className="flex flex-[2] items-center justify-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[14px] font-bold text-on-accent transition hover:bg-accent-hover disabled:opacity-40 md:flex-none">
                   {busy ? (
                     <>
                       <Spinner size={16} /> {busy.label} {Math.round(busy.p * 100)}%
@@ -376,7 +376,7 @@ export default function ClipEditor() {
               )}
             </div>
           </div>
-          {canPublish && <p className="mt-2.5 text-[12px] text-white/40">Só o trecho marcado sai do seu aparelho. Quem é do servidor {detail?.server.name} vê, curte e comenta.</p>}
+          {canPublish && <p className="mt-2.5 text-[12px] text-fg-subtle">Só o trecho marcado sai do seu aparelho. Quem é do servidor {detail?.server.name} vê, curte e comenta.</p>}
         </div>
       </div>
     </div>
@@ -388,7 +388,7 @@ function Handle({ side, onPointerDown }: { side: 'start' | 'end'; onPointerDown:
     <div
       onPointerDown={onPointerDown}
       aria-label={side === 'start' ? 'Começo do trecho' : 'Fim do trecho'}
-      className={cx('absolute inset-y-0 z-10 grid w-4 cursor-ew-resize place-items-center bg-[#ff7a6a]', side === 'start' ? '-left-px rounded-l-xl' : '-right-px rounded-r-xl')}
+      className={cx('absolute inset-y-0 z-10 grid w-4 cursor-ew-resize place-items-center bg-accent', side === 'start' ? '-left-px rounded-l-xl' : '-right-px rounded-r-xl')}
     >
       <span className="h-6 w-1 rounded-full bg-white/90" />
     </div>

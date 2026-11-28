@@ -99,7 +99,6 @@ function MainApp() {
   });
   const room = useVoice((s) => s.room);
   const plazaOpen = usePlaza((s) => s.serverId !== null);
-  const clipsOpen = useReplay((s) => s.feedServerId !== null);
   const editingReplay = useReplay((s) => s.editing !== null);
   useClaimAfterLogin();
   useDevStatsPublisher(me ? room : null);
@@ -204,13 +203,6 @@ function MainApp() {
           </button>
         </div>
       )}
-      {me && clipsOpen && (
-        <ErrorBoundary area="painel" resetKey="clipes">
-          <Suspense fallback={<div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#060914]"><Spinner size={36} /></div>}>
-            <ClipsFeed />
-          </Suspense>
-        </ErrorBoundary>
-      )}
       {me && editingReplay && (
         <ErrorBoundary area="painel" resetKey="editor-de-clipe">
           <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80"><Spinner size={36} /></div>}>
@@ -239,7 +231,9 @@ function Shell() {
   const channelId = useApp((s) => (s.activeServerId ? s.activeChannels[s.activeServerId] : undefined));
   const memberListOpen = useApp((s) => s.memberListOpen);
   const channel = detail?.channels.find((c) => c.id === channelId);
-  const view = `${settingsOpen ? 'config' : profileOpen ? 'perfil' : releasesOpen ? 'novidades' : threadsOpen ? 'threads' : ''}|${activeServerId}|${channelId}`;
+  // feed de clipes do servidor aberto: ocupa o meio, no lugar do canal (como uma transmissão)
+  const clipsHere = useReplay((s) => !!s.feedServerId && s.feedServerId === activeServerId);
+  const view = `${clipsHere ? 'clipes|' : ''}${settingsOpen ? 'config' : profileOpen ? 'perfil' : releasesOpen ? 'novidades' : threadsOpen ? 'threads' : ''}|${activeServerId}|${channelId}`;
 
   const showSidebar = !mobile || mobileView === 'sidebar';
   const showContent = !mobile || mobileView === 'chat';
@@ -254,6 +248,12 @@ function Shell() {
         <ReleasesView />
       ) : threadsOpen ? (
         <ThreadsView />
+      ) : clipsHere ? (
+        <main className="panel relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center"><Spinner size={36} /></div>}>
+            <ClipsFeed />
+          </Suspense>
+        </main>
       ) : activeServerId === HOME ? (
         <DmView />
       ) : activeServerId ? (

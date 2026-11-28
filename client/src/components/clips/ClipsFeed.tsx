@@ -61,30 +61,26 @@ export default function ClipsFeed() {
   }, []);
 
   return (
-    <div className="clips-root fixed inset-0 z-[60] flex flex-col bg-[#060914] text-white" role="dialog" aria-label="Clipes do servidor">
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-[#060914] via-[#060914]/70 to-transparent px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-6 md:px-6">
-        <div className="pointer-events-auto flex min-w-0 items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#ff7a6a] text-white shadow-[0_8px_20px_-8px_#ff7a6a]">
-            <Clapperboard size={19} />
-          </span>
-          <div className="min-w-0 leading-tight">
-            <div className="font-display text-[17px] font-bold">Clipes</div>
-            <div className="truncate text-[12px] text-white/55">{detail?.server.name ?? 'Servidor'}</div>
-          </div>
+    <div className="clips-root relative flex min-h-0 flex-1 flex-col" aria-label="Clipes do servidor">
+      <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6 md:pt-5">
+        <Clapperboard size={24} className="shrink-0 text-fg-subtle max-sm:hidden" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <h1 className="truncate text-xl font-bold md:text-2xl">Clipes</h1>
+          <div className="truncate text-[13px] text-fg-muted">Os lances de {detail?.server.name ?? 'servidor'}</div>
         </div>
-        <nav className="pointer-events-auto mx-auto flex rounded-full bg-white/8 p-1 text-[13px] font-bold ring-1 ring-white/10 backdrop-blur max-sm:ml-auto max-sm:mr-0">
+        <nav className="flex shrink-0 rounded-full bg-surface-3 p-1 text-[13px] font-bold">
           {(
             [
               ['feed', 'Feed'],
               ['mine', `Meus replays${library.length ? ` · ${library.length}` : ''}`],
             ] as const
           ).map(([id, label]) => (
-            <button key={id} onClick={() => setTab(id)} className={cx('rounded-full px-3.5 py-1.5 transition', tab === id ? 'bg-white text-[#0f1b3d]' : 'text-white/70 hover:text-white')}>
+            <button key={id} onClick={() => setTab(id)} className={cx('rounded-full px-3.5 py-1.5 transition', tab === id ? 'bg-surface-1 text-fg shadow-sm' : 'text-fg-muted hover:text-fg')}>
               {label}
             </button>
           ))}
         </nav>
-        <button onClick={close} aria-label="Fechar os clipes" className="pointer-events-auto grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/8 ring-1 ring-white/10 transition hover:bg-white/15">
+        <button onClick={close} aria-label="Fechar os clipes" title="Fechar os clipes" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-surface-3 hover:text-fg">
           <X size={20} />
         </button>
       </header>
@@ -216,7 +212,7 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
     <div className="relative flex min-h-0 flex-1">
       <div ref={scroller} className="no-scrollbar h-full min-w-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain">
         {items.map((clip, i) => (
-          <section key={clip.id} data-index={i} className="relative flex h-full w-full snap-start snap-always items-center justify-center">
+          <section key={clip.id} data-index={i} className="relative flex h-full w-full snap-start snap-always items-center justify-center [container-type:size]">
             <ClipCard
               clip={clip}
               active={i === active}
@@ -240,10 +236,10 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
       {/* setas para trocar de clipe no computador (a roda do mouse e ↑ ↓ também trocam) */}
       {!mobile && (
         <div className="absolute top-1/2 right-5 z-10 flex -translate-y-1/2 flex-col gap-2">
-          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Clipe anterior" className="grid h-11 w-11 place-items-center rounded-full bg-white/8 ring-1 ring-white/10 transition hover:bg-white/15 disabled:opacity-30">
+          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Clipe anterior" className="grid h-11 w-11 place-items-center rounded-full bg-surface-3 text-fg transition hover:bg-surface-4 disabled:opacity-30">
             <ChevronUp size={22} />
           </button>
-          <button onClick={() => go(1)} disabled={active >= items.length - 1 && !more} aria-label="Próximo clipe" className="grid h-11 w-11 place-items-center rounded-full bg-white/8 ring-1 ring-white/10 transition hover:bg-white/15 disabled:opacity-30">
+          <button onClick={() => go(1)} disabled={active >= items.length - 1 && !more} aria-label="Próximo clipe" className="grid h-11 w-11 place-items-center rounded-full bg-surface-3 text-fg transition hover:bg-surface-4 disabled:opacity-30">
             <ChevronDown size={22} />
           </button>
         </div>
@@ -255,7 +251,7 @@ function Feed({ serverId, onOpenMine }: { serverId: string; onOpenMine: () => vo
             setFresh(0);
             void load().then(() => scroller.current?.scrollTo({ top: 0, behavior: 'smooth' }));
           }}
-          className="absolute top-[calc(env(safe-area-inset-top)+72px)] left-1/2 z-30 -translate-x-1/2 animate-pop-in rounded-full bg-[#ff7a6a] px-4 py-2 text-[13px] font-bold shadow-[0_10px_30px_-10px_#ff7a6a]"
+          className="absolute top-3 left-1/2 z-30 -translate-x-1/2 animate-pop-in rounded-full bg-accent px-4 py-2 text-[13px] font-bold text-on-accent shadow-lg"
         >
           {fresh === 1 ? '1 clipe novo' : `${fresh} clipes novos`} ↑
         </button>
@@ -277,22 +273,22 @@ function EmptyFeed({ hasReplays, onOpenMine }: { hasReplays: boolean; onOpenMine
   return (
     <div className="flex flex-1 items-center justify-center px-6">
       <div className="max-w-md text-center">
-        <div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-3xl bg-[#ff7a6a]/15 text-[#ff7a6a] ring-1 ring-[#ff7a6a]/30">
+        <div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-3xl bg-accent/12 text-accent">
           <Clapperboard size={30} />
         </div>
         <h2 className="font-display text-2xl font-bold">Nenhum clipe por aqui ainda</h2>
-        <ol className="mt-5 space-y-2.5 text-left text-[14px] text-white/70">
+        <ol className="mt-5 space-y-2.5 text-left text-[14px] text-fg-muted">
           <Step n={1}>
-            Numa sala de voz, ligue o <b className="text-white">Replay</b> (o botão <History size={13} className="inline -mt-0.5" /> ao lado de gravar). Ele guarda os últimos {REPLAY_SECONDS / 60} minutos da
+            Numa sala de voz, ligue o <b className="text-fg">Replay</b> (o botão <History size={13} className="inline -mt-0.5" /> ao lado de gravar). Ele guarda os últimos {REPLAY_SECONDS / 60} minutos da
             sala, só no seu aparelho.
           </Step>
           <Step n={2}>
-            Rolou um lance? Aperte <kbd className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[12px] text-white">{key}</kbd> ou "Salvar replay".
+            Rolou um lance? Aperte <kbd className="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-fg">{key}</kbd> ou "Salvar replay".
           </Step>
           <Step n={3}>Recorte até {CLIP_MAX_SECONDS} segundos e publique aqui para a galera curtir e comentar.</Step>
         </ol>
         {hasReplays && (
-          <button onClick={onOpenMine} className="mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#0f1b3d] transition hover:bg-white/90">
+          <button onClick={onOpenMine} className="mt-6 inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-bold text-on-accent transition hover:bg-accent-hover">
             <Scissors size={16} /> Recortar um replay salvo
           </button>
         )}
@@ -304,7 +300,7 @@ function EmptyFeed({ hasReplays, onOpenMine }: { hasReplays: boolean; onOpenMine
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/10 text-[12px] font-bold text-white">{n}</span>
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-3 text-[12px] font-bold text-fg">{n}</span>
       <span>{children}</span>
     </li>
   );
@@ -408,9 +404,9 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onComments, comment
 
   // vídeo da sala (16:9) no meio, ações à direita; no celular, as ações ficam por cima, no canto
   return (
-    <div className={cx('flex h-full w-full items-center justify-center gap-5 px-3 pt-[calc(env(safe-area-inset-top)+76px)] pb-[calc(env(safe-area-inset-bottom)+20px)] transition-[padding] md:px-24', commentsOpen && 'md:pr-[420px]')}>
-      <div className="relative w-full max-w-[min(1180px,calc((100dvh-170px)*16/9))]">
-        <div className="relative aspect-video overflow-hidden rounded-[22px] bg-black shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)] ring-1 ring-white/10 md:rounded-[28px]">
+    <div className={cx('flex h-full w-full items-center justify-center gap-4 px-3 py-3 transition-[padding] md:px-20', commentsOpen && 'md:pr-[400px]')}>
+      <div className="relative w-full max-w-[min(1180px,calc((100cqh-24px)*16/9))]">
+        <div className="relative aspect-video overflow-hidden rounded-[22px] bg-black shadow-[0_24px_60px_-30px_rgba(0,0,0,0.6)] ring-1 ring-line md:rounded-[28px]">
           <video
             ref={video}
             src={clip.url}
@@ -434,24 +430,24 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onComments, comment
           )}
           {burst > 0 && <HeartBurst key={burst} />}
           {/* nome e título por cima do vídeo, embaixo */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-4 pt-14 pb-4 md:px-5">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t text-white from-black/80 via-black/30 to-transparent px-4 pt-14 pb-4 md:px-5">
             <div className="flex items-center gap-2 text-[13px]">
               <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={26} />
               <b className="truncate">{clip.author.displayName}</b>
-              <span className="shrink-0 text-white/55">· {timeAgo(clip.createdAt)}</span>
+              <span className="shrink-0 text-white/60">· {timeAgo(clip.createdAt)}</span>
             </div>
             {clip.title && <p className="mt-1.5 line-clamp-2 pr-16 text-[15px] leading-snug font-semibold md:pr-0">{clip.title}</p>}
           </div>
           <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
-            <div className="h-full bg-[#ff7a6a]" style={{ width: `${progress * 100}%` }} />
+            <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
           </div>
         </div>
       </div>
 
       {/* ações */}
-      <div className="flex shrink-0 flex-col items-center gap-4 max-md:absolute max-md:right-4 max-md:bottom-[calc(env(safe-area-inset-bottom)+40%)]">
+      <div className="flex shrink-0 flex-col items-center gap-4 max-md:absolute max-md:right-4 max-md:bottom-24">
         <Action label={clip.liked ? 'Descurtir' : 'Curtir'} count={clip.likeCount} onClick={() => void like()} on={clip.liked}>
-          <Heart size={26} className={cx('transition', clip.liked && 'scale-110 fill-[#ff7a6a] text-[#ff7a6a]')} />
+          <Heart size={26} className={cx('transition', clip.liked && 'scale-110 fill-danger text-danger')} />
         </Action>
         <Action label="Comentários" count={clip.commentCount} onClick={onComments} on={commentsOpen}>
           <MessageCircle size={25} />
@@ -487,14 +483,14 @@ function Action({ label, count, on, danger, onClick, children }: { label: string
     <button onClick={onClick} aria-label={label} title={label} className="group flex flex-col items-center gap-1 text-[12px] font-bold">
       <span
         className={cx(
-          'grid h-12 w-12 place-items-center rounded-full ring-1 backdrop-blur transition group-active:scale-90',
-          danger ? 'animate-pop-in bg-[#e5484d] ring-[#e5484d]' : on ? 'bg-white/16 ring-white/25 group-hover:bg-white/20' : 'bg-white/8 ring-white/10 group-hover:bg-white/18',
+          'grid h-12 w-12 place-items-center rounded-full ring-1 transition group-active:scale-90',
+          danger ? 'animate-pop-in bg-danger text-white ring-danger' : on ? 'bg-accent/12 text-accent ring-accent/30' : 'bg-surface-3 text-fg ring-line group-hover:bg-surface-4',
         )}
       >
         {children}
       </span>
-      {count !== undefined && <span className="tabular-nums text-white/85">{compact(count)}</span>}
-      {danger && <span className="text-[11px] text-[#ff9d91]">Apagar?</span>}
+      {count !== undefined && <span className="tabular-nums text-fg-muted">{compact(count)}</span>}
+      {danger && <span className="text-[11px] text-danger">Apagar?</span>}
     </button>
   );
 }
@@ -502,7 +498,7 @@ function Action({ label, count, on, danger, onClick, children }: { label: string
 function HeartBurst() {
   return (
     <div className="pointer-events-none absolute inset-0 grid place-items-center">
-      <Heart size={110} className="animate-[clip-heart_700ms_ease-out_forwards] fill-[#ff7a6a] text-[#ff7a6a] drop-shadow-[0_10px_30px_rgba(255,122,106,0.6)]" />
+      <Heart size={110} className="animate-[clip-heart_700ms_ease-out_forwards] fill-danger text-danger drop-shadow-[0_10px_30px_rgba(0,0,0,0.45)]" />
     </div>
   );
 }
@@ -568,12 +564,12 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
 
   const count = list?.length ?? clip.commentCount;
   return (
-    <aside className="absolute z-30 flex flex-col bg-[#0d1224]/96 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl max-md:inset-x-0 max-md:bottom-0 max-md:h-[62dvh] max-md:animate-slide-up max-md:rounded-t-[28px] md:top-[76px] md:right-4 md:bottom-4 md:w-[380px] md:animate-pop-in md:rounded-[28px]">
+    <aside className="absolute z-30 flex flex-col bg-popover shadow-2xl ring-1 ring-line max-md:inset-x-0 max-md:bottom-0 max-md:h-[62dvh] max-md:animate-slide-up max-md:rounded-t-[28px] md:top-3 md:right-3 md:bottom-3 md:w-[370px] md:animate-pop-in md:rounded-[28px]">
       <div className="flex items-center gap-2 px-5 pt-5 pb-3">
         <h3 className="flex-1 font-display text-lg font-bold">
-          Comentários <span className="text-white/45">{count}</span>
+          Comentários <span className="text-fg-subtle">{count}</span>
         </h3>
-        <button onClick={onClose} aria-label="Fechar os comentários" className="grid h-9 w-9 place-items-center rounded-full bg-white/8 hover:bg-white/15">
+        <button onClick={onClose} aria-label="Fechar os comentários" className="grid h-9 w-9 place-items-center rounded-full bg-surface-3 hover:bg-surface-4">
           <X size={18} />
         </button>
       </div>
@@ -583,7 +579,7 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
             <Spinner />
           </div>
         ) : !list.length ? (
-          <p className="py-10 text-center text-sm text-white/50">Ninguém comentou ainda. Seja a primeira pessoa!</p>
+          <p className="py-10 text-center text-sm text-fg-muted">Ninguém comentou ainda. Seja a primeira pessoa!</p>
         ) : (
           <ul className="space-y-4 pb-3">
             {list.map((c) => (
@@ -592,12 +588,12 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2 text-[13px]">
                     <b className="truncate">{c.author.displayName}</b>
-                    <span className="shrink-0 text-[11px] text-white/45">{timeAgo(c.createdAt)}</span>
+                    <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(c.createdAt)}</span>
                   </div>
-                  <p className="text-[14px] leading-snug break-words whitespace-pre-wrap text-white/85">{c.content}</p>
+                  <p className="text-[14px] leading-snug break-words whitespace-pre-wrap text-fg">{c.content}</p>
                 </div>
                 {(c.author.id === me?.id || mod) && (
-                  <button onClick={() => void remove(c)} aria-label="Apagar comentário" className="h-7 w-7 shrink-0 place-items-center rounded-full text-white/40 hover:bg-white/10 hover:text-white md:hidden md:group-hover:grid max-md:grid">
+                  <button onClick={() => void remove(c)} aria-label="Apagar comentário" className="h-7 w-7 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-surface-3 hover:text-fg md:hidden md:group-hover:grid max-md:grid">
                     <Trash2 size={14} />
                   </button>
                 )}
@@ -608,7 +604,7 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
         )}
       </div>
       <form
-        className="flex items-center gap-2 border-t border-white/8 p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]"
+        className="flex items-center gap-2 border-t border-line p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -619,9 +615,9 @@ function Comments({ clip, onClose, onCount }: { clip: Highlight; onClose: () => 
           onChange={(e) => setText(e.target.value)}
           maxLength={CLIP_COMMENT_MAX}
           placeholder="Comente o lance…"
-          className="min-w-0 flex-1 rounded-full bg-white/8 px-4 py-2.5 text-[14px] text-white outline-none ring-1 ring-white/10 placeholder:text-white/40 focus:ring-2 focus:ring-[#ff7a6a]/70"
+          className="min-w-0 flex-1 rounded-full bg-surface-3 px-4 py-2.5 text-[14px] text-fg outline-none ring-1 ring-line placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60"
         />
-        <button type="submit" disabled={!text.trim() || sending} aria-label="Enviar comentário" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#ff7a6a] transition hover:brightness-110 disabled:opacity-40">
+        <button type="submit" disabled={!text.trim() || sending} aria-label="Enviar comentário" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition hover:bg-accent-hover disabled:opacity-40">
           <Send size={17} />
         </button>
       </form>
@@ -639,25 +635,25 @@ function MyReplays({ serverId }: { serverId: string }) {
   const sorted = useMemo(() => [...library].sort((a, b) => Number(b.serverId === serverId) - Number(a.serverId === serverId) || b.createdAt - a.createdAt), [library, serverId]);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-[calc(env(safe-area-inset-top)+84px)] pb-10 md:px-10">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-10 md:px-10">
       <div className="mx-auto max-w-5xl">
         <div className="mb-5 flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1">
             <h2 className="font-display text-2xl font-bold">Meus replays</h2>
-            <p className="mt-1 text-sm text-white/55">
+            <p className="mt-1 text-sm text-fg-muted">
               Ficam só neste aparelho, até 6 (os mais velhos saem sozinhos). Abra um para recortar até {CLIP_MAX_SECONDS} s e publicar.
             </p>
           </div>
-          <span className={cx('rounded-full px-3 py-1.5 text-[12px] font-bold ring-1', status === 'on' ? 'bg-[#ff7a6a]/15 text-[#ff9d91] ring-[#ff7a6a]/30' : 'bg-white/5 text-white/55 ring-white/10')}>
+          <span className={cx('rounded-full px-3 py-1.5 text-[12px] font-bold', status === 'on' ? 'bg-accent/12 text-accent' : 'bg-surface-3 text-fg-muted')}>
             {status === 'on' ? `Replay ligado · ${key} salva` : 'Replay desligado'}
           </span>
         </div>
         {!sorted.length ? (
-          <div className="rounded-[28px] bg-white/4 px-6 py-14 text-center ring-1 ring-white/8">
-            <History size={30} className="mx-auto mb-3 text-white/40" />
+          <div className="rounded-[28px] bg-surface-2 px-6 py-14 text-center ring-1 ring-line">
+            <History size={30} className="mx-auto mb-3 text-fg-subtle" />
             <p className="font-bold">Nenhum replay salvo neste aparelho</p>
-            <p className="mx-auto mt-1 max-w-sm text-sm text-white/55">
-              Ligue o replay numa sala de voz e aperte <b className="text-white/80">{key}</b> quando rolar um lance.
+            <p className="mx-auto mt-1 max-w-sm text-sm text-fg-muted">
+              Ligue o replay numa sala de voz e aperte <b className="text-fg">{key}</b> quando rolar um lance.
             </p>
           </div>
         ) : (
@@ -698,13 +694,13 @@ function ReplayCard({ meta, onOpen }: { meta: ReplayMeta; onOpen: () => void }) 
   };
 
   return (
-    <li className="group overflow-hidden rounded-[24px] bg-white/5 ring-1 ring-white/10 transition hover:ring-white/25">
+    <li className="group overflow-hidden rounded-[24px] bg-surface-2 ring-1 ring-line transition hover:ring-line-strong">
       <button onClick={onOpen} className="relative block aspect-video w-full overflow-hidden bg-black">
         {/* o quadro do meio como capa */}
         {url && <video src={`${url}#t=${Math.max(1, Math.round(meta.seconds * 0.85))}`} preload="metadata" muted className="h-full w-full object-cover opacity-90 transition group-hover:scale-[1.02] group-hover:opacity-100" />}
-        <span className="absolute right-2.5 bottom-2.5 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-bold tabular-nums">{clock(meta.seconds)}</span>
+        <span className="absolute right-2.5 bottom-2.5 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">{clock(meta.seconds)}</span>
         <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
-          <span className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-bold text-[#0f1b3d]">
+          <span className="flex items-center gap-1.5 rounded-full bg-surface-1 px-3.5 py-1.5 text-[13px] font-bold text-fg">
             <Scissors size={14} /> Recortar
           </span>
         </span>
@@ -712,14 +708,14 @@ function ReplayCard({ meta, onOpen }: { meta: ReplayMeta; onOpen: () => void }) 
       <div className="flex items-center gap-2 px-4 py-3">
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-[14px] font-bold">{meta.roomName}</div>
-          <div className="truncate text-[12px] text-white/50">
+          <div className="truncate text-[12px] text-fg-muted">
             {meta.serverName} · {timeAgo(meta.createdAt)}
           </div>
         </div>
-        <button onClick={() => void save()} aria-label="Baixar o replay inteiro" title="Baixar o replay inteiro" className="grid h-8 w-8 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white">
+        <button onClick={() => void save()} aria-label="Baixar o replay inteiro" title="Baixar o replay inteiro" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
           <Download size={16} />
         </button>
-        <button onClick={() => void remove()} aria-label="Apagar o replay" title="Apagar o replay deste aparelho" className="grid h-8 w-8 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white">
+        <button onClick={() => void remove()} aria-label="Apagar o replay" title="Apagar o replay deste aparelho" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
           <Trash2 size={16} />
         </button>
       </div>

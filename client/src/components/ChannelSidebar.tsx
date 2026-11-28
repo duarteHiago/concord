@@ -29,7 +29,7 @@ import {
   Square,
 } from 'lucide-react';
 import { PlazaButton } from './plaza/PlazaButton';
-import { ClipsButton, ReplayBadge, ReplayLine } from './clips/ReplayControls';
+import { ClipsRow, ReplayBadge } from './clips/ReplayControls';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { P, has } from '../../../shared/permissions.ts';
 import { api } from '../lib/api';
@@ -67,6 +67,8 @@ export function ChannelSidebar() {
         <>
           <ServerHeader detail={detail} />
           <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-3">
+            {/* clipes do servidor (replay + feed), onde estão liberados: abre no meio, como um canal */}
+            {detail.highlights && <ClipsRow serverId={detail.server.id} />}
             <ChannelGroup detail={detail} kind="voice" />
             <ChannelGroup detail={detail} kind="forum" />
             <ChannelGroup detail={detail} kind="text" />
@@ -143,8 +145,6 @@ function ServerHeader({ detail }: { detail: ServerDetail }) {
       </button>
       {/* a Praça do servidor (quando ele tem): sempre à vista, logo abaixo do nome */}
       {detail.plaza && <PlazaButton serverId={detail.server.id} initialCount={detail.plaza.count} />}
-      {/* clipes do servidor (replay + feed), onde estão liberados */}
-      {detail.highlights && <ClipsButton serverId={detail.server.id} />}
       {open && (
         <div className="absolute top-full right-3 left-3 z-30 animate-pop-in space-y-0.5 rounded-3xl bg-popover p-2 shadow-2xl ring-1 ring-line">
           {has(perms, P.CREATE_INVITE) && item('Convidar amigos', <UserPlus size={16} />, () => openModal({ type: 'invite', serverId: detail.server.id }))}
@@ -548,7 +548,6 @@ function VoicePanel() {
         </button>
       </div>
       {(recording || recStatus === 'saving') && <RecordingLine />}
-      <ReplayLine />
     </div>
   );
 }

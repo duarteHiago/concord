@@ -11,6 +11,7 @@ import { listReplays, saveReplay, type ReplayMeta } from '../lib/replayLibrary';
 import { getSocket } from '../lib/socket';
 import { playSound } from '../lib/sounds';
 import { memberName } from '../lib/types';
+import { P, has } from '../../../shared/permissions.ts';
 import { useApp } from './app';
 import { toast } from './toast';
 import { useVoice } from './voice';
@@ -27,6 +28,24 @@ export const replayQuality = (): ReplayQuality => {
     return '720p30';
   }
 };
+const AUTO_KEY = 'concord.replayAuto';
+/** "Deixar ligado": o replay liga sozinho quando a pessoa entra numa sala onde pode usar */
+export const replayAuto = () => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+export const setReplayAuto = (on: boolean) => {
+  try {
+    if (on) localStorage.setItem(AUTO_KEY, '1');
+    else localStorage.removeItem(AUTO_KEY);
+  } catch {
+    // sem armazenamento: vale só agora
+  }
+};
+
 export const setReplayQuality = (q: ReplayQuality) => {
   try {
     localStorage.setItem(QUALITY_KEY, q);
@@ -40,7 +59,8 @@ interface ReplayStore {
   saving: boolean;
   /** quando ligou (o anel só fica cheio depois de 2 min) */
   startedAt: number | null;
-  start: () => Promise<void>;
+  /** `auto`: ligado sozinho ao entrar na sala (sem som e sem erro na cara: só um aviso se não der) */
+  start: (opts?: { auto?: boolean }) => Promise<void>;
   stop: () => Promise<void>;
   save: () => Promise<void>;
 
@@ -80,7 +100,7 @@ export const useReplay = create<ReplayStore>((set, get) => ({
   saving: false,
   startedAt: null,
 
-  start: async () => {
+  start: async ({ auto = false } = {}) => {
     const voice = useVoice.getState();
     const room = voice.room;
     if (!room || !voice.serverId || !voice.channelId || get().status !== 'idle') return;
@@ -119,13 +139,14 @@ export const useReplay = create<ReplayStore>((set, get) => ({
       );
       useVoice.getState().setReplayScreens(true);
       set({ status: 'on', startedAt: Date.now() });
-      playSound('recordStart');
+      if (!auto) playSound('recordStart');
     } catch (err) {
       recorder = null;
       if (ctx.state !== 'closed') void ctx.close();
       set({ status: 'idle', startedAt: null });
       void announce(false).catch(() => {});
-      toast.error(err);
+      if (auto) toast.info('O replay não ligou sozinho nesta sala. Clique no botão do replay na barra da call.');
+      else toast.error(err);
     }
   },
 
@@ -178,7 +199,12 @@ export const useReplay = create<ReplayStore>((set, get) => ({
 
   feedServerId: null,
   feedTab: 'feed',
-  openFeed: (serverId, tab = 'feed') => set({ feedServerId: serverId, feedTab: tab }),
+  openFeed: (serverId, tab = 'feed') => {
+    // o feed ocupa o meio da tela: sai de configurações, perfil e novidades; no celular vai para o conteúdo
+    useApp.setState({ releasesOpen: false, threadsOpen: false, profile: null, settings: null, mobileView: 'chat' });
+    if (useApp.getState().activeServerId !== serverId) useApp.getState().openServer(serverId);
+    set({ feedServerId: serverId, feedTab: tab });
+  },
   closeFeed: () => set({ feedServerId: null }),
 }));
 
@@ -190,23 +216,23 @@ useVoice.subscribe((s, prev) => {
   if (left && useReplay.getState().status !== 'idle') void useReplay.getState().stop();
 });
 
-// alguém da sua sala ligou ou desligou o replay: aviso (o selo aparece no nome da pessoa)
+// "Deixar ligado": conectou numa sala onde dá para usar o replay, ele liga sozinho
+useVoice.subscribe((s, prev) => {
+  if (s.status !== 'connected' || (prev.status === 'connected' && prev.channelId === s.channelId)) return;
+  if (!replayAuto() || !canReplay() || useReplay.getState().status !== 'idle' || !s.serverId || !s.channelId) return;
+  // celular: o replay não existe lá (sem o caminho leve do vídeo, e a barra da call não mostra o botão)
+  if (window.matchMedia?.('(pointer: coarse)').matches) return;
+  const detail = useApp.getState().details[s.serverId];
+  const channel = detail?.channels.find((c) => c.id === s.channelId);
+  if (!detail?.highlights || !channel || !has(channel.permissions, P.RECORD_CALLS)) return;
+  void useReplay.getState().start({ auto: true });
+});
+
+// abriu um canal ou trocou de servidor: o feed (que ocupa o meio da tela) fecha
 useApp.subscribe((s, prev) => {
-  const { serverId, channelId } = useVoice.getState();
-  if (!serverId || !channelId || s.voiceStates === prev.voiceStates) return;
-  const me = s.me?.id;
-  const now = (s.voiceStates[serverId] ?? []).filter((v) => v.channelId === channelId);
-  const before = new Map((prev.voiceStates[serverId] ?? []).filter((v) => v.channelId === channelId).map((v) => [v.userId, v]));
-  for (const v of now) {
-    if (v.userId === me) continue;
-    const was = before.get(v.userId);
-    if (!!v.replay === !!was?.replay) continue;
-    const m = s.details[serverId]?.members.find((x) => x.id === v.userId);
-    const name = m ? memberName(m) : 'Alguém';
-    // quem já estava com o replay ligado quando você entrou também avisa (o "was" não existe)
-    if (v.replay) toast.info(`${name} ${was ? 'ligou' : 'está com'} o replay: os últimos 2 min da sala ficam guardados no aparelho de quem ligou, para salvar clipes.`);
-    else if (was) toast.info(`${name} desligou o replay.`);
-  }
+  if (!useReplay.getState().feedServerId) return;
+  const channel = (x: typeof s) => (x.activeServerId ? x.activeChannels[x.activeServerId] : undefined);
+  if (s.activeServerId !== prev.activeServerId || channel(s) !== channel(prev)) useReplay.getState().closeFeed();
 });
 
 // fechar a aba com o replay ligado: avisa o servidor
