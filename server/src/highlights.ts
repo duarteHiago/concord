@@ -11,7 +11,7 @@ import { getServer, requireMember, serverPermissions } from './access.ts';
 import { audit, change, userTarget } from './audit.ts';
 import { config } from './config.ts';
 import { all, get, run, tx, type HighlightCommentRow, type HighlightRow, type UserRow } from './db.ts';
-import { fail, humansOnly, str, uid } from './http.ts';
+import { HttpError, fail, humansOnly, str, uid } from './http.ts';
 import { emitToServer, emitToUser } from './realtime.ts';
 import { limiter } from './recovery.ts';
 import { trustMask } from './trust.ts';
@@ -168,9 +168,10 @@ export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
     if (!has(trustMask(server.id, null, me, perms, perms & P.SEND_MESSAGES), P.SEND_MESSAGES)) fail(403, 'Você não pode publicar neste servidor.');
     const rawTitle = typeof req.query.title === 'string' ? req.query.title : '';
     const title = rawTitle.trim() ? str(rawTitle, 'título', 1, CLIP_TITLE_MAX) : '';
-    const body = req.body as unknown;
-    if (!Buffer.isBuffer(body) || !body.length) fail(400, 'Envie o vídeo do clipe');
-    const info = mp4Info(body as Buffer) ?? fail(400, 'Não deu para ler o vídeo do clipe. Recorte de novo.');
+    // só o corpo cru (um JSON ou um ?x[]= não viram vídeo): throw explícito para o tipo ficar garantido daqui em diante
+    const body: unknown = req.body;
+    if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(400, 'Envie o vídeo do clipe');
+    const info = mp4Info(body) ?? fail(400, 'Não deu para ler o vídeo do clipe. Recorte de novo.');
     if (info.seconds > CLIP_MAX_SECONDS + CLIP_MAX_SECONDS_SLACK) fail(400, `O clipe pode ter até ${CLIP_MAX_SECONDS} segundos`);
     if (info.seconds < 0.5) fail(400, 'O clipe ficou curto demais');
     if (!postRate(me)) fail(429, 'Muitos clipes em pouco tempo. Espere um pouco.');

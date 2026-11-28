@@ -105,8 +105,8 @@ export function saveAttachment(owner: string, body: unknown, fileName: string): 
 }
 
 /** Clipe do feed: só MP4 de verdade (pela assinatura dos bytes). Nome aleatório longo, como os anexos. */
-export function saveHighlightVideo(owner: string, body: unknown): { url: string; buf: Buffer } {
-  const buf = checkSize('highlights', body);
+export function saveHighlightVideo(owner: string, buf: Buffer): { url: string; buf: Buffer } {
+  if (buf.length > LIMITS.highlights) fail(413, `Arquivo muito grande (máx. ${LIMITS.highlights / MB} MB)`);
   if (buf.length < 12 || buf.toString('ascii', 4, 8) !== 'ftyp') fail(400, 'O clipe precisa ser um vídeo MP4');
   return { url: store('highlights', owner, buf, 'mp4', 16), buf };
 }
