@@ -421,6 +421,22 @@ db.exec(`
     PRIMARY KEY (user_id, message_id)
   );
   CREATE INDEX IF NOT EXISTS idx_mentions_user ON mentions(user_id, channel_id, created_at);
+  -- antispam do servidor e quarentena (ver antispam.ts)
+  CREATE TABLE IF NOT EXISTS antispam_settings (
+    server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    sensitivity TEXT NOT NULL DEFAULT 'normal' CHECK (sensitivity IN ('low', 'normal', 'high')),
+    quarantine_minutes INTEGER NOT NULL DEFAULT 0,
+    exempt_role_ids TEXT NOT NULL DEFAULT '[]'
+  );
+  CREATE TABLE IF NOT EXISTS quarantine (
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    until INTEGER,
+    PRIMARY KEY (server_id, user_id)
+  );
   CREATE TABLE IF NOT EXISTS notify_levels (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     target_id TEXT NOT NULL,

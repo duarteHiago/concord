@@ -292,6 +292,21 @@ export const useApp = create<AppState>((set, get) => {
       if (next) get().openServer(next);
       toast.info(reason);
     });
+    // antispam: a moderação fica sabendo na hora e abre a quarentena por aqui
+    socket.on('antispam:caught', ({ serverId, serverName, name, reason, deleted }: { serverId: string; serverName: string; name: string; reason: string; deleted: number }) => {
+      const gone = deleted ? `, ${deleted} ${deleted === 1 ? 'mensagem apagada' : 'mensagens apagadas'}` : '';
+      toast.action(`O antispam pôs ${name} na quarentena em ${serverName} (${reason}${gone}).`, 'Ver quarentena', () =>
+        get().openModal({ type: 'serverSettings', serverId, tab: 'antispam' }),
+      );
+    });
+    socket.on('antispam:quarantined', ({ serverName, reason, until }: { serverName: string; reason: string; until: number | null }) => {
+      const when = until ? `até as ${new Date(until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'até a moderação liberar';
+      toast.error(`Você foi para a quarentena em ${serverName} (${reason}). Dá para ler e ouvir, mas não escrever, ${when}. Se não foi você, troque sua senha.`);
+    });
+    socket.on('antispam:released', ({ serverId }: { serverId: string }) => {
+      const name = get().servers.find((s) => s.id === serverId)?.name ?? 'o servidor';
+      toast.success(`Você saiu da quarentena em ${name} e já pode escrever de novo.`);
+    });
     socket.on('voice:states', ({ serverId, states }: { serverId: string; states: VoiceState[] }) => {
       set({ voiceStates: { ...get().voiceStates, [serverId]: states } });
     });
