@@ -95,20 +95,35 @@ export function ClipExport({ clip, onClose }: { clip: Highlight; onClose: () => 
 
   return createPortal(
     // data-clip-lightbox: as setas não rolam o feed atrás, e o mini perfil abre por cima
-    <div data-clip-lightbox className="fixed inset-0 z-[75] flex animate-fade-in items-center justify-center bg-black/55 p-3 backdrop-blur-xl md:p-6" onMouseDown={close}>
+    <div data-clip-lightbox className="fixed inset-0 z-[75] flex animate-fade-in items-center justify-center bg-black/55 backdrop-blur-xl md:p-6" onMouseDown={close}>
       <div
         role="dialog"
         aria-label="Exportar o clipe"
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-full w-full max-w-[1100px] animate-pop-in flex-col overflow-hidden rounded-[28px] bg-surface-2 shadow-2xl ring-1 ring-line md:flex-row"
+        // no celular, tela cheia: a prévia numa faixa de altura fixa em cima, os controles rolando embaixo
+        className="flex h-full max-h-full w-full max-w-[1100px] animate-pop-in flex-col overflow-hidden bg-surface-2 shadow-2xl md:h-auto md:flex-row md:rounded-[28px] md:ring-1 md:ring-line"
       >
         {/* prévia no formato escolhido */}
-        <div className="flex min-h-[260px] min-w-0 flex-1 items-center justify-center bg-surface-0 p-4 md:p-6" onClick={() => setSelected(null)}>
+        <div
+          className="relative flex h-[44dvh] shrink-0 items-center justify-center bg-surface-0 px-3 pt-[max(12px,env(safe-area-inset-top))] pb-3 md:h-auto md:min-h-[260px] md:min-w-0 md:flex-1 md:p-6"
+          onClick={() => setSelected(null)}
+        >
+          <button
+            onClick={close}
+            disabled={busy !== null}
+            aria-label="Fechar"
+            className="absolute top-[max(12px,env(safe-area-inset-top))] right-3 z-20 grid h-9 w-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur disabled:opacity-40 md:hidden"
+          >
+            <X size={18} />
+          </button>
           <div
             ref={stage}
-            className="relative max-w-full overflow-hidden rounded-[18px] bg-black shadow-xl ring-1 ring-line"
-            // deitado: cresce pela largura; em pé ou quadrado: pela altura (nunca os dois, senão distorce)
-            style={W > H ? { aspectRatio: `${W} / ${H}`, width: '100%' } : { aspectRatio: `${W} / ${H}`, height: 'min(68vh, 720px)' }}
+            // deitado: cresce pela largura; em pé ou quadrado: pela altura da faixa (nunca os dois, senão distorce)
+            className={cx(
+              'relative max-h-full max-w-full overflow-hidden rounded-[18px] bg-black shadow-xl ring-1 ring-line',
+              W > H ? 'w-full' : 'h-full md:h-[min(68vh,720px)]',
+            )}
+            style={{ aspectRatio: `${W} / ${H}` }}
           >
             <canvas
               ref={canvas}
@@ -139,15 +154,15 @@ export function ClipExport({ clip, onClose }: { clip: Highlight; onClose: () => 
         </div>
 
         {/* controles */}
-        <div className="flex w-full shrink-0 flex-col overflow-y-auto md:w-[380px]">
-          <div className="flex items-center gap-2 px-5 pt-5 pb-3">
+        <div className="flex min-h-0 w-full flex-1 flex-col md:w-[380px] md:flex-none">
+          <div className="flex items-center gap-2 px-5 pt-4 pb-2 md:pt-5 md:pb-3">
             <h2 className="font-display text-lg font-bold">Exportar o clipe</h2>
-            <button onClick={close} disabled={busy !== null} aria-label="Fechar" className="ml-auto grid h-9 w-9 place-items-center rounded-full bg-surface-3 hover:bg-surface-4 disabled:opacity-40">
+            <button onClick={close} disabled={busy !== null} aria-label="Fechar" className="ml-auto grid h-9 w-9 place-items-center rounded-full bg-surface-3 hover:bg-surface-4 disabled:opacity-40 max-md:hidden">
               <X size={18} />
             </button>
           </div>
 
-          <div className="space-y-4 px-5 pb-5">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
             <div>
               <div className="mb-2 text-[12px] font-bold text-fg-muted">Formato</div>
               <div className="grid grid-cols-2 gap-2">
@@ -223,7 +238,11 @@ export function ClipExport({ clip, onClose }: { clip: Highlight; onClose: () => 
               onAdd={(l) => setTexts((cur) => [...cur, l])}
               onRemove={(id) => setTexts((cur) => cur.filter((x) => x.id !== id))}
             />
+            <p className="text-[11px] text-fg-subtle">Tudo é feito neste aparelho: o vídeo não passa por nenhum outro lugar.</p>
+          </div>
 
+          {/* o botão fica preso embaixo, sempre à mão */}
+          <div className="shrink-0 border-t border-line px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
             <button
               onClick={() => void run()}
               disabled={busy !== null}
@@ -239,7 +258,6 @@ export function ClipExport({ clip, onClose }: { clip: Highlight; onClose: () => 
                 </>
               )}
             </button>
-            <p className="text-[11px] text-fg-subtle">Tudo é feito neste aparelho: o vídeo não passa por nenhum outro lugar.</p>
           </div>
         </div>
       </div>
