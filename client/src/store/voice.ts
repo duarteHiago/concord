@@ -154,6 +154,9 @@ interface VoiceStore {
    */
   recordingScreens: 'all' | string[] | null;
   setRecordingScreens: (screens: 'all' | string[] | null) => void;
+  /** replay ligado (clipes): recebe todas as transmissões, mesmo sem assistir, como a gravação da sala */
+  replayScreens: boolean;
+  setReplayScreens: (on: boolean) => void;
   focus: string | null;
   volumes: Record<string, number>;
   /** pessoas silenciadas só para mim (o áudio delas não toca aqui) */
@@ -443,7 +446,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
       for (const pub of p.trackPublications.values()) {
         const isScreen = pub.source === Track.Source.ScreenShare || pub.source === Track.Source.ScreenShareAudio;
         const rec = get().recordingScreens;
-        const want = isScreen ? !!watching[p.identity] || rec === 'all' || (!!rec && rec.includes(p.identity)) : true;
+        const want = isScreen ? !!watching[p.identity] || get().replayScreens || rec === 'all' || (!!rec && rec.includes(p.identity)) : true;
         if (pub.isSubscribed !== want) pub.setSubscribed(want);
       }
     }
@@ -585,6 +588,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
       speaking: {},
       watching: {},
       recordingScreens: null,
+      replayScreens: false,
       focus: null,
       shareCodec: null,
       codecRequests: [],
@@ -783,6 +787,7 @@ export const useVoice = create<VoiceStore>((set, get) => {
     speaking: {},
     watching: {},
     recordingScreens: null,
+    replayScreens: false,
     focus: null,
     volumes: load('concord.volumes', {} as Record<string, number>),
     localMuted: load('concord.localMuted', {} as Record<string, true>),
@@ -1061,6 +1066,11 @@ export const useVoice = create<VoiceStore>((set, get) => {
 
     setRecordingScreens: (screens) => {
       set({ recordingScreens: screens });
+      syncSubscriptions();
+    },
+
+    setReplayScreens: (on) => {
+      set({ replayScreens: on });
       syncSubscriptions();
     },
 

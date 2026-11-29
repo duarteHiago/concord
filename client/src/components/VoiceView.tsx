@@ -31,7 +31,7 @@ import {
   Presentation,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { P, has } from '../../../shared/permissions.ts';
 import { memberName, type Channel, type ServerDetail } from '../lib/types';
 import { useActiveDetail, useApp } from '../store/app';
@@ -44,6 +44,8 @@ import { ReactionLayer, ReactionsButton } from './Reactions';
 import { VoiceEffectsButton } from './VoiceEffectsButton';
 import { StickerButton, StickerLayer } from './Stickers';
 import { ClipButton } from './Clip';
+import { ReplayButton } from './clips/ReplayControls';
+import { canReplay, useReplay as useReplayFeed } from '../store/replay';
 import { JamButton } from './Jam';
 import { CodecRequests, H265Help, ShareCodecBadge } from './H265Help';
 import { isPoppedOut, popOutVideo } from '../lib/popout';
@@ -54,6 +56,9 @@ import { Avatar, AvatarStack, Button, LivePill, Spinner, cx } from './ui';
 import { SearchButton } from './modals/SearchMessages';
 import { useRoomChat } from './RoomChatDock';
 import { StageBar, stageSpeakers } from './StageBar';
+
+/** feed de clipes no palco (carrega só quando abre) */
+const ClipsFeed = lazy(() => import('./clips/ClipsFeed'));
 
 /**
  * Fotos (sem movimento de GIF) de quem mais está vendo essa transmissão com você: recolhidas,
@@ -105,6 +110,8 @@ export function VoiceView({ channel }: { channel: Channel }) {
     return m ? memberName(m) : 'Alguém';
   });
   const canChat = has(channel.permissions, P.VIEW_CHANNEL);
+  // feed de clipes aberto: aparece no palco, e o papo, a barra da call e o cabeçalho continuam
+  const clipsHere = useReplayFeed((s) => s.feedServerId === detail.server.id);
   const [chatOpen, setChatOpen] = useState(() => readFlag('concord.roomChat', true));
   const [panelTab, setPanelTab] = useState<'chat' | 'members'>('chat');
   const [panelWidth, setPanelWidth] = useState(() => readNumber('concord.roomPanelWidth', PANEL_DEFAULT));
@@ -171,7 +178,11 @@ export function VoiceView({ channel }: { channel: Channel }) {
         {channel.stage && status === 'connected' && <StageBar detail={detail} channel={channel} />}
 
         <section aria-label="Palco da sala" className="relative min-h-0 flex-1 overflow-hidden rounded-[32px] bg-surface-0">
-          {status === 'idle' ? (
+          {clipsHere ? (
+            <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner size={32} /></div>}>
+              <ClipsFeed />
+            </Suspense>
+          ) : status === 'idle' ? (
             <JoinSplash detail={detail} channel={channel} />
           ) : status === 'connecting' ? (
             <div className="flex h-full flex-col items-center justify-center gap-4 text-fg-muted">
@@ -1005,6 +1016,10 @@ function StatsBadge({ track, targetFps }: { track: LocalTrack | RemoteTrack; tar
 function ControlDock({ channel }: { channel: Channel }) {
   const { micOn, deafened, cameraOn, sharing, serverMuted, toggleMic, toggleDeafen, toggleCamera, stopShare, leave } = useVoice();
   const openModal = useApp((s) => s.openModal);
+  const highlights = useApp((s) => !!(s.activeServerId && s.details[s.activeServerId]?.highlights));
+  // replay (clipes): a mesma permissão da gravação, onde os clipes estão liberados, no caminho leve do vídeo
+  const mobile = useMobile();
+  const canClip = highlights && canReplay() && has(channel.permissions, P.RECORD_CALLS) && !mobile;
 
   const round = (label: string, onClick: () => void, icon: ReactNode, tone: 'default' | 'off' | 'danger' = 'default') => (
     <button
@@ -1033,6 +1048,7 @@ function ControlDock({ channel }: { channel: Channel }) {
         <ReactionsButton />
         <StickerButton channel={channel} />
         <ClipButton />
+        {canClip && <ReplayButton className="flex h-[52px] w-[52px] items-center justify-center rounded-full transition-all hover:scale-105" iconSize={20} />}
         {/* celular: o navegador não deixa capturar a tela, então o botão (o maior da barra) nem aparece */}
         {(sharing || !!navigator.mediaDevices?.getDisplayMedia) && (
         <button

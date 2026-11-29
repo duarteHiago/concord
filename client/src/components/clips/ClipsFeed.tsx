@@ -1,0 +1,657 @@
+// Feed de clipes do servidor: uma parada pequena no meio da tela (no palco da sala de voz, ou no lugar do canal de
+// texto), sem tirar o papo da lateral. Um clipe por vez, rolando na vertical: o vídeo à esquerda e, ao lado, quem
+// postou, as curtidas e os comentários já abertos. O clipe que está na tela toca sozinho, os outros param.
+// A aba "Meus replays" lista os replays guardados neste aparelho, para abrir o editor e recortar.
+import { ChevronDown, ChevronUp, Download, Heart, History, Scissors, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CLIP_COMMENT_MAX, CLIP_MAX_SECONDS, REPLAY_SECONDS } from '../../../../shared/highlights.ts';
+import { P, has } from '../../../../shared/permissions.ts';
+import { api } from '../../lib/api';
+import { useBackHandler } from '../../lib/backStack';
+import { downloadBlob, removeReplay, replayFile, replayFileName, type ReplayMeta } from '../../lib/replayLibrary';
+import { currentShortcuts } from '../../lib/shortcuts';
+import type { Highlight, HighlightComment } from '../../lib/types';
+import { useApp } from '../../store/app';
+import { useReplay } from '../../store/replay';
+import { toast } from '../../store/toast';
+import { Avatar, Spinner, cx } from '../ui';
+import { clock, compact, timeAgo } from './clipUtils';
+
+type HighlightEvent =
+  | { type: 'highlights:new'; serverId: string; id: string; authorId: string }
+  | { type: 'highlights:removed'; serverId: string; id: string }
+  | { type: 'highlights:counts'; serverId: string; id: string; likeCount: number; commentCount: number; comment?: HighlightComment; removedComment?: string }
+  | { type: 'highlights:commented'; serverId: string; id: string };
+
+function useHighlightEvents(serverId: string, fn: (e: HighlightEvent) => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<HighlightEvent>).detail;
+      if (d.serverId === serverId) ref.current(d);
+    };
+    window.addEventListener('concord:highlights', on);
+    return () => window.removeEventListener('concord:highlights', on);
+  }, [serverId]);
+}
+
+/** o som vale para o feed inteiro: mutou um, os próximos vêm mudos */
+let feedMuted = false;
+
+export default function ClipsFeed() {
+  const serverId = useReplay((s) => s.feedServerId)!;
+  const tab = useReplay((s) => s.feedTab);
+  const close = useReplay((s) => s.closeFeed);
+  const library = useReplay((s) => s.library);
+  useBackHandler(true, close);
+
+  useEffect(() => {
+    void useReplay.getState().refreshLibrary();
+  }, []);
+
+  const setTab = (t: 'feed' | 'mine') => useReplay.setState({ feedTab: t });
+  const scroller = useRef<HTMLDivElement>(null);
+
+  return (
+    <div className="clips-root @container relative flex h-full min-h-0 flex-1 flex-col" aria-label="Clipes do servidor">
+      <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
+        <nav className="flex rounded-full bg-surface-3 p-1 text-[13px] font-bold">
+          {(
+            [
+              ['feed', 'Clipes'],
+              ['mine', `Meus replays${library.length ? ` · ${library.length}` : ''}`],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} onClick={() => setTab(id)} className={cx('rounded-full px-3 py-1 transition', tab === id ? 'bg-surface-1 text-fg shadow-sm' : 'text-fg-muted hover:text-fg')}>
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-1">
+          {tab === 'feed' && (
+            <>
+              <button onClick={() => scroller.current?.scrollBy({ top: -scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Clipe anterior" title="Clipe anterior (↑)" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+                <ChevronUp size={18} />
+              </button>
+              <button onClick={() => scroller.current?.scrollBy({ top: scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Próximo clipe" title="Próximo clipe (↓)" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+                <ChevronDown size={18} />
+              </button>
+            </>
+          )}
+          <button onClick={close} aria-label="Fechar os clipes" title="Fechar os clipes" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+      {tab === 'feed' ? <Feed serverId={serverId} scroller={scroller} onOpenMine={() => setTab('mine')} /> : <MyReplays serverId={serverId} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- feed
+
+function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: React.RefObject<HTMLDivElement | null>; onOpenMine: () => void }) {
+  const [items, setItems] = useState<Highlight[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [active, setActive] = useState(0);
+  const [fresh, setFresh] = useState(0);
+  const [muted, setMuted] = useState(feedMuted);
+  const library = useReplay((s) => s.library);
+  const me = useApp((s) => s.me);
+
+  const load = useCallback(
+    async (before?: number) => {
+      setLoading(true);
+      try {
+        const r = await api.get<{ items: Highlight[]; more: boolean }>(`/servers/${serverId}/highlights${before ? `?before=${before}` : ''}`);
+        setItems((cur) => (before && cur ? [...cur, ...r.items.filter((x) => !cur.some((c) => c.id === x.id))] : r.items));
+        setMore(r.more);
+      } catch (err) {
+        toast.error(err);
+        setItems((cur) => cur ?? []);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [serverId],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // publicou agora (pelo editor): volta para o topo e mostra o clipe novo
+  useEffect(() => {
+    const on = () => {
+      setFresh(0);
+      void load().then(() => scroller.current?.scrollTo({ top: 0 }));
+    };
+    window.addEventListener('concord:clip-published', on);
+    return () => window.removeEventListener('concord:clip-published', on);
+  }, [load, scroller]);
+
+  useHighlightEvents(serverId, (e) => {
+    if (e.type === 'highlights:new') {
+      if (e.authorId !== me?.id) setFresh((n) => n + 1);
+    } else if (e.type === 'highlights:removed') {
+      setItems((cur) => cur?.filter((x) => x.id !== e.id) ?? cur);
+    } else if (e.type === 'highlights:counts') {
+      setItems((cur) => cur?.map((x) => (x.id === e.id ? { ...x, likeCount: e.likeCount, commentCount: e.commentCount } : x)) ?? cur);
+    }
+  });
+
+  // qual clipe está na tela: o que ocupa mais da metade
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || !items?.length) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) if (en.isIntersecting) setActive(Number((en.target as HTMLElement).dataset.index));
+      },
+      { root, threshold: 0.6 },
+    );
+    root.querySelectorAll('[data-index]').forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [items, scroller]);
+
+  // perto do fim: busca mais
+  useEffect(() => {
+    if (!items?.length || !more || loading) return;
+    if (active >= items.length - 3) void load(items[items.length - 1].createdAt);
+  }, [active, items, more, loading, load]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (useReplay.getState().editing) return;
+      const root = scroller.current;
+      if (!root) return;
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        root.scrollBy({ top: root.clientHeight, behavior: 'smooth' });
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        root.scrollBy({ top: -root.clientHeight, behavior: 'smooth' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scroller]);
+
+  const toggleMute = () => {
+    feedMuted = !feedMuted;
+    setMuted(feedMuted);
+  };
+
+  if (!items) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner size={32} />
+      </div>
+    );
+  }
+
+  if (!items.length) return <EmptyFeed hasReplays={library.length > 0} onOpenMine={onOpenMine} />;
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div ref={scroller} className="no-scrollbar h-full min-w-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain">
+        {items.map((clip, i) => (
+          <section key={clip.id} data-index={i} className="flex h-full w-full snap-start snap-always items-center justify-center px-4 py-3">
+            <ClipCard
+              clip={clip}
+              active={i === active}
+              near={Math.abs(i - active) <= 1}
+              muted={muted}
+              onToggleMute={toggleMute}
+              onChange={(next) => setItems((cur) => cur?.map((x) => (x.id === next.id ? next : x)) ?? cur)}
+              onRemoved={() => setItems((cur) => cur?.filter((x) => x.id !== clip.id) ?? cur)}
+            />
+          </section>
+        ))}
+        {loading && (
+          <div className="flex h-16 items-center justify-center">
+            <Spinner />
+          </div>
+        )}
+      </div>
+
+      {fresh > 0 && (
+        <button
+          onClick={() => {
+            setFresh(0);
+            void load().then(() => scroller.current?.scrollTo({ top: 0, behavior: 'smooth' }));
+          }}
+          className="absolute top-2 left-1/2 z-30 -translate-x-1/2 animate-pop-in rounded-full bg-accent px-3.5 py-1.5 text-[12px] font-bold text-on-accent shadow-lg"
+        >
+          {fresh === 1 ? '1 clipe novo' : `${fresh} clipes novos`} ↑
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EmptyFeed({ hasReplays, onOpenMine }: { hasReplays: boolean; onOpenMine: () => void }) {
+  const key = useApp((s) => (s.me ? currentShortcuts().saveReplay : ''));
+  return (
+    <div className="flex flex-1 items-center justify-center px-6">
+      <div className="max-w-sm text-center">
+        <h2 className="font-display text-lg font-bold">Nenhum clipe por aqui ainda</h2>
+        <p className="mt-2 text-[13px] leading-relaxed text-fg-muted">
+          Numa sala de voz, ligue o replay (o botão <History size={12} className="-mt-0.5 inline" /> na barra de baixo). Ele guarda os últimos {REPLAY_SECONDS / 60} min. Rolou um lance? Aperte{' '}
+          <kbd className="rounded bg-surface-3 px-1 font-mono text-[11px] text-fg">{key}</kbd>, recorte até {CLIP_MAX_SECONDS} s e publique aqui.
+        </p>
+        {hasReplays && (
+          <button onClick={onOpenMine} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-[13px] font-bold text-on-accent transition hover:bg-accent-hover">
+            <Scissors size={14} /> Recortar um replay salvo
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- um clipe
+
+interface CardProps {
+  clip: Highlight;
+  active: boolean;
+  /** vizinho do que está na tela: já baixa o começo e os comentários */
+  near: boolean;
+  muted: boolean;
+  onToggleMute: () => void;
+  onChange: (c: Highlight) => void;
+  onRemoved: () => void;
+}
+
+/** Cartão do clipe: vídeo à esquerda, conversa à direita (empilha quando o espaço é estreito). */
+function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved }: CardProps) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [burst, setBurst] = useState(0);
+  const me = useApp((s) => s.me);
+  const perms = useApp((s) => s.details[clip.serverId]?.permissions ?? 0);
+  const canDelete = clip.author.id === me?.id || has(perms, P.MANAGE_MESSAGES);
+  const lastTap = useRef(0);
+  // apagar pede um segundo toque
+  const [arming, setArming] = useState(false);
+  useEffect(() => {
+    if (!arming) return;
+    const t = setTimeout(() => setArming(false), 3000);
+    return () => clearTimeout(t);
+  }, [arming]);
+
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    if (active) {
+      v.currentTime = 0;
+      setPaused(false);
+      v.play().catch(() => {
+        // sem gesto (ex.: aba recarregada): toca mudo
+        v.muted = true;
+        void v.play().catch(() => setPaused(true));
+      });
+    } else v.pause();
+  }, [active]);
+
+  useEffect(() => {
+    if (video.current) video.current.muted = muted;
+  }, [muted]);
+
+  const like = async (on = !clip.liked) => {
+    onChange({ ...clip, liked: on, likeCount: Math.max(0, clip.likeCount + (on === clip.liked ? 0 : on ? 1 : -1)) });
+    try {
+      const r = await api.post<{ liked: boolean; likeCount: number }>(`/highlights/${clip.id}/like`, { on });
+      onChange({ ...clip, liked: r.liked, likeCount: r.likeCount });
+    } catch (err) {
+      onChange(clip);
+      toast.error(err);
+    }
+  };
+
+  const tap = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 280) {
+      // dois toques: curte (nunca descurte)
+      lastTap.current = 0;
+      setBurst((b) => b + 1);
+      if (!clip.liked) void like(true);
+      return;
+    }
+    lastTap.current = now;
+    setTimeout(() => {
+      if (lastTap.current !== now) return;
+      const v = video.current;
+      if (!v) return;
+      if (v.paused) {
+        void v.play();
+        setPaused(false);
+      } else {
+        v.pause();
+        setPaused(true);
+      }
+    }, 280);
+  };
+
+  const remove = async () => {
+    if (!arming) return setArming(true);
+    try {
+      await api.del(`/highlights/${clip.id}`);
+      onRemoved();
+      toast.success('Clipe apagado.');
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+
+  return (
+    <article className="flex w-full max-w-[900px] flex-col overflow-hidden rounded-[22px] bg-surface-2 ring-1 ring-line @2xl:flex-row">
+      {/* vídeo */}
+      <div className="relative aspect-video w-full shrink-0 bg-black @2xl:w-[62%]">
+        <video
+          ref={video}
+          src={clip.url}
+          preload={active || near ? 'auto' : 'metadata'}
+          playsInline
+          loop
+          muted={muted}
+          onClick={tap}
+          onTimeUpdate={(e) => {
+            const v = e.currentTarget;
+            if (v.duration) setProgress(v.currentTime / v.duration);
+          }}
+          className="h-full w-full cursor-pointer object-contain"
+        />
+        {paused && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-black/45 backdrop-blur">
+              <span className="ml-1 h-0 w-0 border-y-[9px] border-l-[15px] border-y-transparent border-l-white" />
+            </span>
+          </div>
+        )}
+        {burst > 0 && <HeartBurst key={burst} />}
+        <button
+          onClick={onToggleMute}
+          aria-label={muted ? 'Ligar o som' : 'Tirar o som'}
+          title={muted ? 'Ligar o som' : 'Tirar o som'}
+          className="absolute right-2 bottom-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65"
+        >
+          {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        </button>
+        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
+          <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
+        </div>
+      </div>
+
+      {/* quem postou, curtidas e comentários */}
+      <div className="relative min-h-[220px] min-w-0 flex-1 @2xl:min-h-0">
+        <div className="absolute inset-0 flex flex-col">
+          <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2.5">
+            <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={30} />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="flex items-baseline gap-1.5 text-[13px]">
+                <b className="truncate">{clip.author.displayName}</b>
+                <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
+              </div>
+              {clip.title && <p className="mt-0.5 line-clamp-2 text-[13px] text-fg">{clip.title}</p>}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 border-y border-line px-2.5 py-1.5">
+            <button
+              onClick={() => void like()}
+              aria-label={clip.liked ? 'Descurtir' : 'Curtir'}
+              className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-bold transition hover:bg-surface-3', clip.liked ? 'text-danger' : 'text-fg-muted')}
+            >
+              <Heart size={16} className={cx(clip.liked && 'fill-danger')} />
+              <span className="tabular-nums">{compact(clip.likeCount)}</span>
+            </button>
+            <span className="px-1.5 text-[12px] text-fg-subtle tabular-nums">
+              {clip.commentCount} {clip.commentCount === 1 ? 'comentário' : 'comentários'}
+            </span>
+            <div className="ml-auto flex items-center">
+              <button onClick={() => void download(clip)} aria-label="Baixar o clipe" title="Baixar o clipe" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+                <Download size={15} />
+              </button>
+              {canDelete && (
+                <button
+                  onClick={() => void remove()}
+                  aria-label={arming ? 'Toque de novo para apagar' : 'Apagar o clipe'}
+                  title={arming ? 'Toque de novo para apagar' : 'Apagar o clipe'}
+                  className={cx('flex h-8 items-center gap-1 rounded-full px-2 text-[12px] font-bold transition', arming ? 'bg-danger text-white' : 'text-fg-muted hover:bg-surface-3 hover:text-fg')}
+                >
+                  <Trash2 size={15} />
+                  {arming && 'Apagar?'}
+                </button>
+              )}
+            </div>
+          </div>
+          {near ? <Comments clip={clip} onCount={(commentCount) => onChange({ ...clip, commentCount })} /> : <div className="flex-1" />}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+async function download(clip: Highlight) {
+  try {
+    const blob = await (await fetch(clip.url)).blob();
+    const safe = (clip.title || 'clipe').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().slice(0, 60) || 'clipe';
+    downloadBlob(blob, `Concord - ${safe}.mp4`);
+  } catch {
+    toast.error('Não deu para baixar o clipe.');
+  }
+}
+
+function HeartBurst() {
+  return (
+    <div className="pointer-events-none absolute inset-0 grid place-items-center">
+      <Heart size={72} className="animate-[clip-heart_700ms_ease-out_forwards] fill-danger text-danger drop-shadow-[0_8px_20px_rgba(0,0,0,0.45)]" />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- comentários (já abertos ao lado do vídeo)
+
+function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => void }) {
+  const [list, setList] = useState<HighlightComment[] | null>(null);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const me = useApp((s) => s.me);
+  const perms = useApp((s) => s.details[clip.serverId]?.permissions ?? 0);
+  const mod = has(perms, P.MANAGE_MESSAGES);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let dead = false;
+    api
+      .get<HighlightComment[]>(`/highlights/${clip.id}/comments`)
+      .then((l) => !dead && setList(l))
+      .catch(() => !dead && setList([]));
+    return () => {
+      dead = true;
+    };
+  }, [clip.id]);
+
+  useHighlightEvents(clip.serverId, (e) => {
+    if (e.type !== 'highlights:counts' || e.id !== clip.id) return;
+    if (e.comment) setList((cur) => (cur && !cur.some((c) => c.id === e.comment!.id) ? [...cur, e.comment!] : cur));
+    if (e.removedComment) setList((cur) => cur?.filter((c) => c.id !== e.removedComment) ?? cur);
+  });
+
+  // o mais novo embaixo, perto do campo
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [list?.length]);
+
+  const send = async () => {
+    const content = text.trim();
+    if (!content || sending) return;
+    setSending(true);
+    try {
+      const c = await api.post<HighlightComment>(`/highlights/${clip.id}/comments`, { content });
+      setList((cur) => (cur && !cur.some((x) => x.id === c.id) ? [...cur, c] : cur));
+      onCount(clip.commentCount + 1);
+      setText('');
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const remove = async (c: HighlightComment) => {
+    try {
+      await api.del(`/highlight-comments/${c.id}`);
+      setList((cur) => cur?.filter((x) => x.id !== c.id) ?? cur);
+      onCount(Math.max(0, clip.commentCount - 1));
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+
+  return (
+    <>
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-4 py-2.5">
+        {!list ? (
+          <div className="flex justify-center py-4">
+            <Spinner size={18} />
+          </div>
+        ) : !list.length ? (
+          <p className="py-4 text-center text-[12px] text-fg-subtle">Ninguém comentou ainda.</p>
+        ) : (
+          <ul className="space-y-2.5">
+            {list.map((c) => (
+              <li key={c.id} className="group flex gap-2">
+                <Avatar name={c.author.displayName} color={c.author.avatarColor} src={c.author.avatarUrl} size={22} />
+                <p className="min-w-0 flex-1 text-[13px] leading-snug break-words">
+                  <b className="mr-1.5">{c.author.displayName}</b>
+                  <span className="text-fg">{c.content}</span>
+                  <span className="ml-1.5 text-[11px] text-fg-subtle">{timeAgo(c.createdAt)}</span>
+                </p>
+                {(c.author.id === me?.id || mod) && (
+                  <button onClick={() => void remove(c)} aria-label="Apagar comentário" className="hidden h-6 w-6 shrink-0 place-items-center rounded-full text-fg-subtle group-hover:grid hover:bg-surface-3 hover:text-fg">
+                    <Trash2 size={12} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <form
+        className="flex items-center gap-1.5 border-t border-line p-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={CLIP_COMMENT_MAX}
+          placeholder="Comente o lance…"
+          className="min-w-0 flex-1 rounded-full bg-surface-3 px-3.5 py-2 text-[13px] text-fg outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60"
+        />
+        <button type="submit" disabled={!text.trim() || sending} aria-label="Enviar comentário" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition hover:bg-accent-hover disabled:opacity-40">
+          <Send size={14} />
+        </button>
+      </form>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- meus replays (neste aparelho)
+
+function MyReplays({ serverId }: { serverId: string }) {
+  const library = useReplay((s) => s.library);
+  const openEditor = useReplay((s) => s.openEditor);
+  const status = useReplay((s) => s.status);
+  const key = useApp((s) => (s.me ? currentShortcuts().saveReplay : ''));
+  const sorted = useMemo(() => [...library].sort((a, b) => Number(b.serverId === serverId) - Number(a.serverId === serverId) || b.createdAt - a.createdAt), [library, serverId]);
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-6">
+      <div className="mx-auto max-w-[900px]">
+        <p className="mb-3 text-[12px] text-fg-muted">
+          Ficam só neste aparelho, até 6 (os mais velhos saem sozinhos). Abra um para recortar até {CLIP_MAX_SECONDS} s e publicar.
+          {status === 'on' && <span className="ml-1 font-bold text-accent">Replay ligado · {key} salva.</span>}
+        </p>
+        {!sorted.length ? (
+          <div className="rounded-[22px] bg-surface-2 px-6 py-10 text-center ring-1 ring-line">
+            <History size={26} className="mx-auto mb-2 text-fg-subtle" />
+            <p className="text-sm font-bold">Nenhum replay salvo neste aparelho</p>
+            <p className="mx-auto mt-1 max-w-xs text-[12px] text-fg-muted">
+              Ligue o replay numa sala de voz e aperte <b className="text-fg">{key}</b> quando rolar um lance.
+            </p>
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
+            {sorted.map((r) => (
+              <ReplayCard key={r.id} meta={r} onOpen={() => openEditor(r)} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReplayCard({ meta, onOpen }: { meta: ReplayMeta; onOpen: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let u: string | null = null;
+    let dead = false;
+    void replayFile(meta.id).then((b) => {
+      if (!b || dead) return;
+      u = URL.createObjectURL(b);
+      setUrl(u);
+    });
+    return () => {
+      dead = true;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [meta.id]);
+
+  const save = async () => {
+    const b = await replayFile(meta.id);
+    if (b) downloadBlob(b, replayFileName(meta));
+  };
+  const remove = async () => {
+    await removeReplay(meta.id);
+    await useReplay.getState().refreshLibrary();
+  };
+
+  return (
+    <li className="group overflow-hidden rounded-[18px] bg-surface-2 ring-1 ring-line transition hover:ring-line-strong">
+      <button onClick={onOpen} className="relative block aspect-video w-full overflow-hidden bg-black">
+        {/* um quadro perto do fim como capa (onde o lance costuma estar) */}
+        {url && <video src={`${url}#t=${Math.max(1, Math.round(meta.seconds * 0.85))}`} preload="metadata" muted className="h-full w-full object-cover" />}
+        <span className="absolute right-2 bottom-2 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">{clock(meta.seconds)}</span>
+        <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
+          <span className="flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-[12px] font-bold text-on-accent">
+            <Scissors size={13} /> Recortar
+          </span>
+        </span>
+      </button>
+      <div className="flex items-center gap-1 px-3 py-2">
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="truncate text-[13px] font-bold">{meta.roomName}</div>
+          <div className="truncate text-[11px] text-fg-muted">
+            {meta.serverName} · {timeAgo(meta.createdAt)}
+          </div>
+        </div>
+        <button onClick={() => void save()} aria-label="Baixar o replay inteiro" title="Baixar o replay inteiro" className="grid h-7 w-7 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+          <Download size={14} />
+        </button>
+        <button onClick={() => void remove()} aria-label="Apagar o replay" title="Apagar o replay deste aparelho" className="grid h-7 w-7 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+          <Trash2 size={14} />
+        </button>
+      </div>
+    </li>
+  );
+}

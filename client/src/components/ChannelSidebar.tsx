@@ -29,6 +29,7 @@ import {
   Square,
 } from 'lucide-react';
 import { PlazaButton } from './plaza/PlazaButton';
+import { ClipsRow, ReplayBadge } from './clips/ReplayControls';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { P, has } from '../../../shared/permissions.ts';
 import { api } from '../lib/api';
@@ -66,6 +67,8 @@ export function ChannelSidebar() {
         <>
           <ServerHeader detail={detail} />
           <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-3">
+            {/* clipes do servidor (replay + feed), onde estão liberados: abre no meio, como um canal */}
+            {detail.highlights && <ClipsRow serverId={detail.server.id} />}
             <ChannelGroup detail={detail} kind="voice" />
             <ChannelGroup detail={detail} kind="forum" />
             <ChannelGroup detail={detail} kind="text" />
@@ -474,6 +477,7 @@ function VoiceParticipant({ detail, state, speaking }: { detail: ServerDetail; s
           REC
         </span>
       )}
+      {state.replay && <ReplayBadge />}
       {state.streaming && <MonitorUp size={14} className="text-accent" aria-label="transmitindo" />}
       {(state.camera || state.phoneCamera) && <Video size={14} className="text-fg-subtle" aria-label={state.phoneCamera && !state.camera ? 'câmera do celular ligada' : 'câmera ligada'} />}
       {/* mutado e ensurdecido são independentes: quem está com os dois mostra os dois ícones */}

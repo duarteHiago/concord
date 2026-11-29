@@ -90,6 +90,7 @@ import { registerDiagnosticRoutes } from './diagnostics.ts';
 import { registerFeedbackRoutes } from './feedback.ts';
 import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
+import { highlightsEnabled, registerHighlightRoutes } from './highlights.ts';
 import { allLevelUsers, effectiveLevel, markRead, recordMentions, registerUnreadRoutes } from './unreads.ts';
 import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts';
 import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from './threads.ts';
@@ -1436,7 +1437,8 @@ api.get('/servers', (_req, res) => {
     uid(res),
   );
   // plaza: o servidor tem a Praça (o app mostra as notas de Novidades da Praça só para quem está num desses)
-  res.json(rows.map((r) => ({ ...serverJson(r), ...(plazaEnabled(r.id) ? { plaza: true } : {}) })));
+  // highlights: o servidor tem os clipes (mesma ideia, para as notas dos clipes)
+  res.json(rows.map((r) => ({ ...serverJson(r), ...(plazaEnabled(r.id) ? { plaza: true } : {}), ...(highlightsEnabled(r.id) ? { highlights: true } : {}) })));
 });
 
 const MAX_OWNED_SERVERS = 5;
@@ -1571,6 +1573,8 @@ api.get('/servers/:id', (req, res) => {
     jams: jamsFor(server.id),
     // gravar a sala: liberado neste servidor? (ver config.recordingServers)
     recording: !config.recordingServers || config.recordingServers.has(server.id),
+    // clipes do servidor (replay + feed, ver highlights.ts): liberados onde a gravação está
+    highlights: highlightsEnabled(server.id),
     // Praça do servidor (ver plaza.ts): liberada aqui? e quantas pessoas estão andando por ela agora
     plaza: plazaEnabled(server.id) ? { count: plazaCount(server.id) } : null,
     // quem está invisível conta como offline (menos a própria pessoa)
@@ -3990,6 +3994,7 @@ api.get('/me/claimed-patches', (_req, res) => {
 // ============================================================ Fórum
 
 registerForumRoutes(api, authorJson);
+registerHighlightRoutes(api, authorJson);
 registerUnreadRoutes(api);
 registerThreadRoutes(api);
 registerPushRoutes(api);

@@ -5,7 +5,7 @@ import { desktop } from './desktop';
 import { toast } from '../store/toast';
 import { useDevRecording } from './devRecording';
 
-export type ShortcutAction = 'toggleMute' | 'toggleDeafen' | 'toggleCamera' | 'toggleShare' | 'leaveRoom' | 'quickSwitch' | 'searchMessages' | 'openMessages' | 'devMark';
+export type ShortcutAction = 'toggleMute' | 'toggleDeafen' | 'toggleCamera' | 'toggleShare' | 'leaveRoom' | 'quickSwitch' | 'searchMessages' | 'openMessages' | 'devMark' | 'saveReplay';
 
 export const SHORTCUTS: { id: ShortcutAction; label: string; global: boolean }[] = [
   { id: 'toggleMute', label: 'Silenciar / ativar microfone', global: true },
@@ -18,6 +18,8 @@ export const SHORTCUTS: { id: ShortcutAction; label: string; global: boolean }[]
   { id: 'openMessages', label: 'Abrir mensagens privadas', global: false },
   // global: dá para marcar o instante de um problema sem sair do jogo
   { id: 'devMark', label: 'Marcar momento na gravação de diagnóstico', global: true },
+  // global: salva o lance sem sair do jogo (como o Alt+F10 da NVIDIA)
+  { id: 'saveReplay', label: 'Salvar replay (os últimos 2 min da sala)', global: true },
 ];
 
 export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
@@ -30,6 +32,8 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   searchMessages: 'Ctrl+F',
   openMessages: 'Ctrl+Shift+H',
   devMark: 'Ctrl+Shift+F9',
+  // não usa o Alt+F10: quem tem o app da NVIDIA já tem ele ocupado, e o atalho global não registraria
+  saveReplay: 'Ctrl+Shift+F10',
 };
 
 export function currentShortcuts(): Record<ShortcutAction, string> {
@@ -85,6 +89,10 @@ export function runShortcut(action: ShortcutAction) {
       break;
     case 'openMessages':
       app.openServer(HOME);
+      break;
+    case 'saveReplay':
+      // import na hora: o replay importa a store do app, e este arquivo é carregado por ela (ciclo)
+      void import('../store/replay').then((m) => m.useReplay.getState().save());
       break;
     case 'devMark': {
       const rec = useDevRecording.getState();

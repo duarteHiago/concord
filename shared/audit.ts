@@ -56,6 +56,8 @@ export const AUDIT_ACTIONS = {
   message_delete: { group: 'messages', verb: 'apagou uma mensagem de' },
   forum_post_delete: { group: 'messages', verb: 'apagou um post de' },
   forum_reply_delete: { group: 'messages', verb: 'apagou uma resposta de' },
+  highlight_delete: { group: 'messages', verb: 'apagou um clipe de' },
+  highlight_comment_delete: { group: 'messages', verb: 'apagou um comentário de clipe de' },
 
   invite_create: { group: 'invites', verb: 'criou o convite' },
   invite_delete: { group: 'invites', verb: 'apagou o convite' },

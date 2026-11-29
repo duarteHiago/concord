@@ -32,6 +32,11 @@ export interface RecordOptions {
    * Quando o navegador suporta, vale no lugar de `video` (que fica como reserva).
    */
   sources: string[] | null;
+  /**
+   * Replay (clipes): nada vai para o disco; o vídeo da sala com as vozes fica num anel com os últimos N segundos,
+   * e `snapshot()` devolve um MP4 com eles. Só pelo caminho leve (worker + placa de vídeo).
+   */
+  replay?: number;
 }
 
 export interface RecordingSummary {
@@ -221,6 +226,11 @@ function downloadSink(name: string, mime: string): Sink {
   };
 }
 
+/** Replay: não grava arquivo nenhum (o vídeo fica no anel do worker). */
+function nullSink(name: string): Sink {
+  return { name, push: () => {}, pushAt: () => {}, flush: async () => {}, finish: async () => null };
+}
+
 // ---------------------------------------------------------------- gravação
 
 interface Lane {
@@ -246,6 +256,7 @@ export class CallRecorder {
   /** codificador do vídeo (caminho leve): para mostrar e diagnosticar */
   videoInfo: { codec: string; hardware: string; audio: string | null } | null = null;
   private roomVideo: RoomVideo | null = null;
+  private fast: FastRoomVideo | null = null;
   private sourceRec: SourceRecorder | null = null;
   private sourceSinks: Sink[] = [];
   private people = new Map<string, Person>();
@@ -283,6 +294,23 @@ export class CallRecorder {
     }
     const r = new CallRecorder(room, opts, ctx);
     if (opts.dir) r.folder = await opts.dir.getDirectoryHandle(safeName(`Concord - ${opts.roomName} - ${stamp()}`), { create: true });
+    if (opts.replay) {
+      const audio = r.ctx.createMediaStreamDestination();
+      r.compressor.connect(audio);
+      try {
+        r.videoLane = await r.fastVideoLane(audio);
+      } catch (err) {
+        void ctx.close();
+        throw err;
+      }
+      if (!r.videoLane) {
+        void ctx.close();
+        throw new Error('Este navegador não consegue guardar o replay. Use o Chrome, o Edge ou o app do Concord.');
+      }
+      r.sync();
+      r.timers.push(setInterval(() => r.sync(), 1500));
+      return r;
+    }
     if (opts.mode !== 'tracks') {
       const dest = r.ctx.createMediaStreamDestination();
       r.compressor.connect(dest);
@@ -353,7 +381,7 @@ export class CallRecorder {
   private async fastVideoLane(audio: MediaStreamAudioDestinationNode): Promise<Lane | null> {
     if (!canRecordVideoFast() || !this.opts.video) return null;
     const name = 'sala-video.mp4';
-    const sink = this.folder ? fileSink(this.folder, name) : downloadSink(name, 'video/mp4');
+    const sink = this.opts.replay ? nullSink(name) : this.folder ? fileSink(this.folder, name) : downloadSink(name, 'video/mp4');
     try {
       const v = await FastRoomVideo.start(
         this.room,
@@ -362,7 +390,9 @@ export class CallRecorder {
         audio.stream.getAudioTracks()[0],
         (data, position) => sink.pushAt(new Blob([data as Uint8Array<ArrayBuffer>]), position),
         (message) => console.warn('[gravação]', message),
+        this.opts.replay,
       );
+      this.fast = v;
       this.videoInfo = v.info;
       return { dest: null, sink, stop: async () => void (await v.stop()) };
     } catch (err) {
@@ -442,6 +472,12 @@ export class CallRecorder {
   /** Gravando por fonte (dá para escolher e trocar as fontes)? */
   get bySource() {
     return !!this.sourceRec;
+  }
+
+  /** Replay: MP4 com os últimos segundos da sala. */
+  snapshot() {
+    if (!this.fast || !this.opts.replay) return Promise.reject(new Error('O replay não está ligado.'));
+    return this.fast.snapshot();
   }
 
   /** Troca as fontes gravadas no meio da gravação. */

@@ -17,6 +17,8 @@ const SOUNDS: Record<string, [number, number][]> = {
   nudgeSent: [[660, 0], [880, 0.06]],
   // código compartilhado: "plim" duplo
   clip: [[1175, 0], [1568, 0.07], [1175, 0.16], [1568, 0.23]],
+  // replay salvo: "clique" curto e agudo, como o obturador (só quem salvou ouve)
+  replaySaved: [[988, 0], [1319, 0.05]],
 };
 
 export function playSound(name: keyof typeof SOUNDS) {

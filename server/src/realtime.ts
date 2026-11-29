@@ -25,6 +25,11 @@ export interface VoiceState {
   /** gravando a sala no próprio aparelho (nada vem para o servidor; só o aviso, para todos verem o selo) */
   recording: boolean;
   /**
+   * Replay ligado: o aparelho da pessoa guarda os últimos 2 min da sala para ela poder salvar um clipe (nada vem
+   * para o servidor; só o aviso, para todos verem o selo, como na gravação)
+   */
+  replay: boolean;
+  /**
    * Papel no palco (sala em modo apresentação): 'host' modera e sempre fala, 'speaker' foi chamado ao palco,
    * 'audience' só ouve. null numa sala comum.
    */
@@ -539,7 +544,7 @@ export function liveStats() {
   };
 }
 
-const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
+const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:replay', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
   'plaza:hall',
   'plaza:stairs',
   'plaza:room', 'plaza:table', 'plaza:drink', 'plaza:peek', 'plaza:peek-renew', 'plaza:peek-stop', 'plaza:close-table', 'app:visible']);
@@ -700,6 +705,7 @@ export function setupRealtime(httpServer: HttpServer) {
           serverDeafened,
           // trocar de sala para a gravação: o consentimento é por sala, quem grava liga de novo
           recording: false,
+          replay: false,
           stage,
           hand: false,
           phoneCamera: false,
@@ -760,6 +766,27 @@ export function setupRealtime(httpServer: HttpServer) {
         return ack?.({ ok: false, error: 'Você não tem permissão para gravar esta sala.' });
       }
       v.recording = data.recording;
+      broadcastVoice(v.serverId);
+      ack?.({ ok: true });
+    });
+
+    // Replay (clipes): o aparelho guarda os últimos minutos da sala. Mesmo consentimento da gravação: liberado por
+    // servidor, com a permissão RECORD_CALLS no canal, e o selo para todos na sala.
+    let replayToggles: number[] = [];
+    socket.on('voice:replay', (data: { on?: unknown }, ack?: (r: unknown) => void) => {
+      const v = voice.get(userId);
+      if (!v || v.socketId !== socket.id || typeof data?.on !== 'boolean') return ack?.({ ok: false, error: 'Você não está numa sala' });
+      const now = Date.now();
+      replayToggles = replayToggles.filter((t) => now - t < 60_000);
+      if (replayToggles.length >= 10) return ack?.({ ok: false, error: 'Calma: liga e desliga demais em pouco tempo.' });
+      replayToggles.push(now);
+      if (data.on && config.recordingServers && !config.recordingServers.has(v.serverId)) {
+        return ack?.({ ok: false, error: 'Os clipes ainda não estão liberados neste servidor.' });
+      }
+      if (data.on && !has(channelPermissions(getChannel(v.channelId), userId), P.RECORD_CALLS)) {
+        return ack?.({ ok: false, error: 'Você não tem permissão para gravar esta sala.' });
+      }
+      v.replay = data.on;
       broadcastVoice(v.serverId);
       ack?.({ ok: true });
     });

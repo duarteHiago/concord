@@ -64,7 +64,8 @@ export default defineConfig({
             options: { cacheName: 'google-fonts-woff', expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 60 * 60 } },
           },
           {
-            urlPattern: /\/uploads\/.*/i,
+            // menos os vídeos dos clipes: grandes, e o player pede aos pedaços (Range), que o cache não atende
+            urlPattern: /\/uploads\/(?!highlights\/).*/i,
             handler: 'CacheFirst',
             options: { cacheName: 'user-uploads', expiration: { maxEntries: 200, maxAgeSeconds: 30 * 24 * 60 * 60 } },
           },
@@ -96,6 +97,8 @@ export default defineConfig({
     proxy: {
       '/api': backend,
       '/socket.io': { target: backend, ws: true },
+      // fotos, sons e vídeos dos clipes (na produção quem entrega é o próprio servidor)
+      '/uploads': backend,
       '/livekit': { target: livekit, ws: true, rewrite: (p) => p.replace(/^\/livekit/, '') },
     },
   },

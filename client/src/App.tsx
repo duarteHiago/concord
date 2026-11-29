@@ -43,6 +43,7 @@ import { DirectorRemote, DirectorWindowHost } from './components/Director';
 import { setMotionPref } from './lib/motion';
 import { useVoice } from './store/voice';
 import { usePlaza } from './store/plaza';
+import { useReplay } from './store/replay';
 import { PeekNotice } from './components/plaza/PeekNotice';
 import { RoomChatDock } from './components/RoomChatDock';
 import './lib/visibility';
@@ -58,6 +59,9 @@ const IS_ADMIN = PATH === '/admin';
 const AdminPortal = lazy(() => import('./components/admin/AdminPortal'));
 /** Praça do servidor (components/plaza/): só carrega quando alguém abre */
 const PlazaView = lazy(() => import('./components/plaza/PlazaView'));
+/** Clipes do servidor (components/clips/): o feed e o editor só carregam quando abrem (o editor traz o mediabunny) */
+const ClipsFeed = lazy(() => import('./components/clips/ClipsFeed'));
+const ClipEditor = lazy(() => import('./components/clips/ClipEditor'));
 
 export default function App() {
   if (IS_DEV_WINDOW) return <DevWindow />;
@@ -95,6 +99,7 @@ function MainApp() {
   });
   const room = useVoice((s) => s.room);
   const plazaOpen = usePlaza((s) => s.serverId !== null);
+  const editingReplay = useReplay((s) => s.editing !== null);
   useClaimAfterLogin();
   useDevStatsPublisher(me ? room : null);
 
@@ -198,6 +203,13 @@ function MainApp() {
           </button>
         </div>
       )}
+      {me && editingReplay && (
+        <ErrorBoundary area="painel" resetKey="editor-de-clipe">
+          <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80"><Spinner size={36} /></div>}>
+            <ClipEditor />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </>
   );
 }
@@ -219,7 +231,9 @@ function Shell() {
   const channelId = useApp((s) => (s.activeServerId ? s.activeChannels[s.activeServerId] : undefined));
   const memberListOpen = useApp((s) => s.memberListOpen);
   const channel = detail?.channels.find((c) => c.id === channelId);
-  const view = `${settingsOpen ? 'config' : profileOpen ? 'perfil' : releasesOpen ? 'novidades' : threadsOpen ? 'threads' : ''}|${activeServerId}|${channelId}`;
+  // feed de clipes do servidor aberto: no palco da sala de voz (VoiceView) ou no lugar do canal de texto
+  const clipsHere = useReplay((s) => !!s.feedServerId && s.feedServerId === activeServerId);
+  const view = `${clipsHere ? 'clipes|' : ''}${settingsOpen ? 'config' : profileOpen ? 'perfil' : releasesOpen ? 'novidades' : threadsOpen ? 'threads' : ''}|${activeServerId}|${channelId}`;
 
   const showSidebar = !mobile || mobileView === 'sidebar';
   const showContent = !mobile || mobileView === 'chat';
@@ -242,7 +256,11 @@ function Shell() {
         ) : (
           <>
             <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
-              {channel?.type === 'forum' ? (
+              {clipsHere ? (
+                <Suspense fallback={<div className="flex flex-1 items-center justify-center"><Spinner size={32} /></div>}>
+                  <ClipsFeed />
+                </Suspense>
+              ) : channel?.type === 'forum' ? (
                 <ForumView channel={channel} />
               ) : channel ? (
                 <ChatView channel={channel} />
