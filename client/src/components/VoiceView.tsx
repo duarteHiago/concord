@@ -657,23 +657,20 @@ function Tile({
           <H265Help identity={p.identity} diagnosis={blocked} compact={!focused} onExpand={onClick} />
         ) : hideOwn ? (
           // a própria tela inteira: o Concord está dentro dela, e a prévia aqui viraria um túnel infinito
-          <div className={cx('flex h-full flex-col items-center justify-center bg-surface-2 text-center', compact ? 'gap-2 p-3' : 'gap-3 p-6')}>
-            <MonitorUp size={focused ? 44 : 28} className="text-accent" />
-            <p className={cx('font-display font-bold', compact ? 'text-base' : 'text-lg')}>Sua tela está no ar</p>
-            {!compact && (
-              <p className="max-w-sm text-sm text-fg-muted">
-                A prévia fica escondida porque o Concord está dentro da tela que você transmite: mostrar aqui cria um túnel infinito, e quem assiste vê o efeito também.
-              </p>
-            )}
-            <Button
-              variant="secondary"
+          // simples de propósito: o quadro costuma ser pequeno; o porquê fica na dica do botão
+          <div className="flex h-full flex-col items-center justify-center gap-2 bg-surface-2 p-3 text-center">
+            <MonitorUp size={focused ? 36 : 22} className="text-accent" />
+            <p className="font-display text-sm font-bold">Sua tela está no ar</p>
+            <button
+              title="A prévia fica escondida porque o Concord está dentro da tela que você transmite: mostrar aqui cria um túnel infinito (e quem assiste vê também)."
               onClick={(e) => {
                 e.stopPropagation();
                 setShowOwnScreen(true);
               }}
+              className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
             >
-              <Eye size={16} /> Mostrar mesmo assim
-            </Button>
+              <Eye size={13} /> Ver prévia
+            </button>
           </div>
         ) : canView && track ? (
           <ZoomableVideo track={track} />
