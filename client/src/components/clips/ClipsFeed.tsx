@@ -2,7 +2,7 @@
 // texto), sem tirar o papo da lateral. Um clipe por vez, rolando na vertical: o vídeo à esquerda e, ao lado, quem
 // postou, as curtidas e os comentários já abertos. O clipe que está na tela toca sozinho, os outros param.
 // A aba "Meus replays" lista os replays guardados neste aparelho, para abrir o editor e recortar.
-import { ChevronDown, ChevronUp, Download, Heart, History, Maximize2, Scissors, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Heart, History, Maximize2, Scissors, Send, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CLIP_COMMENT_MAX, CLIP_MAX_SECONDS, REPLAY_SECONDS } from '../../../../shared/highlights.ts';
@@ -16,6 +16,7 @@ import { useApp } from '../../store/app';
 import { useReplay } from '../../store/replay';
 import { toast } from '../../store/toast';
 import { Avatar, Spinner, cx } from '../ui';
+import { ClipControls } from './ClipControls';
 import { clock, compact, timeAgo } from './clipUtils';
 import { MentionInput, MentionText } from './MentionInput';
 
@@ -38,8 +39,18 @@ function useHighlightEvents(serverId: string, fn: (e: HighlightEvent) => void) {
   }, [serverId]);
 }
 
-/** o som vale para o feed inteiro: mutou um, os próximos vêm mudos */
+/** o som vale para o feed inteiro: mutou um (ou baixou o volume), os próximos vêm iguais */
 let feedMuted = false;
+let feedVolume = 1;
+
+const SCROLL_HINT_KEY = 'concord.clipsScrolled';
+const sawScroll = () => {
+  try {
+    return localStorage.getItem(SCROLL_HINT_KEY) === '1';
+  } catch {
+    return true;
+  }
+};
 
 export default function ClipsFeed() {
   const serverId = useReplay((s) => s.feedServerId)!;
@@ -71,12 +82,13 @@ export default function ClipsFeed() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-1">
+          {/* com espaço, as setas ficam na trilha ao lado do clipe; estreito (celular), ficam aqui e o dedo rola */}
           {tab === 'feed' && (
             <>
-              <button onClick={() => scroller.current?.scrollBy({ top: -scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Clipe anterior" title="Clipe anterior (↑)" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+              <button onClick={() => scroller.current?.scrollBy({ top: -scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Clipe anterior" title="Clipe anterior (↑)" className="grid h-8 w-8 @lg:hidden place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
                 <ChevronUp size={18} />
               </button>
-              <button onClick={() => scroller.current?.scrollBy({ top: scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Próximo clipe" title="Próximo clipe (↓)" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
+              <button onClick={() => scroller.current?.scrollBy({ top: scroller.current.clientHeight, behavior: 'smooth' })} aria-label="Próximo clipe" title="Próximo clipe (↓)" className="grid h-8 w-8 @lg:hidden place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
                 <ChevronDown size={18} />
               </button>
             </>
@@ -100,6 +112,8 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
   const [active, setActive] = useState(0);
   const [fresh, setFresh] = useState(0);
   const [muted, setMuted] = useState(feedMuted);
+  const [volume, setVolume] = useState(feedVolume);
+  const [hint, setHint] = useState(() => !sawScroll());
   const library = useReplay((s) => s.library);
   const me = useApp((s) => s.me);
 
@@ -177,6 +191,17 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
     return () => io.disconnect();
   }, [items, scroller]);
 
+  // passou do primeiro clipe uma vez: já sabe que rola, o aviso some de vez
+  useEffect(() => {
+    if (active === 0 || !hint) return;
+    setHint(false);
+    try {
+      localStorage.setItem(SCROLL_HINT_KEY, '1');
+    } catch {
+      /* sem armazenamento: o aviso volta na próxima vez, tudo bem */
+    }
+  }, [active, hint]);
+
   // perto do fim: busca mais
   useEffect(() => {
     if (!items?.length || !more || loading) return;
@@ -205,8 +230,20 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
 
   const toggleMute = () => {
     feedMuted = !feedMuted;
+    // ligou o som com o volume no zero: volta num volume que dá para ouvir
+    if (!feedMuted && feedVolume === 0) {
+      feedVolume = 0.6;
+      setVolume(feedVolume);
+    }
     setMuted(feedMuted);
   };
+  const changeVolume = (v: number) => {
+    feedVolume = v;
+    feedMuted = v === 0;
+    setVolume(v);
+    setMuted(feedMuted);
+  };
+  const go = (dir: 1 | -1) => scroller.current?.scrollBy({ top: dir * scroller.current.clientHeight, behavior: 'smooth' });
 
   if (!items) {
     return (
@@ -222,13 +259,15 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
     <div className="relative flex min-h-0 flex-1">
       <div ref={scroller} className="no-scrollbar h-full min-w-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain">
         {items.map((clip, i) => (
-          <section key={clip.id} data-index={i} className="flex h-full w-full snap-start snap-always items-center justify-center px-4 py-3">
+          <section key={clip.id} data-index={i} className="flex h-full w-full snap-start snap-always items-center justify-center px-4 py-3 @lg:pr-20">
             <ClipCard
               clip={clip}
               active={i === active}
               near={Math.abs(i - active) <= 1}
               muted={muted}
+              volume={volume}
               onToggleMute={toggleMute}
+              onVolume={changeVolume}
               onChange={(next) => setItems((cur) => cur?.map((x) => (x.id === next.id ? next : x)) ?? cur)}
               onRemoved={() => setItems((cur) => cur?.filter((x) => x.id !== clip.id) ?? cur)}
             />
@@ -240,6 +279,49 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
           </div>
         )}
       </div>
+
+      {/* trilha ao lado do clipe: deixa claro que tem mais clipes e onde estão */}
+      {items.length > 1 && (
+        <nav
+          aria-label="Navegar entre os clipes"
+          // colada no lado direito do cartão (que fica no meio, com até 900px e 96px de folga somando as margens)
+          style={{ left: 'calc(50% - 32px + min(450px, (100% - 96px) / 2) + 16px)' }}
+          className="absolute top-1/2 z-20 hidden -translate-y-1/2 flex-col items-center gap-2 @lg:flex"
+        >
+          <button
+            onClick={() => go(-1)}
+            disabled={active === 0}
+            aria-label="Clipe anterior"
+            title="Clipe anterior (↑)"
+            className="grid h-10 w-10 place-items-center rounded-full bg-surface-2 text-fg shadow-sm ring-1 ring-line transition hover:bg-surface-3 disabled:opacity-30 disabled:hover:bg-surface-2"
+          >
+            <ChevronUp size={20} />
+          </button>
+          <span className="text-[11px] font-bold text-fg-muted tabular-nums" aria-live="polite">
+            {active + 1}/{items.length}
+            {more ? '+' : ''}
+          </span>
+          <div className="relative">
+            <button
+              onClick={() => go(1)}
+              disabled={active >= items.length - 1}
+              aria-label="Próximo clipe"
+              title="Próximo clipe (↓)"
+              className={cx(
+                'grid h-10 w-10 place-items-center rounded-full shadow-sm transition disabled:opacity-30',
+                hint ? 'bg-accent text-on-accent hover:bg-accent-hover' : 'bg-surface-2 text-fg ring-1 ring-line hover:bg-surface-3',
+              )}
+            >
+              <ChevronDown size={20} className={cx(hint && 'animate-bounce')} />
+            </button>
+            {hint && (
+              <span className="pointer-events-none absolute top-1/2 left-full ml-2 -translate-y-1/2 animate-pop-in rounded-full bg-accent px-2.5 py-1 text-[12px] font-bold whitespace-nowrap text-on-accent shadow-lg">
+                Mais clipes
+              </span>
+            )}
+          </div>
+        </nav>
+      )}
 
       {fresh > 0 && (
         <button
@@ -284,18 +366,19 @@ interface CardProps {
   /** vizinho do que está na tela: já baixa o começo e os comentários */
   near: boolean;
   muted: boolean;
+  volume: number;
   onToggleMute: () => void;
+  onVolume: (v: number) => void;
   onChange: (c: Highlight) => void;
   onRemoved: () => void;
 }
 
 /** Cartão do clipe: vídeo à esquerda, conversa à direita (empilha quando o espaço é estreito). */
-function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved }: CardProps) {
+function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, onChange, onRemoved }: CardProps) {
   /** aberto em tela cheia (o vídeo pequeno pausa enquanto isso) */
   const [big, setBig] = useState<number | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [burst, setBurst] = useState(0);
   const me = useApp((s) => s.me);
   const perms = useApp((s) => s.details[clip.serverId]?.permissions ?? 0);
@@ -326,6 +409,9 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
   useEffect(() => {
     if (video.current) video.current.muted = muted;
   }, [muted]);
+  useEffect(() => {
+    if (video.current) video.current.volume = volume;
+  }, [volume]);
 
   const like = async (on = !clip.liked) => {
     onChange({ ...clip, liked: on, likeCount: Math.max(0, clip.likeCount + (on === clip.liked ? 0 : on ? 1 : -1)) });
@@ -385,10 +471,6 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
           loop
           muted={muted}
           onClick={tap}
-          onTimeUpdate={(e) => {
-            const v = e.currentTarget;
-            if (v.duration) setProgress(v.currentTime / v.duration);
-          }}
           className="h-full w-full cursor-pointer object-contain"
         />
         {paused && (
@@ -416,7 +498,9 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
             clip={clip}
             startAt={big}
             muted={muted}
+            volume={volume}
             onToggleMute={onToggleMute}
+            onVolume={onVolume}
             onLike={() => void like()}
             onCount={(commentCount) => onChange({ ...clip, commentCount })}
             onClose={(t) => {
@@ -429,17 +513,7 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
             }}
           />
         )}
-        <button
-          onClick={onToggleMute}
-          aria-label={muted ? 'Ligar o som' : 'Tirar o som'}
-          title={muted ? 'Ligar o som' : 'Tirar o som'}
-          className="absolute right-2 bottom-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65"
-        >
-          {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-        </button>
-        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
-          <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
-        </div>
+        <ClipControls video={video} muted={muted} volume={volume} onToggleMute={onToggleMute} onVolume={onVolume} />
       </div>
 
       {/* quem postou, curtidas e comentários */}
@@ -522,7 +596,9 @@ function ClipLightbox({
   clip,
   startAt,
   muted,
+  volume,
   onToggleMute,
+  onVolume,
   onLike,
   onCount,
   onClose,
@@ -530,13 +606,17 @@ function ClipLightbox({
   clip: Highlight;
   startAt: number;
   muted: boolean;
+  volume: number;
   onToggleMute: () => void;
+  onVolume: (v: number) => void;
   onLike: () => void;
   onCount: (n: number) => void;
   onClose: (t: number) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
-  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    if (video.current) video.current.volume = volume;
+  }, [volume]);
   const close = useCallback(() => onClose(video.current?.currentTime ?? 0), [onClose]);
   useBackHandler(true, close);
   useEffect(() => {
@@ -553,7 +633,7 @@ function ClipLightbox({
         onMouseDown={(e) => e.stopPropagation()}
         className="flex max-h-full w-full max-w-[1400px] animate-pop-in flex-col overflow-hidden rounded-[26px] bg-surface-2 shadow-2xl ring-1 ring-line lg:flex-row"
       >
-        <div className="relative flex min-w-0 flex-1 items-center bg-black">
+        <div className="group/clip relative flex min-w-0 flex-1 items-center bg-black">
           <video
             ref={video}
             src={clip.url}
@@ -563,20 +643,12 @@ function ClipLightbox({
             muted={muted}
             onLoadedMetadata={(e) => {
               e.currentTarget.currentTime = startAt;
-            }}
-            onTimeUpdate={(e) => {
-              const v = e.currentTarget;
-              if (v.duration) setProgress(v.currentTime / v.duration);
+              e.currentTarget.volume = volume;
             }}
             onClick={(e) => (e.currentTarget.paused ? void e.currentTarget.play() : e.currentTarget.pause())}
             className="aspect-video max-h-[calc(100dvh-4rem)] w-full cursor-pointer object-contain"
           />
-          <button onClick={onToggleMute} aria-label={muted ? 'Ligar o som' : 'Tirar o som'} className="absolute right-3 bottom-4 grid h-9 w-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65">
-            {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-          </button>
-          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
-            <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
-          </div>
+          <ClipControls video={video} muted={muted} volume={volume} onToggleMute={onToggleMute} onVolume={onVolume} large />
         </div>
         <div className="flex h-[300px] w-full shrink-0 flex-col lg:h-auto lg:w-[340px]">
           <div className="flex items-start gap-2.5 px-4 pt-4 pb-3">
