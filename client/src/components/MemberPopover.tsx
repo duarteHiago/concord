@@ -276,6 +276,32 @@ export function MemberPopover() {
 
           {!isMe && (
             <div className="mt-3 flex flex-col gap-2">
+              {/* duas fileiras: as seis bolinhas numa só ocupavam os 288px do cartão e o "Chamar atenção" sumia */}
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    close();
+                    useApp.getState().openProfile(member.id, detail.server.id);
+                  }}
+                  title="Ver o perfil completo"
+                  aria-label={`Ver o perfil completo de ${name}`}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-3 text-fg-muted transition-colors hover:text-fg"
+                >
+                  <UserRound size={16} />
+                </button>
+                <button
+                  onClick={() => {
+                    close();
+                    void openDm(member.id);
+                  }}
+                  title={`Conversa privada com ${name}`}
+                  aria-label={`Mensagem para ${name}`}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-3 text-fg-muted transition-colors hover:text-fg"
+                >
+                  <MessageSquare size={16} />
+                </button>
+                <FriendButton user={member} variant="icon" />
+              </div>
               {nudgeMsgOpen && (
                 <form
                   onSubmit={(e) => {
@@ -308,29 +334,6 @@ export function MemberPopover() {
                 </form>
               )}
               <div className="flex gap-2">
-                <button
-                  onClick={() => {
-                    close();
-                    useApp.getState().openProfile(member.id, detail.server.id);
-                  }}
-                  title="Ver o perfil completo"
-                  aria-label={`Ver o perfil completo de ${name}`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-3 text-fg-muted transition-colors hover:text-fg"
-                >
-                  <UserRound size={16} />
-                </button>
-                <button
-                  onClick={() => {
-                    close();
-                    void openDm(member.id);
-                  }}
-                  title={`Conversa privada com ${name}`}
-                  aria-label={`Mensagem para ${name}`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-3 text-fg-muted transition-colors hover:text-fg"
-                >
-                  <MessageSquare size={16} />
-                </button>
-                <FriendButton user={member} variant="icon" />
                 <button
                   disabled={!online || presence === 'dnd'}
                   onClick={() => void sendNudge(detail.server.id, member.id, name)}
