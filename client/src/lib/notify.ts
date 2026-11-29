@@ -78,6 +78,11 @@ export function openNoticeTarget(target: NoticeTarget | null | undefined) {
   const app = useApp.getState();
   if ('dmId' in target) app.openDmById(target.dmId);
   else if ('friends' in target) app.openFriends();
+  else if ('clip' in target) {
+    // import na hora: o replay importa a store do app, que carrega este arquivo (ciclo)
+    const { serverId, id } = target.clip;
+    void import('../store/replay').then((m) => m.useReplay.getState().openFeed(serverId, 'feed', id));
+  }
   else {
     app.openServer(target.serverId);
     app.openChannel(target.serverId, target.channelId);

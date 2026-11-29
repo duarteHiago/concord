@@ -17,6 +17,7 @@ import { useReplay } from '../../store/replay';
 import { toast } from '../../store/toast';
 import { Avatar, Spinner, cx } from '../ui';
 import { clock, compact, timeAgo } from './clipUtils';
+import { MentionInput, MentionText } from './MentionInput';
 
 type HighlightEvent =
   | { type: 'highlights:new'; serverId: string; id: string; authorId: string }
@@ -122,6 +123,25 @@ function Feed({ serverId, scroller, onOpenMine }: { serverId: string; scroller: 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // veio do aviso "marcou você num clipe": leva até ele (busca à parte se não estiver na primeira página)
+  const focus = useReplay((s) => s.feedFocus);
+  useEffect(() => {
+    if (!focus || !items) return;
+    useReplay.setState({ feedFocus: null });
+    const at = items.findIndex((x) => x.id === focus);
+    if (at >= 0) {
+      requestAnimationFrame(() => scroller.current?.scrollTo({ top: at * scroller.current.clientHeight }));
+      return;
+    }
+    api
+      .get<Highlight>(`/highlights/${focus}`)
+      .then((clip) => {
+        setItems((cur) => [clip, ...(cur ?? []).filter((x) => x.id !== clip.id)]);
+        requestAnimationFrame(() => scroller.current?.scrollTo({ top: 0 }));
+      })
+      .catch(() => toast.info('Esse clipe não existe mais.'));
+  }, [focus, items, scroller]);
 
   // publicou agora (pelo editor): volta para o topo e mostra o clipe novo
   useEffect(() => {
@@ -432,7 +452,11 @@ function ClipCard({ clip, active, near, muted, onToggleMute, onChange, onRemoved
                 <b className="truncate">{clip.author.displayName}</b>
                 <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
               </div>
-              {clip.title && <p className="mt-0.5 line-clamp-2 text-[13px] text-fg">{clip.title}</p>}
+              {clip.title && (
+                <p className="mt-0.5 line-clamp-2 text-[13px] text-fg">
+                  <MentionText text={clip.title} />
+                </p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-1 border-y border-line px-2.5 py-1.5">
@@ -562,7 +586,11 @@ function ClipLightbox({
                 <b className="truncate">{clip.author.displayName}</b>
                 <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
               </div>
-              {clip.title && <p className="mt-0.5 text-[14px] text-fg">{clip.title}</p>}
+              {clip.title && (
+                <p className="mt-0.5 text-[14px] text-fg">
+                  <MentionText text={clip.title} />
+                </p>
+              )}
             </div>
             <button onClick={close} aria-label="Fechar a tela cheia" title="Fechar (Esc)" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
               <X size={18} />
@@ -658,7 +686,9 @@ function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => 
                 <Avatar name={c.author.displayName} color={c.author.avatarColor} src={c.author.avatarUrl} size={22} />
                 <p className="min-w-0 flex-1 text-[13px] leading-snug break-words">
                   <b className="mr-1.5">{c.author.displayName}</b>
-                  <span className="text-fg">{c.content}</span>
+                  <span className="text-fg">
+                    <MentionText text={c.content} />
+                  </span>
                   <span className="ml-1.5 text-[11px] text-fg-subtle">{timeAgo(c.createdAt)}</span>
                 </p>
                 {(c.author.id === me?.id || mod) && (
@@ -678,12 +708,14 @@ function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => 
           void send();
         }}
       >
-        <input
+        <MentionInput
+          serverId={clip.serverId}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onValueChange={setText}
           maxLength={CLIP_COMMENT_MAX}
-          placeholder="Comente o lance…"
-          className="min-w-0 flex-1 rounded-full bg-surface-3 px-3.5 py-2 text-[13px] text-fg outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60"
+          placeholder="Comente o lance… (@ marca alguém)"
+          wrapperClassName="min-w-0 flex-1"
+          className="w-full rounded-full bg-surface-3 px-3.5 py-2 text-[13px] text-fg outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/60"
         />
         <button type="submit" disabled={!text.trim() || sending} aria-label="Enviar comentário" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition hover:bg-accent-hover disabled:opacity-40">
           <Send size={14} />

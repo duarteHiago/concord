@@ -91,7 +91,7 @@ export function takeOpenFromUrl(): NoticeTarget | null {
   history.replaceState(history.state, '', url.pathname + (url.search ? url.search : '') + url.hash);
   try {
     const t = JSON.parse(raw) as NoticeTarget;
-    return t && typeof t === 'object' && ('dmId' in t || 'channelId' in t) ? t : null;
+    return t && typeof t === 'object' && ('dmId' in t || 'channelId' in t || 'clip' in t) ? t : null;
   } catch {
     return null;
   }

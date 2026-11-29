@@ -27,6 +27,32 @@ export interface MentionEvent {
   everyone: boolean;
 }
 
+/** Alguém marcou a pessoa num clipe (no título ou num comentário): ver server/src/highlights.ts. */
+export interface ClipMentionEvent {
+  serverId: string;
+  serverName: string;
+  clipId: string;
+  kind: 'title' | 'comment';
+  text: string;
+  author: { displayName: string; avatarUrl: string | null; avatarColor: string };
+}
+
+export function receiveClipMention(m: ClipMentionEvent) {
+  const me = useApp.getState().me;
+  if (!me || !notifySettings(me).mentions) return;
+  deliverNotice(
+    {
+      who: m.author.displayName,
+      where: `${m.kind === 'title' ? 'marcou você num clipe' : 'marcou você num comentário de clipe'} · ${m.serverName}`,
+      text: m.text.length > 200 ? `${m.text.slice(0, 200)}…` : m.text,
+      avatar: { url: m.author.avatarUrl, color: m.author.avatarColor },
+      mention: true,
+      target: { clip: { serverId: m.serverId, id: m.clipId } },
+    },
+    'mention',
+  );
+}
+
 /** A mensagem menciona este usuário? (para destacar o balão) */
 export function mentionsMe(content: string, username: string): boolean {
   if (/(^|\s)@(todos|everyone|all)\b/i.test(content)) return true;

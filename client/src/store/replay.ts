@@ -76,7 +76,9 @@ interface ReplayStore {
   feedServerId: string | null;
   /** abrir o feed já na lista "Meus replays" */
   feedTab: 'feed' | 'mine';
-  openFeed: (serverId: string, tab?: 'feed' | 'mine') => void;
+  /** abrir o feed já neste clipe (aviso de que marcaram a pessoa) */
+  feedFocus: string | null;
+  openFeed: (serverId: string, tab?: 'feed' | 'mine', focus?: string) => void;
   closeFeed: () => void;
 }
 
@@ -207,11 +209,12 @@ export const useReplay = create<ReplayStore>((set, get) => ({
 
   feedServerId: null,
   feedTab: 'feed',
-  openFeed: (serverId, tab = 'feed') => {
+  feedFocus: null,
+  openFeed: (serverId, tab = 'feed', focus) => {
     // o feed ocupa o meio da tela: sai de configurações, perfil e novidades; no celular vai para o conteúdo
     useApp.setState({ releasesOpen: false, threadsOpen: false, profile: null, settings: null, mobileView: 'chat' });
     if (useApp.getState().activeServerId !== serverId) useApp.getState().openServer(serverId);
-    set({ feedServerId: serverId, feedTab: tab });
+    set({ feedServerId: serverId, feedTab: tab, feedFocus: focus ?? null });
   },
   closeFeed: () => set({ feedServerId: null }),
 }));
