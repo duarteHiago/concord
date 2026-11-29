@@ -20,7 +20,37 @@ interface Source {
   kind: 'camera' | 'screen';
   frame: VideoFrame | null;
   reader: ReadableStreamDefaultReader<VideoFrame>;
+  /** relógio da captura desta fonte -> relógio do worker (ver RecentMin) */
+  clock: RecentMin;
 }
+
+/**
+ * Para passar um relógio de captura (o do quadro ou do áudio) para o relógio do worker: guarda, em baldes de 1 s,
+ * o menor (chegada - momento da captura) dos últimos segundos. A chegada nunca é antes da captura, então o menor
+ * atraso visto é o mais perto do real; o primeiro pedaço, que costuma chegar depois de uma fila, não serve.
+ * A janela curta acompanha a diferença de ritmo entre os relógios (a placa de som e o computador) em sessões longas.
+ */
+class RecentMin {
+  private buckets: { sec: number; v: number }[] = [];
+  push(nowUs: number, v: number) {
+    const sec = Math.floor(nowUs / 1e6);
+    const last = this.buckets[this.buckets.length - 1];
+    if (last && last.sec === sec) last.v = Math.min(last.v, v);
+    else {
+      this.buckets.push({ sec, v });
+      if (this.buckets.length > 10) this.buckets.shift();
+    }
+  }
+  get(): number | null {
+    if (!this.buckets.length) return null;
+    let m = Infinity;
+    for (const b of this.buckets) m = Math.min(m, b.v);
+    return m;
+  }
+}
+
+/** agora, no relógio do worker (µs desde `started`) */
+const nowUs = () => Math.round((performance.now() - started) * 1000);
 
 type In =
   | { type: 'init'; width: number; height: number; fps: number; bitrate: number; audio: { sampleRate: number; channels: number } | null; replay?: number }
@@ -65,10 +95,12 @@ let videoMeta: EncodedVideoChunkMetadata | undefined;
 let audioMeta: EncodedAudioChunkMetadata | undefined;
 let acodecName: 'aac' | 'opus' | null = null;
 /**
- * O áudio chega com o relógio da captura e o vídeo usa o do worker (desde `started`): no anel, o áudio passa para o
- * relógio do vídeo, medido no primeiro pedaço de áudio.
+ * O áudio chega com o relógio da captura e o vídeo usa o do worker (desde `started`). O anel guarda o tempo da
+ * captura e a conversão é feita na hora de usar, com a melhor estimativa até ali (antes era medida só no primeiro
+ * pedaço, que chega depois de uma fila: a voz ficava um pouco atrasada em relação às câmeras).
  */
-let audioShift: number | null = null;
+const audioClock = new RecentMin();
+const audioTs = (p: Packet) => p.ts + (audioClock.get() ?? 0);
 
 const packetOf = (chunk: EncodedVideoChunk | EncodedAudioChunk): Packet => {
   const data = new Uint8Array(chunk.byteLength);
@@ -87,7 +119,7 @@ function prune() {
   if (drop) v.splice(0, drop);
   const start = v[0].ts;
   let a = 0;
-  while (a < buffered.audio.length && buffered.audio[a].ts < start) a++;
+  while (a < buffered.audio.length && audioTs(buffered.audio[a]) < start) a++;
   if (a) buffered.audio.splice(0, a);
 }
 
@@ -111,6 +143,20 @@ interface CamLayer {
   frames: number;
   /** último quadro mandado (para forçar quadro-chave depois de um buraco, quando a câmera volta) */
   lastTs: number;
+  /** o mesmo quadro da fonte não é codificado duas vezes (a câmera pode ter menos quadros que o replay) */
+  lastSrcTs: number;
+}
+
+/**
+ * Quando o quadro foi capturado, no relógio do worker. Assim a câmera e a tela ficam no mesmo tempo do áudio, e não
+ * no do tique do gravador (que vem até um quadro depois). Se o relógio da fonte parecer estranho, usa o tique.
+ */
+function captureTs(src: Source, tickTs: number): number {
+  const shift = src.clock.get();
+  const f = src.frame!;
+  if (shift === null) return tickTs;
+  const ts = f.timestamp + shift;
+  return Math.abs(ts - tickTs) > 1e6 ? tickTs : Math.min(ts, tickTs);
 }
 
 let camConfig: VideoEncoderConfig | null = null;
@@ -160,6 +206,7 @@ function makeLayer(map: Map<string, CamLayer>, identity: string, config: VideoEn
     ring,
     frames: 0,
     lastTs: -Infinity,
+    lastSrcTs: NaN,
     encoder: new VideoEncoder({
       output: (chunk, meta) => {
         if (meta?.decoderConfig) layer.meta = meta;
@@ -193,16 +240,20 @@ function encodeCams(ts: number) {
     const l = camLayer(src.identity);
     if (!l || l.encoder.state !== 'configured' || l.encoder.encodeQueueSize > 3) continue;
     const f = src.frame;
+    if (f.timestamp === l.lastSrcTs) continue;
+    const at = captureTs(src, ts);
+    if (at <= l.lastTs) continue;
     const k = Math.max(CAM_W / (f.displayWidth || CAM_W), CAM_H / (f.displayHeight || CAM_H));
     const w = (f.displayWidth || CAM_W) * k;
     const h = (f.displayHeight || CAM_H) * k;
     l.g.drawImage(f, (CAM_W - w) / 2, (CAM_H - h) / 2, w, h);
-    const frame = new VideoFrame(l.canvas, { timestamp: ts, duration: Math.round(1e6 / FPS) });
-    const gap = ts - l.lastTs > 1e6;
+    const frame = new VideoFrame(l.canvas, { timestamp: at, duration: Math.round(1e6 / FPS) });
+    const gap = at - l.lastTs > 1e6;
     l.encoder.encode(frame, { keyFrame: gap || l.frames % FPS === 0 });
     frame.close();
     l.frames++;
-    l.lastTs = ts;
+    l.lastTs = at;
+    l.lastSrcTs = f.timestamp;
   }
 }
 
@@ -215,18 +266,22 @@ function encodeScreens(ts: number) {
     const l = screenLayer(src.identity);
     if (!l || l.encoder.state !== 'configured' || l.encoder.encodeQueueSize > 3) continue;
     const f = src.frame;
+    if (f.timestamp === l.lastSrcTs) continue;
+    const at = captureTs(src, ts);
+    if (at <= l.lastTs) continue;
     const k = Math.min(l.w / (f.displayWidth || l.w), l.h / (f.displayHeight || l.h));
     const w = (f.displayWidth || l.w) * k;
     const h = (f.displayHeight || l.h) * k;
     l.g.fillStyle = '#000';
     l.g.fillRect(0, 0, l.w, l.h);
     l.g.drawImage(f, (l.w - w) / 2, (l.h - h) / 2, w, h);
-    const frame = new VideoFrame(l.canvas, { timestamp: ts, duration: Math.round(1e6 / FPS) });
-    const gap = ts - l.lastTs > 1e6;
+    const frame = new VideoFrame(l.canvas, { timestamp: at, duration: Math.round(1e6 / FPS) });
+    const gap = at - l.lastTs > 1e6;
     l.encoder.encode(frame, { keyFrame: gap || l.frames % FPS === 0 });
     frame.close();
     l.frames++;
-    l.lastTs = ts;
+    l.lastTs = at;
+    l.lastSrcTs = f.timestamp;
   }
 }
 
@@ -269,7 +324,8 @@ function snapshot(): { data: ArrayBuffer; seconds: number; cams: CamShot[]; scre
   if (first < 0 || !videoMeta) return null;
   const packets = v.slice(first);
   const start = packets[0].ts;
-  const audio = buffered.audio.filter((p) => p.ts >= start);
+  const shift = audioClock.get() ?? 0;
+  const audio = buffered.audio.filter((p) => p.ts + shift >= start);
   const out = new Muxer({
     target: new ArrayBufferTarget(),
     video: { codec: 'avc', width: W, height: H, frameRate: FPS },
@@ -279,7 +335,7 @@ function snapshot(): { data: ArrayBuffer; seconds: number; cams: CamShot[]; scre
     firstTimestampBehavior: 'cross-track-offset',
   });
   packets.forEach((p, i) => out.addVideoChunkRaw(p.data, p.key ? 'key' : 'delta', p.ts, p.dur, i === 0 ? videoMeta : undefined));
-  if (acodecName && audioMeta && audio.length) audio.forEach((p, i) => out.addAudioChunkRaw(p.data, 'key', p.ts, p.dur, i === 0 ? audioMeta : undefined));
+  if (acodecName && audioMeta && audio.length) audio.forEach((p, i) => out.addAudioChunkRaw(p.data, 'key', p.ts + shift, p.dur, i === 0 ? audioMeta : undefined));
   out.finalize();
   const last = packets[packets.length - 1];
   const cams: CamShot[] = [];
@@ -377,9 +433,7 @@ async function init(m: Extract<In, { type: 'init' }>) {
       output: (chunk, meta) => {
         if (muxer) return muxer.addAudioChunk(chunk, meta);
         if (meta?.decoderConfig) audioMeta = meta;
-        const p = packetOf(chunk);
-        p.ts += audioShift ?? 0;
-        buffered.audio.push(p);
+        buffered.audio.push(packetOf(chunk));
       },
       error: (e) => post({ type: 'error', message: `Áudio: ${e.message}` }),
     });
@@ -400,6 +454,7 @@ async function readSource(id: string, src: Source) {
     for (;;) {
       const { value, done } = await src.reader.read();
       if (done || !value) break;
+      if (started) src.clock.push(nowUs(), nowUs() - value.timestamp);
       // guarda só o quadro mais novo de cada fonte
       src.frame?.close();
       src.frame = value;
@@ -419,7 +474,8 @@ async function readAudio(readable: ReadableStream<AudioData>) {
     for (;;) {
       const { value, done } = await audioReader.read();
       if (done || !value) break;
-      if (replayUs && audioShift === null) audioShift = Math.round((performance.now() - started) * 1000) - value.timestamp;
+      // o pedaço só chega depois de terminado: a captura dele começou pelo menos `duration` antes
+      if (replayUs && started) audioClock.push(nowUs(), nowUs() - value.duration - value.timestamp);
       if (audio && audio.state === 'configured') audio.encode(value);
       value.close();
     }
@@ -482,7 +538,7 @@ self.onmessage = (e: MessageEvent<In>) => {
       init(m).catch((err) => post({ type: 'error', message: (err as Error).message, fatal: true }));
       break;
     case 'source': {
-      const src: Source = { identity: m.identity, kind: m.kind, frame: null, reader: m.readable.getReader() };
+      const src: Source = { identity: m.identity, kind: m.kind, frame: null, reader: m.readable.getReader(), clock: new RecentMin() };
       sources.get(m.id)?.reader.cancel().catch(() => {});
       sources.set(m.id, src);
       void readSource(m.id, src);
