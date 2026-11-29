@@ -1,6 +1,7 @@
 // Gravação por fonte (ver recordSourceWorker.ts): a pessoa escolhe quais telas e câmeras gravar, e cada uma
 // vira um arquivo MP4 com o vídeo dela + todas as vozes. Aqui fica o lado do app: quais fontes existem na sala,
 // quais foram escolhidas (dá para mudar no meio) e entregar os quadros de cada uma direto para o worker.
+import { phoneCamOwner } from '../../../shared/phoneCamera.ts';
 import { Track, type Participant, type Room, type TrackPublication } from 'livekit-client';
 
 declare class MediaStreamTrackProcessor<T> {
@@ -28,7 +29,8 @@ const SOURCES = [
 /** Telas e câmeras ligadas na sala agora (as telas contam mesmo sem você estar assistindo). */
 export function liveSources(room: Room): LiveSource[] {
   const out: LiveSource[] = [];
-  const people: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
+  // o celular-câmera de alguém fica fora da escolha por fonte (ele entra no vídeo da sala inteira, no quadro da dona)
+  const people: Participant[] = [room.localParticipant, ...[...room.remoteParticipants.values()].filter((p) => !phoneCamOwner(p.identity))];
   for (const p of people) {
     for (const [source, kind] of SOURCES) {
       const pub = p.getTrackPublication(source);

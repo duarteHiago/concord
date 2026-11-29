@@ -7,6 +7,7 @@
 // - O LiveKit (adaptiveStream) baixa ou pausa o vídeo que não está aparecendo. Por isso cada vídeo fica preso
 //   num "palco" invisível (opacidade 0, por trás do app) do tamanho que a gravação precisa.
 // - O ritmo dos quadros vem de um worker: o navegador não pausa o timer dele como pausa as animações da página.
+import { phoneCamOwner } from '../../../shared/phoneCamera.ts';
 import { Track, type Participant, type Room } from 'livekit-client';
 
 export type VideoQuality = '720p30' | '1080p30' | '1080p60';
@@ -84,13 +85,14 @@ export class RoomVideo {
 
   // ---------------------------------------------------------------- quem tem vídeo agora
 
+  /** As pessoas da sala (o celular-câmera de alguém não conta: o vídeo dele vai para o quadro da dona). */
   private participants(): Participant[] {
-    return [this.room.localParticipant, ...this.room.remoteParticipants.values()];
+    return [this.room.localParticipant, ...[...this.room.remoteParticipants.values()].filter((p) => !phoneCamOwner(p.identity))];
   }
 
   private sync() {
     const live = new Set<string>();
-    for (const p of this.participants()) {
+    for (const p of [this.room.localParticipant, ...this.room.remoteParticipants.values()]) {
       for (const source of [Track.Source.Camera, Track.Source.ScreenShare]) {
         const pub = p.getTrackPublication(source);
         const track = pub?.track;
@@ -120,7 +122,7 @@ export class RoomVideo {
           };
         }
         void el.play().catch(() => {});
-        this.feeds.set(key, { el, identity: p.identity, kind: source === Track.Source.ScreenShare ? 'screen' : 'camera', detach });
+        this.feeds.set(key, { el, identity: phoneCamOwner(p.identity) ?? p.identity, kind: source === Track.Source.ScreenShare ? 'screen' : 'camera', detach });
       }
     }
     for (const [key, f] of this.feeds) {
@@ -410,13 +412,14 @@ export class FastRoomVideo {
     return v;
   }
 
+  /** As pessoas da sala (o celular-câmera de alguém não conta: o vídeo dele vai para o quadro da dona). */
   private participants(): Participant[] {
-    return [this.room.localParticipant, ...this.room.remoteParticipants.values()];
+    return [this.room.localParticipant, ...[...this.room.remoteParticipants.values()].filter((p) => !phoneCamOwner(p.identity))];
   }
 
   private sync() {
     const live = new Set<string>();
-    for (const p of this.participants()) {
+    for (const p of [this.room.localParticipant, ...this.room.remoteParticipants.values()]) {
       for (const source of [Track.Source.Camera, Track.Source.ScreenShare]) {
         const pub = p.getTrackPublication(source);
         const track = pub?.track;
@@ -427,7 +430,7 @@ export class FastRoomVideo {
         // os quadros vão direto para o worker, sem passar pela página
         const proc = new MediaStreamTrackProcessor<VideoFrame>({ track: mst, maxBufferSize: 2 });
         this.worker.postMessage(
-          { type: 'source', id: mst.id, identity: p.identity, kind: source === Track.Source.ScreenShare ? 'screen' : 'camera', readable: proc.readable },
+          { type: 'source', id: mst.id, identity: phoneCamOwner(p.identity) ?? p.identity, kind: source === Track.Source.ScreenShare ? 'screen' : 'camera', readable: proc.readable },
           [proc.readable as unknown as Transferable],
         );
         let detach = () => {};

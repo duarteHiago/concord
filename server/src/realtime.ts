@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { P, has } from '../../shared/permissions.ts';
+import { phoneCamIdentity, phoneCamOwner } from '../../shared/phoneCamera.ts';
 import { channelPermissions, getChannel } from './access.ts';
 import { config } from './config.ts';
 import { all, get, type ChannelRow } from './db.ts';
@@ -30,6 +31,46 @@ export interface VoiceState {
   stage: 'host' | 'speaker' | 'audience' | null;
   /** na plateia, pedindo a vez */
   hand: boolean;
+  /** câmera do celular ligada no lugar da do PC (ver shared/phoneCamera.ts) */
+  phoneCamera: boolean;
+}
+
+// ---- Câmera do celular
+// O celular da conta entra na sala do PC como acompanhante, só com a câmera. Vale enquanto a conta está naquela
+// sala e pode transmitir ali: saiu, trocou de sala ou perdeu a permissão (plateia do palco, quarentena), o
+// celular sai junto.
+const phoneCams = new Map<string, string>(); // userId -> sala onde o celular-câmera entrou
+
+/** O celular da conta pediu para entrar na sala dela como câmera. */
+export function phoneCamJoined(userId: string, channelId: string) {
+  phoneCams.set(userId, channelId);
+}
+
+function endPhoneCam(userId: string, channelId: string, reason: string) {
+  phoneCams.delete(userId);
+  const v = voice.get(userId);
+  if (v) v.phoneCamera = false;
+  void removeFromRoom(channelId, phoneCamIdentity(userId));
+  io.to(`user:${userId}`).emit('voice:phone-camera-stop', { reason });
+}
+
+/** Pode usar a câmera nesta sala agora (com o palco e as exigências de confiança contando). */
+function canStreamHere(v: VoiceState) {
+  try {
+    const channel = getChannel(v.channelId);
+    return has(stagePerms(channel, channelPermissions(channel, v.userId), v.stage === 'speaker'), P.STREAM);
+  } catch {
+    return false;
+  }
+}
+
+/** Confere os celulares-câmera depois de qualquer mudança nas salas. */
+function checkPhoneCams() {
+  for (const [userId, channelId] of phoneCams) {
+    const v = voice.get(userId);
+    if (!v || v.channelId !== channelId) endPhoneCam(userId, channelId, 'A call no computador acabou, então a câmera do celular desligou.');
+    else if (!canStreamHere(v)) endPhoneCam(userId, channelId, 'Você não pode mais ligar a câmera nesta sala.');
+  }
 }
 
 // ---- Palco (modo apresentação)
@@ -116,6 +157,7 @@ export function onVoiceChange(fn: (serverId: string) => void) {
 }
 
 function broadcastVoice(serverId: string) {
+  checkPhoneCams();
   io.to(`server:${serverId}`).emit('voice:states', { serverId, states: voiceStatesFor(serverId) });
   for (const fn of voiceHooks) fn(serverId);
   // quem colou a Jam saiu da sala (ou foi para outra): a Jam sai junto
@@ -247,7 +289,8 @@ export function resyncServerVoice(serverId: string) {
       else await syncVoicePermission(v);
       return before !== v.stage;
     }),
-  ).then((changed) => changed.some(Boolean) && broadcastVoice(serverId));
+  // celular-câmera de quem perdeu a permissão de transmitir sai junto (o broadcastVoice confere)
+  ).then((changed) => (changed.some(Boolean) || here.some((v) => phoneCams.has(v.userId))) && broadcastVoice(serverId));
 }
 
 /** O modo apresentação da sala foi ligado ou desligado: todo mundo nela volta ao começo (plateia ou sala comum). */
@@ -530,7 +573,7 @@ function sweepAfk() {
       afkPending.delete(v.userId);
       continue;
     }
-    if (v.streaming || v.camera) continue;
+    if (v.streaming || v.camera || v.phoneCamera) continue;
     if (pending && pending.channelId === v.channelId) {
       // mandado para a AFK e não foi (app antigo ou travado): sai da sala onde estava
       if (now - pending.at > AFK_GRACE_MS) {
@@ -567,7 +610,13 @@ async function sweepVoiceRooms() {
     const lobbyOf = lobbyServerOf(p.room);
     // quem está espiando uma mesa fica na sala dela até a espiada acabar (sem estar na lista da call)
     const peeking = !lobbyOf && isPeeking(p.room, p.identity);
-    let ok = lobbyOf ? inPlaza(lobbyOf, p.identity) : peeking || voice.get(p.identity)?.channelId === p.room;
+    // celular-câmera: vale enquanto a conta dona está nesta sala e pode transmitir aqui
+    const camOwner = phoneCamOwner(p.identity);
+    if (camOwner) {
+      const owner = voice.get(camOwner);
+      if (owner && owner.channelId === p.room && canStreamHere(owner)) continue;
+    }
+    let ok = !camOwner && (lobbyOf ? inPlaza(lobbyOf, p.identity) : peeking || voice.get(p.identity)?.channelId === p.room);
     if (ok && !lobbyOf) {
       try {
         ok = has(channelPermissions(getChannel(p.room), p.identity), P.CONNECT);
@@ -653,6 +702,7 @@ export function setupRealtime(httpServer: HttpServer) {
           recording: false,
           stage,
           hand: false,
+          phoneCamera: false,
         });
         // entrou numa sala: conta como atividade (a sala AFK começa a contar daqui)
         lastActive.set(userId, Date.now());
@@ -776,6 +826,17 @@ export function setupRealtime(httpServer: HttpServer) {
       }
       broadcastVoice(ctx.v.serverId);
       ack?.({ ok: true, count });
+    });
+
+    // o celular-câmera avisa que ligou ou desligou (de qualquer aparelho da conta; vale só na sala em que entrou)
+    socket.on('voice:phone-camera', (data: { on?: unknown }) => {
+      const v = voice.get(userId);
+      if (!v || typeof data?.on !== 'boolean' || phoneCams.get(userId) !== v.channelId) return;
+      if (!data.on) phoneCams.delete(userId);
+      if (v.phoneCamera === data.on) return;
+      v.phoneCamera = data.on;
+      lastActive.set(userId, Date.now());
+      broadcastVoice(v.serverId);
     });
 
     socket.on('voice:leave', () => {

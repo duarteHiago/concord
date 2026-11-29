@@ -475,7 +475,7 @@ function VoiceParticipant({ detail, state, speaking }: { detail: ServerDetail; s
         </span>
       )}
       {state.streaming && <MonitorUp size={14} className="text-accent" aria-label="transmitindo" />}
-      {state.camera && <Video size={14} className="text-fg-subtle" aria-label="câmera ligada" />}
+      {(state.camera || state.phoneCamera) && <Video size={14} className="text-fg-subtle" aria-label={state.phoneCamera && !state.camera ? 'câmera do celular ligada' : 'câmera ligada'} />}
       {/* mutado e ensurdecido são independentes: quem está com os dois mostra os dois ícones */}
       {state.hand && <Hand size={14} className="text-accent" aria-label="levantou a mão" />}
       {state.muted && state.stage !== 'audience' && <MicOff size={14} className={state.serverMuted ? 'text-danger' : 'text-fg-subtle'} aria-label="microfone desligado" />}

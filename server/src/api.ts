@@ -60,7 +60,8 @@ import {
   type UserRow,
 } from './db.ts';
 import { HttpError, SESSION_DAYS, color, fail, hashBotToken, humansOnly, int, optStr, requireAuth, sessionToken, signToken, str, uid, verifyToken } from './http.ts';
-import { TrackSource, createVoiceToken, muteTracks, removeFromRoom } from './livekit.ts';
+import { TrackSource, createPhoneCamToken, createVoiceToken, muteTracks, removeFromRoom } from './livekit.ts';
+import { phoneCamIdentity } from '../../shared/phoneCamera.ts';
 import { cleanFileName, removeUpload, saveAttachment, saveImage, saveSound } from './uploads.ts';
 import { allowAttempt, clientIp, limiter, loginWaitMinutes, normalize as normalizeCode, recordLoginFailure, rotateRecoveryCode } from './recovery.ts';
 import { isEmail, mailEnabled, maskEmail, sendEmailChanged, sendPasswordChanged, sendResetEmail, sendSignupCode, sendVerifyEmail } from './mail.ts';
@@ -143,6 +144,7 @@ import {
   resyncServerVoice,
   stageChanged,
   stagePerms,
+  phoneCamJoined,
 } from './realtime.ts';
 
 export const api = Router();
@@ -1042,6 +1044,31 @@ api.use((req, res, next) => {
 api.get('/me/voice', (_req, res) => {
   const v = getVoiceState(uid(res));
   res.json(v ? { serverId: v.serverId, channelId: v.channelId } : null);
+});
+
+/**
+ * Câmera do celular (ver shared/phoneCamera.ts): o celular da conta entra na sala em que ela está no PC, só com a
+ * câmera. Precisa estar numa sala agora e poder transmitir nela (o palco e a quarentena contam).
+ */
+const phoneCamTokens = limiter(20, 10 * 60_000);
+api.post('/me/voice/phone-camera', humansOnly, async (_req, res) => {
+  const me = uid(res);
+  if (!phoneCamTokens(me)) fail(429, 'Muitas tentativas. Espere um pouco para ligar a câmera de novo.');
+  const v = getVoiceState(me) ?? fail(409, 'Entre numa sala de voz no computador primeiro.');
+  const channel = getChannel(v!.channelId);
+  const perms = stagePerms(channel, channelPermissions(channel, me), v!.stage === 'speaker');
+  if (!has(perms, P.STREAM)) {
+    fail(403, v!.stage === 'audience' ? 'Na apresentação, só quem está no palco liga a câmera.' : 'Você não pode ligar a câmera nesta sala.');
+  }
+  const user = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
+  const token = await createPhoneCamToken({
+    roomName: channel.id,
+    identity: phoneCamIdentity(me),
+    name: user.display_name,
+    metadata: JSON.stringify({ phoneCamOf: me }),
+  });
+  phoneCamJoined(me, channel.id);
+  res.json({ token, url: config.livekit.publicUrl || null, channelId: channel.id, channelName: channel.name, serverId: channel.server_id });
 });
 
 api.get('/me', (_req, res) => {
