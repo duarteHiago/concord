@@ -203,7 +203,7 @@ export function RouletteModal({ target }: { target: GameTarget }) {
       <div className="space-y-2">
         {items.map((it, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: WHEEL_COLORS[i % WHEEL_COLORS.length] }} />
+            <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: WHEEL_COLORS[i % WHEEL_COLORS.length], boxShadow: 'inset 0 0 0 1px rgb(15 27 61 / 0.15)' }} />
             <label className="sr-only" htmlFor={`opt-${i}`}>
               Opção {i + 1}
             </label>

@@ -6,7 +6,11 @@ import { playCoin, playRattle, playTick } from '../lib/sounds';
 import type { GameData } from '../lib/types';
 import { cx } from './ui';
 
-export const WHEEL_COLORS = ['#ff7a6a', '#9db8ff', '#5eead4', '#f5c451', '#7c9cff', '#ff6b9a', '#8fd4b8', '#ffb547'];
+// Azulejo: a roleta é só em tons de cobalto, alternando escuro (texto branco) e claro (texto marinho)
+export const WHEEL_COLORS = ['#1f4fd1', '#dfe7fb', '#5b7fe0', '#eef2fb', '#3a63d6', '#b9cbf6'];
+const WHEEL_TEXT = ['#ffffff', '#0f1b3d', '#ffffff', '#0f1b3d', '#ffffff', '#0f1b3d'];
+// o confete continua colorido: é festa
+const CONFETTI_COLORS = ['#ff7a6a', '#9db8ff', '#5eead4', '#f5c451', '#7c9cff', '#ff6b9a', '#8fd4b8', '#ffb547'];
 
 type Roulette = Extract<GameData, { type: 'roulette' }>;
 type Dice = Extract<GameData, { type: 'dice' }>;
@@ -64,7 +68,7 @@ export function Wheel({ data, size, animate, sound, onDone }: { data: Roulette; 
   return (
     <div className="relative" style={{ width: size, height: size }}>
       <svg viewBox="0 0 200 200" className="h-full w-full drop-shadow-xl" role="img" aria-label={`Roleta com ${n} opções; resultado: ${data.items[data.result]}`}>
-        <circle cx="100" cy="100" r="98" fill="#0f1b3d" />
+        <circle cx="100" cy="100" r="98" fill="#ffffff" />
         <g style={{ transform: `rotate(${angle}deg)`, transformOrigin: '100px 100px' }}>
           {data.items.map((item, i) => {
             const mid = (((i + 0.5) * seg - 90) * Math.PI) / 180;
@@ -72,11 +76,11 @@ export function Wheel({ data, size, animate, sound, onDone }: { data: Roulette; 
             const ty = 100 + 60 * Math.sin(mid);
             return (
               <g key={i}>
-                <path d={slice(i)} fill={WHEEL_COLORS[i % WHEEL_COLORS.length]} stroke="#0f1b3d" strokeWidth="1.5" />
+                <path d={slice(i)} fill={WHEEL_COLORS[i % WHEEL_COLORS.length]} stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
                 <text
                   x={tx}
                   y={ty}
-                  fill="#1a1014"
+                  fill={WHEEL_TEXT[i % WHEEL_TEXT.length]}
                   fontSize={n > 12 ? 7 : n > 8 ? 9 : 11}
                   fontWeight="800"
                   textAnchor="middle"
@@ -88,23 +92,20 @@ export function Wheel({ data, size, animate, sound, onDone }: { data: Roulette; 
               </g>
             );
           })}
-          {/* pinos na borda */}
-          {data.items.map((_, i) => {
-            const a = ((i * seg - 90) * Math.PI) / 180;
-            return <circle key={`p${i}`} cx={100 + 92 * Math.cos(a)} cy={100 + 92 * Math.sin(a)} r="2.6" fill="#ffffff" />;
-          })}
         </g>
-        <circle cx="100" cy="100" r="15" fill="#0f1b3d" stroke="#ffffff" strokeWidth="3" />
+        <circle cx="100" cy="100" r="16" fill="#ffffff" stroke="#e3e9f4" strokeWidth="1.5" />
+        <circle cx="100" cy="100" r="6" fill="#1f4fd1" />
       </svg>
-      {/* ponteiro: dá um tranco a cada pino */}
+      {/* ponteiro: dá um tranco a cada fatia que passa */}
       <div
         key={kick}
         className="wheel-pointer absolute top-[-4%] left-1/2"
         style={{ width: size * 0.11, height: size * 0.13, marginLeft: -(size * 0.055) }}
         aria-hidden="true"
       >
-        <svg viewBox="0 0 20 24" className="h-full w-full drop-shadow-md">
-          <path d="M10 24 L1 3 Q10 -2 19 3 Z" fill="#ffffff" stroke="#0f1b3d" strokeWidth="1.5" />
+        <svg viewBox="0 0 28 34" className="h-full w-full drop-shadow-md">
+          <path d="M14 33 3.6 14.2A11.5 11.5 0 1 1 24.4 14.2Z" fill="#1f4fd1" />
+          <circle cx="14" cy="11.5" r="4.2" fill="#ffffff" />
         </svg>
       </div>
     </div>
@@ -264,7 +265,7 @@ export function Confetti({ count = 36 }: { count?: number }) {
       x: (Math.random() - 0.5) * 520,
       y: -160 - Math.random() * 220,
       r: Math.random() * 720 - 360,
-      color: WHEEL_COLORS[i % WHEEL_COLORS.length],
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
       delay: Math.random() * 120,
       w: 6 + Math.random() * 6,
     })),

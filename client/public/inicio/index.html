@@ -159,38 +159,64 @@ code { font-family: var(--mono); font-size: 15px; color: var(--navy); }
 .features p { color: var(--muted); max-width: 38ch; }
 .features code { background: var(--tile); padding: 2px 6px; border-radius: var(--r-chip); }
 
-/* patches + perfil, lado a lado */
-.custom { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-top: 48px; }
-@media (max-width: 920px) { .custom { grid-template-columns: minmax(0, 1fr); } }
-.stage-box { border-radius: var(--r-stage); background: var(--white); box-shadow: inset 0 0 0 1px var(--line); padding: clamp(24px, 3vw, 36px); display: grid; gap: 22px; align-content: space-between; }
-.stage-box .hint { flex-basis: auto; }
-.patch-row { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; perspective: 900px; padding-block: 12px; }
+/* painéis macios, como as folhas do iOS: sem contorno, só sombra */
+.soft { background: var(--white); border-radius: 32px; box-shadow: 0 1px 2px rgb(15 27 61 / .05), 0 30px 60px -32px rgb(15 27 61 / .3); }
+.well { border-radius: 24px; background: radial-gradient(120% 90% at 50% 0%, #fff 0%, var(--paper) 70%); box-shadow: inset 0 0 0 1px var(--line-soft); }
+
+/* ------------------------------------------------ perfil: o cartão de um lado, o "Estilo" do outro */
+.studio { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 8px; margin-top: 48px; padding: 12px; }
+@media (max-width: 860px) { .studio { grid-template-columns: minmax(0, 1fr); } }
+.preview { display: grid; justify-items: center; align-content: center; gap: 24px; padding: clamp(32px, 5vw, 64px) 20px; }
+.preview .hint { flex-basis: auto; text-align: center; }
+
 .patch-wrap { position: relative; width: 112px; height: 112px; cursor: pointer; border: 0; background: none; padding: 0; transform-style: preserve-3d; transition: transform .25s ease-out; }
-.patch-wrap .face { position: absolute; inset: 0; backface-visibility: hidden; filter: drop-shadow(0 4px 0 rgb(15 27 61 / .3)) drop-shadow(0 10px 14px rgb(15 27 61 / .22)); }
+.patch-wrap .face { position: absolute; inset: 0; backface-visibility: hidden; filter: drop-shadow(0 2px 0 rgb(15 27 61 / .25)) drop-shadow(0 6px 8px rgb(15 27 61 / .2)); }
 .patch-wrap .back { transform: rotateY(180deg); }
 .patch-wrap.flipped { transform: rotateY(180deg) !important; transition: transform .7s cubic-bezier(.3, 1.4, .5, 1); }
-@media (max-width: 520px) { .patch-wrap { width: 84px; height: 84px; } .patch-row { gap: 14px; } }
+@media (prefers-reduced-motion: no-preference) { .patch-wrap.new { animation: stitch .45s cubic-bezier(.2, 1.6, .4, 1) both; } }
+@keyframes stitch { from { scale: 1.8; opacity: 0; } }
 
-.profile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; }
-@media (max-width: 420px) { .profile { grid-template-columns: minmax(0, 1fr); } }
-.card-demo { --c-bg: #f0f3fa; --c-panel: #ffffff; --c-accent: #1f4fd1; --c-fg: #0f1b3d; border-radius: 20px; overflow: hidden; background: var(--c-panel); color: var(--c-fg); box-shadow: inset 0 0 0 1px var(--line), 0 12px 30px -18px rgb(15 27 61 / .5); transition: background .35s, color .35s; }
-.card-demo .banner { height: 72px; background: var(--c-accent); transition: background .35s; }
-.card-demo .body { padding: 0 14px 14px; display: grid; gap: 10px; }
-.card-demo .row { margin-top: -34px; }
-.card-demo .inner { background: var(--c-bg); border-radius: 14px; padding: 12px; display: grid; gap: 2px; transition: background .35s; }
-.card-demo .inner b { font-size: 20px; font-weight: 800; }
-.card-demo .inner small { opacity: .75; font-size: 14px; }
-.big-av { position: relative; width: 68px; height: 68px; border-radius: 50%; background: #ff7a6a; display: grid; place-items: center; font-weight: 800; font-size: 26px; color: #fff; box-shadow: 0 0 0 6px var(--c-panel); }
-.big-av .frame { inset: -8px; }
+.card-demo { --c-bg: #f0f3fa; --c-panel: #ffffff; --c-accent: #1f4fd1; --c-fg: #0f1b3d; width: min(340px, 100%); border-radius: 24px; overflow: hidden; background: var(--c-panel); color: var(--c-fg); box-shadow: 0 1px 2px rgb(15 27 61 / .08), 0 28px 50px -22px rgb(15 27 61 / .4); transition: background .35s, color .35s; }
+.card-demo .banner { height: 96px; background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 35%, var(--c-panel))); transition: background .35s; }
+.card-demo .body { padding: 0 16px 16px; }
+.card-demo .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: -42px; margin-bottom: 12px; min-height: 84px; }
+.card-patches { display: flex; flex-wrap: wrap; justify-content: flex-end; padding: 0 0 2px 8px; perspective: 600px; }
+.card-patches .patch-wrap { width: 54px; height: 54px; margin-left: -8px; }
+.card-patches.many .patch-wrap { width: 42px; height: 42px; margin-left: -6px; }
+.card-demo .inner { background: var(--c-bg); border-radius: 16px; padding: 16px; display: grid; gap: 0; transition: background .35s; }
+.card-demo .inner b { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+.card-demo .inner small { opacity: .65; font-size: 15px; }
+.card-demo .status { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 15px; font-weight: 500; }
+.card-demo .status i { width: 8px; height: 8px; border-radius: 50%; background: #34c759; box-shadow: 0 0 0 3px color-mix(in srgb, #34c759 25%, transparent); }
+.big-av { position: relative; flex: none; width: 84px; height: 84px; border-radius: 50%; background: color-mix(in srgb, var(--c-accent) 16%, var(--c-panel)); display: grid; place-items: center; font-weight: 800; font-size: 32px; color: var(--c-accent); box-shadow: 0 0 0 6px var(--c-panel); transition: background .35s, color .35s, box-shadow .35s; }
+.big-av .frame { inset: -9px; }
 .big-av .frame::before { padding: 5px; }
-.pickers { display: grid; gap: 16px; }
-.pickers h3 { font-size: 15px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
-.swatches, .frames { display: grid; grid-template-columns: repeat(3, 44px); gap: 8px; }
-.frames { gap: 18px; padding: 6px; }
-.swatches button { width: 44px; height: 44px; border: 0; cursor: pointer; border-radius: 12px; padding: 0; box-shadow: inset 0 0 0 1px rgb(15 27 61 / .12); }
-.swatches button[aria-pressed="true"] { outline: 3px solid var(--navy); outline-offset: 3px; }
-.frames button { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; background: #ff7a6a; color: #fff; font: 800 13px var(--type); }
-.frames button[aria-pressed="true"] { outline: 3px solid var(--navy); outline-offset: 6px; }
+
+.settings { padding: clamp(20px, 3vw, 32px) clamp(12px, 2.5vw, 28px); display: grid; align-content: center; }
+.group { padding-block: 24px; border-top: 1px solid var(--line-soft); }
+.group:first-child { border-top: 0; padding-top: 4px; }
+.group:last-child { padding-bottom: 4px; }
+.group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+.group-head h3 { font-size: 17px; font-weight: 700; letter-spacing: 0; color: var(--navy); }
+.group-head span { font-size: 15px; color: var(--muted); }
+.swatches { display: flex; flex-wrap: wrap; gap: 16px; padding-left: 4px; }
+.swatches button { width: 36px; height: 36px; border: 0; padding: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px rgb(15 27 61 / .12); transition: box-shadow .2s, transform .2s; }
+.swatches button:hover { transform: scale(1.08); }
+.swatches button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgb(15 27 61 / .12), 0 0 0 3px var(--white), 0 0 0 5px var(--navy); }
+.frames { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.frames button { display: grid; justify-items: center; gap: 8px; border: 0; background: none; padding: 12px 0 8px; border-radius: 16px; cursor: pointer; font: 500 13px var(--type); color: var(--muted); transition: background .15s, color .15s; }
+.frames button:hover { background: var(--paper); }
+.frames button[aria-pressed="true"] { background: var(--tile); color: var(--navy); font-weight: 700; }
+.fav { position: relative; width: 36px; height: 36px; border-radius: 50%; background: var(--tile); color: var(--cobalt); display: grid; place-items: center; font: 800 13px var(--type); }
+.pick-patches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.pick-patches button { position: relative; aspect-ratio: 1; border: 0; padding: 8px; border-radius: 16px; background: var(--paper); cursor: pointer; transition: background .15s, transform .15s; }
+.pick-patches button:hover { background: var(--tile); }
+.pick-patches button:active { transform: scale(.94); }
+.pick-patches svg { display: block; width: 100%; height: 100%; opacity: .4; filter: grayscale(.7); transition: opacity .2s, filter .2s; }
+.pick-patches button[aria-pressed="true"] svg { opacity: 1; filter: none; }
+.pick-patches button[aria-pressed="true"]::after { content: ""; position: absolute; top: -5px; right: -5px; width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 2px var(--white);
+  background: var(--cobalt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.3l2.2 2.2 4.6-5' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
+@media (max-width: 520px) { .frames { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pick-patches { gap: 8px; } .pick-patches button { padding: 4px; border-radius: 12px; } .swatches { gap: 12px; } }
 .frame { position: absolute; inset: -5px; border-radius: 50%; pointer-events: none; filter: drop-shadow(0 0 6px var(--glow, transparent)); }
 .frame::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 3px; background: var(--fbg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 @media (prefers-reduced-motion: no-preference) { .frame::before { animation: spin var(--spd, 3s) linear infinite; } }
@@ -202,43 +228,62 @@ code { font-family: var(--mono); font-size: 15px; color: var(--navy); }
 .f-ice { --fbg: conic-gradient(#c9f6ff, #5ad1ff, #fff, #2a8cff, #c9f6ff); --glow: #5ad1ff; --spd: 5s; }
 .f-rainbow { --fbg: conic-gradient(#ff004c, #ff9500, #ffee00, #2bff88, #00c3ff, #8a2bff, #ff004c); --glow: #ffffff66; }
 
-/* ------------------------------------------------ brincadeiras */
+/* ------------------------------------------------ brincadeiras: uma mensagem no #geral */
 .split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 56px; align-items: center; }
 @media (max-width: 920px) { .split { grid-template-columns: minmax(0, 1fr); gap: 36px; } .split > :first-child { order: 2; } }
 .copy { display: grid; gap: 18px; align-content: start; }
 .copy p { color: var(--muted); max-width: 44ch; }
-.game-stage { border-radius: var(--r-stage); background: var(--white); box-shadow: inset 0 0 0 1px var(--line); padding: 28px; display: grid; justify-items: center; gap: 18px; }
-.game-visual { width: 100%; height: 290px; display: flex; align-items: center; justify-content: center; }
+.chat-demo { padding: 12px; display: grid; }
+.chat-top { display: flex; align-items: center; gap: 8px; padding: 8px 12px 16px; font-size: 17px; font-weight: 700; color: var(--navy); }
+.chat-top .hash { color: var(--muted); font-weight: 500; }
+.chat-top small { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; color: var(--muted); }
+.chat-top small i { width: 8px; height: 8px; border-radius: 50%; background: #34c759; }
+.msg { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 12px; padding: 0 12px 16px; }
+.msg .av { grid-row: span 2; width: 40px; height: 40px; border-radius: 50%; background: var(--tile); color: var(--cobalt); display: grid; place-items: center; font-weight: 800; font-size: 17px; }
+.msg .who { font-size: 17px; font-weight: 700; color: var(--navy); line-height: 1.4; }
+.msg .who time { margin-left: 8px; font-size: 15px; font-weight: 500; color: var(--muted); }
+.msg code { color: var(--text); overflow-wrap: anywhere; }
+.embed { display: grid; justify-items: center; gap: 16px; padding: 32px 20px 24px; }
+.game-visual { width: 100%; height: 270px; display: flex; align-items: center; justify-content: center; }
 .game-visual[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) { .game-visual { animation: pop .35s cubic-bezier(.2, 1.4, .4, 1) both; } }
 @keyframes pop { from { transform: scale(.85); opacity: 0; } }
-.wheel-box { position: relative; width: min(280px, 100%); aspect-ratio: 1; }
-.wheel-box svg { width: 100%; height: 100%; transition: transform 4.6s cubic-bezier(.12, .8, .14, 1); }
-.wheel-pointer { position: absolute; top: -6px; left: 50%; translate: -50%; width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-top: 26px solid var(--cobalt); filter: drop-shadow(0 3px 0 var(--navy)); z-index: 2; }
-.dice { display: flex; gap: 22px; }
-.die { width: 96px; height: 96px; border-radius: 22px; background: var(--white); box-shadow: inset 0 0 0 3px var(--navy), inset 0 -10px 0 var(--tile), 0 9px 0 var(--navy); display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); padding: 14px; }
-.die i { width: 15px; height: 15px; border-radius: 50%; background: var(--cobalt); place-self: center; visibility: hidden; }
+.wheel-box { position: relative; width: min(260px, 100%); aspect-ratio: 1; }
+.wheel-box svg#wheel { width: 100%; height: 100%; filter: drop-shadow(0 18px 22px rgb(15 27 61 / .2)); transition: transform 4.6s cubic-bezier(.12, .8, .14, 1); }
+.wheel-pointer { position: absolute; top: -16px; left: 50%; translate: -50%; width: 28px; height: 34px; z-index: 2; filter: drop-shadow(0 4px 6px rgb(15 27 61 / .3)); }
+.dice { display: flex; gap: 24px; }
+.die { width: 96px; height: 96px; border-radius: 26px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-soft), inset 0 -6px 0 var(--paper), 0 16px 30px -14px rgb(15 27 61 / .45); display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); padding: 16px; }
+.die i { width: 14px; height: 14px; border-radius: 50%; background: var(--navy); place-self: center; visibility: hidden; }
 .die i.on { visibility: visible; }
 .die.rolling { animation: tumble .7s ease-in-out; }
 .die:nth-child(2).rolling { animation-delay: .06s; }
 @keyframes tumble { 25% { transform: rotate(-30deg) translateY(-26px); } 50% { transform: rotate(40deg) translateY(-44px); } 75% { transform: rotate(-12deg) translateY(-10px); } }
 .coin-wrap { perspective: 700px; }
-.coin { width: 160px; height: 160px; position: relative; transform-style: preserve-3d; transition: transform 1.4s cubic-bezier(.3, 1.3, .5, 1); }
-.coin span { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 30px; color: #5b3a00; background: radial-gradient(circle at 35% 30%, #fff6c9, #f5c451 45%, #c9971c); box-shadow: inset 0 0 0 8px #e0a526, 0 10px 0 #8a6a1f; backface-visibility: hidden; }
+.coin { width: 150px; height: 150px; position: relative; transform-style: preserve-3d; transition: transform 1.4s cubic-bezier(.3, 1.3, .5, 1); }
+.coin span { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 28px; color: #6b4600; background: radial-gradient(circle at 35% 30%, #fff6c9, #f5c451 45%, #d9a531); box-shadow: inset 0 0 0 7px #e8b437, inset 0 0 0 9px #fff3c4, 0 18px 30px -14px rgb(138 106 31 / .7); backface-visibility: hidden; }
 .coin span:last-child { transform: rotateY(180deg); }
 .coin.toss { animation: toss 1.4s cubic-bezier(.3, 1.1, .5, 1); }
 @keyframes toss { 40% { translate: 0 -70px; } }
-.result { min-height: 36px; font-weight: 800; font-size: 30px; line-height: 1.2; text-align: center; color: var(--navy); }
-.game-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--tile); }
-.game-btns button { height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: 700 15px var(--type); cursor: pointer; }
+.result { min-height: 36px; font-weight: 800; font-size: 30px; line-height: 1.2; letter-spacing: -0.01em; text-align: center; color: var(--navy); }
+/* controle segmentado do iOS: o escolhido é uma pílula branca que flutua */
+.game-btns { justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 12px; padding: 4px; border-radius: 999px; background: var(--tile); }
+.game-btns button { height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: 700 15px var(--type); cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
 .game-btns button:hover { color: var(--navy); }
-.game-btns button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+.game-btns button[aria-pressed="true"] { background: var(--white); color: var(--navy); box-shadow: 0 1px 2px rgb(15 27 61 / .12), 0 4px 10px -2px rgb(15 27 61 / .12); }
 .cmds { display: flex; flex-wrap: wrap; gap: 8px; }
-.cmds code { padding: 6px 10px; border-radius: var(--r-chip); background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+.cmds code { padding: 6px 10px; border-radius: var(--r-chip); background: var(--white); box-shadow: 0 1px 2px rgb(15 27 61 / .08), inset 0 0 0 1px var(--line-soft); }
 .nudge { justify-self: start; background: var(--coral); color: var(--navy); box-shadow: 0 4px 0 var(--navy); }
 .nudge:hover { background: #ff8f81; }
 .nudge:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--navy); }
-body.shaking { animation: shake .62s cubic-bezier(.36, .07, .19, .97); }
+/* a notificação que desce do topo, como no iPhone */
+.ios-note { position: fixed; z-index: 60; top: calc(12px + env(safe-area-inset-top, 0px)); left: 50%; width: min(380px, calc(100% - 24px)); translate: -50% calc(-100% - 24px); display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 1px 12px; align-items: center; padding: 12px 16px 12px 12px; border-radius: 22px; background: color-mix(in srgb, #fff 80%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 0 0 1px rgb(15 27 61 / .06), 0 20px 44px -16px rgb(15 27 61 / .4); transition: translate .5s cubic-bezier(.2, 1.2, .4, 1); pointer-events: none; }
+.ios-note.show { translate: -50% 0; }
+.ios-note img { grid-row: span 2; width: 38px; height: 38px; border-radius: 10px; }
+.ios-note .t { display: flex; justify-content: space-between; font-size: 15px; color: var(--muted); }
+.ios-note .t b { font-weight: 700; color: var(--navy); }
+.ios-note p { font-size: 17px; line-height: 1.35; color: var(--navy); }
+/* treme a página toda, menos a notificação (com transform no body ela perderia o "fixed") */
+body.shaking > :not(.ios-note) { animation: shake .62s cubic-bezier(.36, .07, .19, .97); }
 @keyframes shake { 10%, 90% { transform: translate(-2px, 1px); } 20%, 80% { transform: translate(5px, -2px); } 30%, 50%, 70% { transform: translate(-9px, 3px) rotate(-.4deg); } 40%, 60% { transform: translate(9px, -3px) rotate(.4deg); } }
 
 /* ------------------------------------------------ open source + apoio */
@@ -343,61 +388,77 @@ footer small { flex-basis: 100%; font-size: 13px; }
     </div>
   </section>
 
-  <!-- PATCHES E PERFIL -->
+  <!-- PERFIL: o cartão de um lado, o "Estilo" do outro, como no app -->
   <section class="sec sec-alt" id="perfil">
     <div class="wrap">
       <div class="sec-head">
-        <h2>Patches e o seu perfil.</h2>
-        <p>Borda um patch com a logo do time e escolhe o tema e a moldura da foto. Quem abrir o seu perfil vê.</p>
+        <h2>Seu perfil, do seu jeito.</h2>
+        <p>Tema, moldura animada e até seis patches bordados com a logo do time. Quem abrir o seu perfil vê.</p>
       </div>
-      <div class="custom">
-        <div class="stage-box">
-          <div class="patch-row" id="patch-row"></div>
-          <p class="hint">Passa o mouse pra inclinar, clica pra ver o verso.</p>
-        </div>
-        <div class="stage-box">
-          <div class="profile">
-            <div class="card-demo" id="card-demo">
-              <div class="banner"></div>
-              <div class="body">
-                <div class="row"><div class="big-av">H<span class="frame f-fire" id="demo-frame"></span></div></div>
-                <div class="inner"><b>hiago</b><small>Jogando agora</small></div>
+      <div class="studio soft">
+        <div class="preview well">
+          <div class="card-demo" id="card-demo">
+            <div class="banner"></div>
+            <div class="body">
+              <div class="row">
+                <div class="big-av">H<span class="frame f-ice" id="demo-frame"></span></div>
+                <div class="card-patches" id="card-patches" aria-label="Patches"></div>
               </div>
+              <div class="inner"><b>hiago</b><small>@hiago</small><span class="status"><i></i>Jogando agora</span></div>
             </div>
-            <div class="pickers">
-              <div><h3>Tema</h3><div class="swatches" id="swatches" role="group" aria-label="Tema"></div></div>
-              <div><h3>Moldura</h3><div class="frames" id="frames" role="group" aria-label="Moldura"></div></div>
-            </div>
+          </div>
+          <p class="hint">Clica num patch do cartão pra ver o verso.</p>
+        </div>
+        <div class="settings">
+          <div class="group">
+            <div class="group-head"><h3>Tema</h3><span id="theme-name">Azulejo</span></div>
+            <div class="swatches" id="swatches" role="group" aria-label="Tema"></div>
+          </div>
+          <div class="group">
+            <div class="group-head"><h3>Moldura</h3></div>
+            <div class="frames" id="frames" role="group" aria-label="Moldura"></div>
+          </div>
+          <div class="group">
+            <div class="group-head"><h3>Patches</h3><span id="patch-count"></span></div>
+            <div class="pick-patches" id="pick-patches" role="group" aria-label="Patches no cartão"></div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- BRINCADEIRAS + CHAMAR ATENÇÃO -->
+  <!-- BRINCADEIRAS + CHAMAR ATENÇÃO: uma mensagem no #geral -->
   <section class="sec" id="brincadeiras">
     <div class="wrap split">
-      <div class="game-stage">
-        <div class="game-visual" id="gv-wheel"><div class="wheel-box"><span class="wheel-pointer"></span><svg id="wheel" viewBox="0 0 200 200" role="img" aria-label="Roleta"></svg></div></div>
-        <div class="game-visual" id="gv-dice" hidden><div class="dice" id="dice"></div></div>
-        <div class="game-visual coin-wrap" id="gv-coin" hidden><div class="coin" id="coin"><span>Cara</span><span>Coroa</span></div></div>
-        <div class="result" id="game-result" aria-live="polite">Onde a gente pede?</div>
+      <div class="chat-demo soft">
+        <div class="chat-top"><span class="hash">#</span>geral<small><i></i>4 na call</small></div>
+        <div class="msg">
+          <span class="av" aria-hidden="true">A</span>
+          <span class="who">ana<time>agora</time></span>
+          <code id="cmd-text">/roleta Pizza, Sushi, Taco, Hambúrguer, Açaí, Lasanha</code>
+        </div>
+        <div class="embed well">
+          <div class="game-visual" id="gv-wheel"><div class="wheel-box"><svg class="wheel-pointer" viewBox="0 0 28 34" aria-hidden="true"><path d="M14 33 3.6 14.2A11.5 11.5 0 1 1 24.4 14.2Z" fill="#1f4fd1"/><circle cx="14" cy="11.5" r="4.2" fill="#fff"/></svg><svg id="wheel" viewBox="0 0 200 200" role="img" aria-label="Roleta"></svg></div></div>
+          <div class="game-visual" id="gv-dice" hidden><div class="dice" id="dice"></div></div>
+          <div class="game-visual coin-wrap" id="gv-coin" hidden><div class="coin" id="coin"><span>Cara</span><span>Coroa</span></div></div>
+          <div class="result" id="game-result" aria-live="polite">Onde a gente pede?</div>
+        </div>
         <div class="game-btns" role="group" aria-label="Brincadeira">
-          <button id="spin" aria-pressed="true">Girar a roleta</button>
-          <button id="roll" aria-pressed="false">Rolar 2 dados</button>
-          <button id="flip" aria-pressed="false">Jogar a moeda</button>
+          <button id="spin" aria-pressed="true" aria-label="Girar a roleta">Roleta</button>
+          <button id="roll" aria-pressed="false" aria-label="Rolar 2 dados">Dados</button>
+          <button id="flip" aria-pressed="false" aria-label="Jogar a moeda">Moeda</button>
         </div>
       </div>
       <div class="copy">
         <h2>Roleta, dados e o chamar atenção do MSN.</h2>
         <p>Sorteio direto no chat, com animação pra sala toda e resultado tirado no servidor. E se alguém some, a janela dele treme.</p>
-        <div class="cmds"><code>/roleta Pizza, Sushi</code><code>/dado 2d6</code><code>/moeda</code><code>/nudge @ana</code></div>
+        <div class="cmds"><code>/roleta</code><code>/dado 2d6</code><code>/moeda</code><code>/nudge @ana</code></div>
         <button class="btn nudge" id="nudge">Chamar atenção</button>
       </div>
     </div>
   </section>
 
-  <!-- OPEN SOURCE + APOIO -->
+<!-- OPEN SOURCE + APOIO -->
   <section class="sec" id="seu-servidor">
     <div class="wrap duo">
       <div>
@@ -558,24 +619,50 @@ footer small { flex-basis: 100%; font-size: 13px; }
     { shape: 'star', bg: '#0b132b', border: '#c0c0c0', fg: '#ffffff', icon: '🐐', text: 'GOAT' },
     { shape: 'circle', bg: '#0f3d2e', border: '#5cffb0', fg: '#ffffff', icon: '🦈', text: 'TUBARÕES' },
   ];
-  const row = $('patch-row');
-  PATCHES.forEach((p, i) => {
+  // os patches escolhidos ficam costurados no cartão, ao lado da foto (como no app)
+  const MAX = 6;
+  const TILTS = [-8, 6, -4, 9, -10, 5];
+  const pinned = new Set([0, 3, 4]);
+  const cardPatches = $('card-patches');
+  const picker = $('pick-patches');
+  function patchButton(p, i, fresh) {
     const b = document.createElement('button');
-    b.className = 'patch-wrap';
+    b.className = 'patch-wrap' + (fresh ? ' new' : '');
     b.setAttribute('aria-label', `Patch ${p.text}: clique para ver o verso`);
-    b.style.transform = `rotate(${[-8, 6, -4, 9, -10, 5][i]}deg)`;
+    const base = `rotate(${TILTS[i]}deg)`;
+    b.style.transform = base;
     b.innerHTML = `<div class="face">${patchSvg(p)}</div><div class="face back">${patchSvg(p, true)}</div>`;
-    const base = b.style.transform;
+    b.addEventListener('animationend', () => b.classList.remove('new'));
     b.addEventListener('pointermove', (e) => {
-      if (b.classList.contains('flipped') || reduce) return;
+      if (b.classList.contains('flipped') || reduce || e.pointerType !== 'mouse') return;
       const r = b.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
-      b.style.transform = `rotateY(${x * 40}deg) rotateX(${-y * 40}deg) scale(1.12)`;
+      b.style.transform = `rotateY(${x * 40}deg) rotateX(${-y * 40}deg) scale(1.15)`;
     });
     b.addEventListener('pointerleave', () => { if (!b.classList.contains('flipped')) b.style.transform = base; });
     b.addEventListener('click', () => { b.classList.toggle('flipped'); if (!b.classList.contains('flipped')) b.style.transform = base; });
-    row.appendChild(b);
+    return b;
+  }
+  function renderCard(added = -1) {
+    cardPatches.replaceChildren(...PATCHES.map((p, i) => pinned.has(i) && patchButton(p, i, i === added)).filter(Boolean));
+    cardPatches.classList.toggle('many', pinned.size > 3);
+    $('patch-count').textContent = `${pinned.size} de ${MAX}`;
+  }
+  PATCHES.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.setAttribute('aria-pressed', String(pinned.has(i)));
+    b.setAttribute('aria-label', `Patch ${p.text} no cartão`);
+    b.title = p.text;
+    b.innerHTML = patchSvg(p);
+    b.addEventListener('click', () => {
+      const on = !pinned.has(i);
+      on ? pinned.add(i) : pinned.delete(i);
+      b.setAttribute('aria-pressed', String(on));
+      renderCard(on ? i : -1);
+    });
+    picker.appendChild(b);
   });
+  renderCard();
 
   // ---------------------------------------------------------- tema e moldura no cartão
   const card = $('card-demo');
@@ -596,43 +683,45 @@ footer small { flex-basis: 100%; font-size: 13px; }
     b.style.background = `linear-gradient(135deg, ${accent} 50%, ${panel} 50%)`;
     b.addEventListener('click', () => {
       card.style.setProperty('--c-bg', bg); card.style.setProperty('--c-panel', panel); card.style.setProperty('--c-accent', accent); card.style.setProperty('--c-fg', fg);
+      $('theme-name').textContent = name;
       sw.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     });
     sw.appendChild(b);
   });
   const fr = $('frames');
   const demoFrame = $('demo-frame');
-  [['fire', 'Em chamas'], ['neon', 'Neon'], ['galaxy', 'Galáxia'], ['gold', 'Ouro'], ['ice', 'Gelo'], ['rainbow', 'Arco-íris']].forEach(([f, label], i) => {
+  [['fire', 'Chamas'], ['neon', 'Neon'], ['galaxy', 'Galáxia'], ['gold', 'Ouro'], ['ice', 'Gelo'], ['rainbow', 'Arco-íris']].forEach(([f, label], i) => {
     const b = document.createElement('button');
-    b.setAttribute('aria-pressed', String(i === 0));
+    b.setAttribute('aria-pressed', String(f === 'ice'));
     b.setAttribute('aria-label', 'Moldura ' + label);
-    b.title = label;
-    b.innerHTML = `H<span class="frame f-${f}"></span>`;
+    b.innerHTML = `<span class="fav">H<span class="frame f-${f}"></span></span>${label}`;
     b.addEventListener('click', () => { demoFrame.className = 'frame f-' + f; fr.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); });
     fr.appendChild(b);
   });
 
   // ---------------------------------------------------------- roleta, dados e moeda
   const OPTS = ['Pizza', 'Sushi', 'Taco', 'Hambúrguer', 'Açaí', 'Lasanha'];
-  const COLORS = ['#ff7a6a', '#9db8ff', '#ffc21a', '#8ccbff', '#ffb3a8', '#e9eef9'];
+  // só tons do azul-cobalto: os escuros levam texto branco
+  const COLORS = [['#1f4fd1', '#fff'], ['#dfe7fb', '#0f1b3d'], ['#5b7fe0', '#fff'], ['#eef2fb', '#0f1b3d'], ['#3a63d6', '#fff'], ['#b9cbf6', '#0f1b3d']];
   const wheel = $('wheel');
   const seg = 360 / OPTS.length;
-  wheel.innerHTML = OPTS.map((name, i) => {
+  wheel.innerHTML = '<circle cx="100" cy="100" r="98" fill="#ffffff"/>' + OPTS.map((name, i) => {
     const a0 = ((i * seg - 90) * Math.PI) / 180, a1 = (((i + 1) * seg - 90) * Math.PI) / 180;
-    const x0 = 100 + 92 * Math.cos(a0), y0 = 100 + 92 * Math.sin(a0), x1 = 100 + 92 * Math.cos(a1), y1 = 100 + 92 * Math.sin(a1);
+    const x0 = 100 + 90 * Math.cos(a0), y0 = 100 + 90 * Math.sin(a0), x1 = 100 + 90 * Math.cos(a1), y1 = 100 + 90 * Math.sin(a1);
     const mid = i * seg + seg / 2;
-    return `<path d="M100 100 L${x0.toFixed(2)} ${y0.toFixed(2)} A92 92 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${COLORS[i]}" stroke="#0f1b3d" stroke-width="2.5"/><text x="100" y="40" transform="rotate(${mid} 100 100)" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-weight="800" font-size="${name.length > 7 ? 10.5 : 13}" fill="#0f1b3d">${name}</text>`;
-  }).join('') + '<circle cx="100" cy="100" r="96" fill="none" stroke="#0f1b3d" stroke-width="5"/><circle cx="100" cy="100" r="13" fill="#0f1b3d"/><circle cx="100" cy="100" r="6" fill="#ffffff"/>';
+    return `<path d="M100 100 L${x0.toFixed(2)} ${y0.toFixed(2)} A90 90 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${COLORS[i][0]}" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/><text x="100" y="42" transform="rotate(${mid} 100 100)" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-weight="800" font-size="${name.length > 7 ? 10.5 : 13}" fill="${COLORS[i][1]}">${name}</text>`;
+  }).join('') + '<circle cx="100" cy="100" r="17" fill="#ffffff" stroke="#e3e9f4" stroke-width="1.5"/><circle cx="100" cy="100" r="6" fill="#1f4fd1"/>';
   const res = $('game-result');
   let turns = 0, busy = null;
   const show = (text, ms) => { clearTimeout(busy); res.textContent = '…'; busy = setTimeout(() => { res.textContent = text; }, reduce ? 50 : ms); };
-  // troca o palco: o botão da brincadeira escolhida fica marcado e o visual dela aparece
-  const GAMES = { wheel: 'spin', dice: 'roll', coin: 'flip' };
+  // troca o palco: o botão da brincadeira escolhida fica marcado, o visual dela aparece e a ana manda o comando
+  const GAMES = { wheel: ['spin', '/roleta ' + OPTS.join(', ')], dice: ['roll', '/dado 2d6'], coin: ['flip', '/moeda'] };
   function stageGame(name) {
-    Object.entries(GAMES).forEach(([g, btn]) => {
+    Object.entries(GAMES).forEach(([g, [btn]]) => {
       $('gv-' + g).hidden = g !== name;
       $(btn).setAttribute('aria-pressed', String(g === name));
     });
+    $('cmd-text').textContent = GAMES[name][1];
   }
   $('spin').addEventListener('click', () => {
     stageGame('wheel');
@@ -676,8 +765,13 @@ footer small { flex-basis: 100%; font-size: 13px; }
     show(coroa ? 'Coroa!' : 'Cara!', 1400);
   });
 
-  // ---------------------------------------------------------- chamar atenção (treme a página + trinado)
-  let ctx = null;
+  // ---------------------------------------------------------- chamar atenção (notificação + treme a página + trinado)
+  let ctx = null, noteTimer = null;
+  const note = document.createElement('div');
+  note.className = 'ios-note';
+  note.setAttribute('role', 'status');
+  note.innerHTML = '<img src="/apple-touch-icon.png" alt=""><span class="t"><b>Concord</b>agora</span><p><b>ana</b> chamou sua atenção!</p>';
+  document.body.appendChild(note);
   $('nudge').addEventListener('click', () => {
     try {
       ctx ??= new AudioContext();
@@ -688,6 +782,9 @@ footer small { flex-basis: 100%; font-size: 13px; }
         osc.connect(g).connect(ctx.destination); osc.start(t); osc.stop(t + 0.07);
       });
     } catch {}
+    note.classList.add('show');
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => note.classList.remove('show'), 2800);
     if (reduce) return;
     document.body.classList.remove('shaking');
     void document.body.offsetWidth;
