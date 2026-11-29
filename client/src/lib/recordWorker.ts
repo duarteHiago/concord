@@ -91,8 +91,129 @@ function prune() {
   if (a) buffered.audio.splice(0, a);
 }
 
+// ---------------------------------------------------------------- replay: câmeras separadas (camadas do editor)
+// No replay a câmera de cada pessoa não é desenhada no vídeo da sala: vai para um anel próprio, em 480x270, e o
+// editor de clipes monta de novo, com as câmeras onde a pessoa quiser (mover, aumentar, tirar). O vídeo da sala
+// guarda só onde cada câmera estaria (`camRects`), para o editor começar igual ao de sempre.
+
+const CAM_W = 480;
+const CAM_H = 270;
+
+interface CamLayer {
+  encoder: VideoEncoder;
+  canvas: OffscreenCanvas;
+  g: OffscreenCanvasRenderingContext2D;
+  ring: Packet[];
+  meta?: EncodedVideoChunkMetadata;
+  frames: number;
+  /** último quadro mandado (para forçar quadro-chave depois de um buraco, quando a câmera volta) */
+  lastTs: number;
+}
+
+let camConfig: VideoEncoderConfig | null = null;
+const camLayers = new Map<string, CamLayer>();
+/** onde cada câmera estaria no vídeo da sala (frações do quadro), no último quadro desenhado */
+let camRects = new Map<string, { x: number; y: number; w: number; h: number }>();
+let sceneMode: 'screen' | 'grid' = 'grid';
+
+async function pickCamConfig(): Promise<VideoEncoderConfig | null> {
+  for (const hw of ['prefer-hardware', 'no-preference'] as const) {
+    for (const codec of ['avc1.42E01E', 'avc1.4D401E', 'avc1.64001E']) {
+      const c: VideoEncoderConfig = { codec, width: CAM_W, height: CAM_H, bitrate: 700_000, framerate: FPS, hardwareAcceleration: hw, latencyMode: 'realtime', bitrateMode: 'variable', avc: { format: 'avc' } };
+      try {
+        if ((await VideoEncoder.isConfigSupported(c)).supported) return c;
+      } catch {
+        // tenta o próximo
+      }
+    }
+  }
+  return null;
+}
+
+function camLayer(identity: string): CamLayer | null {
+  let l = camLayers.get(identity);
+  if (l || !camConfig) return l ?? null;
+  const c = new OffscreenCanvas(CAM_W, CAM_H);
+  const ring: Packet[] = [];
+  const layer: CamLayer = {
+    canvas: c,
+    g: c.getContext('2d', { alpha: false })!,
+    ring,
+    frames: 0,
+    lastTs: -Infinity,
+    encoder: new VideoEncoder({
+      output: (chunk, meta) => {
+        if (meta?.decoderConfig) layer.meta = meta;
+        ring.push(packetOf(chunk));
+        pruneRing(ring);
+      },
+      error: (e) => post({ type: 'error', message: `Câmera: ${e.message}` }),
+    }),
+  };
+  layer.encoder.configure(camConfig);
+  camLayers.set(identity, layer);
+  l = layer;
+  return l;
+}
+
+/** Mesmo corte do anel da sala, para um anel de câmera. */
+function pruneRing(ring: Packet[]) {
+  if (ring.length < 2) return;
+  const cutoff = ring[ring.length - 1].ts - replayUs - 2e6;
+  let drop = 0;
+  for (let i = 1; i < ring.length && ring[i].ts <= cutoff; i++) if (ring[i].key) drop = i;
+  if (drop) ring.splice(0, drop);
+}
+
+/** Codifica o quadro atual de cada câmera no anel dela (chamado a cada quadro do replay). */
+function encodeCams(ts: number) {
+  const seen = new Set<string>();
+  for (const src of sources.values()) {
+    if (src.kind !== 'camera' || !src.frame || seen.has(src.identity)) continue;
+    seen.add(src.identity);
+    const l = camLayer(src.identity);
+    if (!l || l.encoder.state !== 'configured' || l.encoder.encodeQueueSize > 3) continue;
+    const f = src.frame;
+    const k = Math.max(CAM_W / (f.displayWidth || CAM_W), CAM_H / (f.displayHeight || CAM_H));
+    const w = (f.displayWidth || CAM_W) * k;
+    const h = (f.displayHeight || CAM_H) * k;
+    l.g.drawImage(f, (CAM_W - w) / 2, (CAM_H - h) / 2, w, h);
+    const frame = new VideoFrame(l.canvas, { timestamp: ts, duration: Math.round(1e6 / FPS) });
+    const gap = ts - l.lastTs > 1e6;
+    l.encoder.encode(frame, { keyFrame: gap || l.frames % FPS === 0 });
+    frame.close();
+    l.frames++;
+    l.lastTs = ts;
+  }
+}
+
+/** MP4 (só vídeo) de uma câmera, a partir do começo do replay. `offset`: onde ela começa, em segundos. */
+function camSnapshot(l: CamLayer, start: number): { data: ArrayBuffer; offset: number } | null {
+  const first = l.ring.findIndex((p) => p.key && p.ts >= start);
+  if (first < 0 || !l.meta) return null;
+  const packets = l.ring.slice(first);
+  const out = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: 'avc', width: CAM_W, height: CAM_H, frameRate: FPS },
+    fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset',
+  });
+  packets.forEach((p, i) => out.addVideoChunkRaw(p.data, p.key ? 'key' : 'delta', p.ts, p.dur, i === 0 ? l.meta : undefined));
+  out.finalize();
+  return { data: out.target.buffer, offset: (packets[0].ts - start) / 1e6 };
+}
+
+interface CamShot {
+  identity: string;
+  name: string;
+  color: string;
+  data: ArrayBuffer;
+  offset: number;
+  rect: { x: number; y: number; w: number; h: number } | null;
+}
+
 /** Monta um MP4 com o que está no anel agora. */
-function snapshot(): { data: ArrayBuffer; seconds: number } | null {
+function snapshot(): { data: ArrayBuffer; seconds: number; cams: CamShot[]; mode: 'screen' | 'grid' } | null {
   const v = buffered.video;
   const first = v.findIndex((p) => p.key);
   if (first < 0 || !videoMeta) return null;
@@ -111,7 +232,14 @@ function snapshot(): { data: ArrayBuffer; seconds: number } | null {
   if (acodecName && audioMeta && audio.length) audio.forEach((p, i) => out.addAudioChunkRaw(p.data, 'key', p.ts, p.dur, i === 0 ? audioMeta : undefined));
   out.finalize();
   const last = packets[packets.length - 1];
-  return { data: out.target.buffer, seconds: (last.ts + last.dur - start) / 1e6 };
+  const cams: CamShot[] = [];
+  for (const [identity, l] of camLayers) {
+    const shot = camSnapshot(l, start);
+    if (!shot) continue;
+    const p = people.find((x) => x.identity === identity);
+    cams.push({ identity, name: p?.name ?? 'Alguém', color: p?.color ?? '#5865f2', data: shot.data, offset: shot.offset, rect: camRects.get(identity) ?? null });
+  }
+  return { data: out.target.buffer, seconds: (last.ts + last.dur - start) / 1e6, cams, mode: sceneMode };
 }
 
 async function pickVideoConfig(bitrate: number): Promise<VideoEncoderConfig> {
@@ -153,6 +281,8 @@ async function init(m: Extract<In, { type: 'init' }>) {
   const acodec = m.audio ? await pickAudioCodec(m.audio.sampleRate, m.audio.channels) : null;
   acodecName = acodec;
   replayUs = (m.replay ?? 0) * 1e6;
+  // replay: câmeras em camadas separadas (sem codificador pequeno, ficam desenhadas no vídeo, como antes)
+  if (replayUs) camConfig = await pickCamConfig();
 
   if (!replayUs) muxer = new Muxer({
     target: new StreamTarget({
@@ -249,7 +379,9 @@ function tick() {
     return;
   }
   draw();
-  const frame = new VideoFrame(canvas, { timestamp: Math.round((performance.now() - started) * 1000), duration: Math.round(1e6 / FPS) });
+  const ts = Math.round((performance.now() - started) * 1000);
+  if (replayUs && camConfig) encodeCams(ts);
+  const frame = new VideoFrame(canvas, { timestamp: ts, duration: Math.round(1e6 / FPS) });
   // replay: quadro-chave a cada segundo, para o recorte começar perto de onde a pessoa escolheu
   video.encode(frame, { keyFrame: frameNo % (replayUs ? FPS : FPS * 2) === 0 });
   frame.close();
@@ -274,6 +406,8 @@ async function stop() {
     muxer?.finalize();
     buffered.video = [];
     buffered.audio = [];
+    for (const l of camLayers.values()) if (l.encoder.state !== 'closed') l.encoder.close();
+    camLayers.clear();
   } catch (e) {
     post({ type: 'error', message: (e as Error).message });
   }
@@ -317,7 +451,7 @@ self.onmessage = (e: MessageEvent<In>) => {
     case 'snapshot': {
       try {
         const shot = snapshot();
-        if (shot) post({ type: 'snapshot', id: m.id, data: shot.data, seconds: shot.seconds }, [shot.data]);
+        if (shot) post({ type: 'snapshot', id: m.id, data: shot.data, seconds: shot.seconds, cams: shot.cams, mode: shot.mode }, [shot.data, ...shot.cams.map((c) => c.data)]);
         else post({ type: 'snapshot', id: m.id, error: 'O replay ainda não guardou nada. Espere uns segundos.' });
       } catch (e) {
         post({ type: 'snapshot', id: m.id, error: (e as Error).message });
@@ -417,6 +551,11 @@ function draw() {
   const all = [...sources.values()].filter((x) => x.frame);
   const screens = all.filter((x) => x.kind === 'screen');
   const cams = new Map(all.filter((x) => x.kind === 'camera').map((x) => [x.identity, x]));
+  // replay com camadas: a câmera fica de fora do vídeo da sala (o editor desenha por cima) e só guardamos o lugar
+  const layered = replayUs > 0 && !!camConfig;
+  const rects = new Map<string, { x: number; y: number; w: number; h: number }>();
+  const rect = (id: string, x: number, y: number, w: number, h: number) => rects.set(id, { x: x / W, y: y / H, w: w / W, h: h / H });
+  sceneMode = screens.length ? 'screen' : 'grid';
   const name = (id: string) => people.find((p) => p.identity === id)?.name ?? 'Alguém';
   const m = 28 * s;
 
@@ -434,14 +573,17 @@ function draw() {
       const cam = cams.get(p.identity);
       if (!cam) continue;
       const y = H - m - 12 * s - bh;
-      g.save();
-      g.shadowColor = 'rgba(0,0,0,0.55)';
-      g.shadowBlur = 24 * s;
-      g.shadowOffsetY = 6 * s;
-      drawFrame(cam.frame!, x, y, bw, bh, 16 * s, 'cover');
-      g.restore();
-      if (p.speaking) ring(x, y, bw, bh, 16 * s, s);
-      label(p.name, x + 10 * s, y + bh - 10 * s, s * 0.8, 'bottom');
+      if (layered) rect(p.identity, x, y, bw, bh);
+      else {
+        g.save();
+        g.shadowColor = 'rgba(0,0,0,0.55)';
+        g.shadowBlur = 24 * s;
+        g.shadowOffsetY = 6 * s;
+        drawFrame(cam.frame!, x, y, bw, bh, 16 * s, 'cover');
+        g.restore();
+        if (p.speaking) ring(x, y, bw, bh, 16 * s, s);
+        label(p.name, x + 10 * s, y + bh - 10 * s, s * 0.8, 'bottom');
+      }
       x -= bw + 14 * s;
       if (x < W * 0.35) break;
     }
@@ -453,6 +595,7 @@ function draw() {
       cx += r * 2 + 14 * s;
       if (cx > W * 0.4) break;
     }
+    camRects = rects;
     return;
   }
 
@@ -470,6 +613,11 @@ function draw() {
     const x = left + (i % cols) * (tw + gap);
     const y = top + r * (th + gap);
     const cam = cams.get(p.identity);
+    if (cam && layered) {
+      // a câmera vem por cima no editor: o quadro fica vazio aqui (mover a câmera não deixa um "fantasma" da pessoa)
+      rect(p.identity, x, y, tw, th);
+      return;
+    }
     if (cam) drawFrame(cam.frame!, x, y, tw, th, 22 * s, 'cover');
     else {
       round(x, y, tw, th, 22 * s);
@@ -480,4 +628,5 @@ function draw() {
     if (p.speaking) ring(x, y, tw, th, 22 * s, s);
     label(p.name, x + 14 * s, y + th - 14 * s, s, 'bottom');
   });
+  camRects = rects;
 }
