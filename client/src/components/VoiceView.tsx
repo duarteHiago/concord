@@ -26,6 +26,7 @@ import {
   VolumeX,
   MessageSquare,
   PictureInPicture2,
+  Presentation,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -50,6 +51,7 @@ import { MobileBackButton } from './MobileNav';
 import { Avatar, AvatarStack, Button, LivePill, Spinner, cx } from './ui';
 import { SearchButton } from './modals/SearchMessages';
 import { useRoomChat } from './RoomChatDock';
+import { StageBar, stageSpeakers } from './StageBar';
 
 /**
  * Fotos (sem movimento de GIF) de quem mais está vendo essa transmissão com você: recolhidas,
@@ -163,6 +165,8 @@ export function VoiceView({ channel }: { channel: Channel }) {
           </div>
         </div>
 
+        {channel.stage && status === 'connected' && <StageBar detail={detail} channel={channel} />}
+
         <section aria-label="Palco da sala" className="relative min-h-0 flex-1 overflow-hidden rounded-[32px] bg-surface-0">
           {status === 'idle' ? (
             <JoinSplash detail={detail} channel={channel} />
@@ -173,7 +177,7 @@ export function VoiceView({ channel }: { channel: Channel }) {
             </div>
           ) : (
             <>
-              <Stage detail={detail} />
+              <Stage detail={detail} only={channel.stage ? stageSpeakers(inRoom) : null} />
               <StickerLayer channel={channel} />
               <SoundToast />
               <ReactionLayer />
@@ -396,7 +400,8 @@ function gridCols(n: number) {
   return 4;
 }
 
-function Stage({ detail }: { detail: ServerDetail }) {
+/** `only`: no modo apresentação, o palco mostra só quem está nele (a plateia aparece na faixa de cima). */
+function Stage({ detail, only }: { detail: ServerDetail; only: Set<string> | null }) {
   const room = useVoice((s) => s.room);
   const mobile = useMobile();
   useVoice((s) => s.tick);
@@ -409,8 +414,18 @@ function Stage({ detail }: { detail: ServerDetail }) {
   };
   if (!room) return null;
 
-  const participants: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
+  const everyone: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
+  const participants = only ? everyone.filter((p) => only.has(p.identity)) : everyone;
   const tiles = buildTiles(participants);
+  if (only && !tiles.length) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-fg-muted">
+        <Presentation size={40} className="text-fg-subtle" />
+        <div className="font-display text-lg font-bold text-fg">Ninguém no palco ainda</div>
+        <div className="max-w-sm text-sm">Quem modera a sala fala daqui e pode chamar gente da plateia.</div>
+      </div>
+    );
+  }
   const focused = tiles.find((t) => t.key === focus);
 
   if (focused) {
