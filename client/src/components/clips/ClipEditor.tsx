@@ -9,6 +9,8 @@ import { CLIP_MAX_SECONDS, CLIP_MIN_SECONDS, CLIP_TITLE_MAX } from '../../../../
 import { useBackHandler } from '../../lib/backStack';
 import { composeClip } from '../../lib/clipCompose';
 import { cutClip } from '../../lib/clipExport';
+import type { TextLayer } from '../../lib/clipText';
+import { TextOverlay, TextPanel } from './TextLayers';
 import { downloadBlob, replayCamFile, replayFile, replayFileName } from '../../lib/replayLibrary';
 import { useApp } from '../../store/app';
 import { useReplay } from '../../store/replay';
@@ -57,6 +59,8 @@ export default function ClipEditor() {
   const [camBlobs, setCamBlobs] = useState<Record<string, Blob>>({});
   const [camUrls, setCamUrls] = useState<Record<string, string>>({});
   const [layout, setLayout] = useState<Record<string, CamState>>(() => initialLayout(cams));
+  const [texts, setTexts] = useState<TextLayer[]>([]);
+  const [textSel, setTextSel] = useState<string | null>(null);
   const camEls = useRef(new Map<string, HTMLVideoElement>());
 
   useEffect(() => {
@@ -297,7 +301,8 @@ export default function ClipEditor() {
     video.current?.pause();
     setBusy({ label: 'Recortando', p: 0 });
     const progress = (p: number) => setBusy({ label: 'Recortando', p });
-    if (!cams.length && !screens.length) return cutClip(blob, a, b, progress);
+    const written = texts.filter((x) => x.text.trim());
+    if (!cams.length && !screens.length && !written.length) return cutClip(blob, a, b, progress);
     // com as câmeras em camadas: desenha o clipe de novo, com cada câmera onde a pessoa deixou
     const placed = cams
       .filter((c) => layout[c.file]?.visible && camBlobs[c.file])
@@ -306,7 +311,7 @@ export default function ClipEditor() {
         return { blob: camBlobs[c.file], offset: c.offset, place };
       });
     const keptScreens = screens.filter((sc) => screenOn[sc.file] && camBlobs[sc.file]).map((sc) => ({ blob: camBlobs[sc.file], offset: sc.offset, name: sc.name }));
-    return composeClip(blob, placed, a, b, progress, keptScreens);
+    return composeClip(blob, placed, a, b, progress, keptScreens, written);
   };
 
   const download = async () => {
@@ -419,6 +424,7 @@ export default function ClipEditor() {
                 }}
               />
             )}
+            {url && <TextOverlay stage={stage} layers={texts} selected={textSel} onSelect={setTextSel} onChange={(l) => setTexts((cur) => cur.map((x) => (x.id === l.id ? l : x)))} />}
           </div>
 
           {/* linha do tempo */}
@@ -482,6 +488,17 @@ export default function ClipEditor() {
               requestAnimationFrame(syncCams);
             }}
           />
+
+          <div className="mt-4">
+            <TextPanel
+              layers={texts}
+              selected={textSel}
+              onSelect={setTextSel}
+              onChange={(l) => setTexts((cur) => cur.map((x) => (x.id === l.id ? l : x)))}
+              onAdd={(l) => setTexts((cur) => [...cur, l])}
+              onRemove={(id) => setTexts((cur) => cur.filter((x) => x.id !== id))}
+            />
+          </div>
 
           {/* título e publicar */}
           <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-center">

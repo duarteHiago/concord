@@ -19,6 +19,7 @@ import { toast } from '../../store/toast';
 import { Avatar, Spinner, cx } from '../ui';
 import type { User } from '../../lib/types';
 import { ClipControls } from './ClipControls';
+import { ClipExport } from './ClipExport';
 import { clock, compact, timeAgo } from './clipUtils';
 import { MentionInput, MentionText } from './MentionInput';
 
@@ -396,6 +397,7 @@ interface CardProps {
 function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, onChange, onRemoved }: CardProps) {
   /** aberto em tela cheia (o vídeo pequeno pausa enquanto isso) */
   const [big, setBig] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [burst, setBurst] = useState(0);
@@ -569,9 +571,26 @@ function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, o
               {clip.commentCount} {clip.commentCount === 1 ? 'comentário' : 'comentários'}
             </span>
             <div className="ml-auto flex items-center">
-              <button onClick={() => void download(clip)} aria-label="Baixar o clipe" title="Baixar o clipe" className="grid h-8 w-8 place-items-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg">
-                <Download size={15} />
+              <button
+                onClick={() => {
+                  video.current?.pause();
+                  setExporting(true);
+                }}
+                aria-label="Baixar ou exportar (Reels, Shorts, TikTok)"
+                title="Baixar ou exportar (Reels, Shorts, TikTok)"
+                className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold text-fg-muted hover:bg-surface-3 hover:text-fg"
+              >
+                <Download size={15} /> Exportar
               </button>
+              {exporting && (
+                <ClipExport
+                  clip={clip}
+                  onClose={() => {
+                    setExporting(false);
+                    if (active) void video.current?.play().catch(() => {});
+                  }}
+                />
+              )}
               {canDelete && (
                 <button
                   onClick={() => void remove()}
@@ -590,16 +609,6 @@ function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, o
       </div>
     </article>
   );
-}
-
-async function download(clip: Highlight) {
-  try {
-    const blob = await (await fetch(clip.url)).blob();
-    const safe = (clip.title || 'clipe').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().slice(0, 60) || 'clipe';
-    downloadBlob(blob, `Concord - ${safe}.mp4`);
-  } catch {
-    toast.error('Não deu para baixar o clipe.');
-  }
 }
 
 function HeartBurst() {
