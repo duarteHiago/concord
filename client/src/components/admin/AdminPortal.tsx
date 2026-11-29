@@ -111,15 +111,17 @@ export default function AdminPortal() {
       </nav>
       <main className="panel min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl p-6 md:p-8">
+          {/* key={id}: cada item abre do zero; sem ela, ir de um item direto para outro (pelo endereço)
+              reaproveitava o rascunho do anterior, e a resposta de um feedback podia ser salva no outro */}
           {tab === 'visao' && <Overview />}
-          {tab === 'denuncias' && (id ? <ReportDetail id={id} /> : <ReportsList />)}
+          {tab === 'denuncias' && (id ? <ReportDetail key={id} id={id} /> : <ReportsList />)}
           {tab === 'emails' && <EmailsPage />}
           {tab === 'custos' && <CostsPage />}
-          {tab === 'feedback' && (id ? <FeedbackDetail id={id} /> : <FeedbackList />)}
-          {tab === 'diagnosticos' && (id ? <DiagnosticDetail id={id} /> : <DiagnosticsList />)}
-          {tab === 'contas' && (id ? <UserDetail id={id} /> : <UsersList />)}
-          {tab === 'servidores' && (id ? <ServerDetail id={id} /> : <ServersList />)}
-          {tab === 'contratos' && (id ? <ContractDetail id={id} /> : <ContractsList />)}
+          {tab === 'feedback' && (id ? <FeedbackDetail key={id} id={id} /> : <FeedbackList />)}
+          {tab === 'diagnosticos' && (id ? <DiagnosticDetail key={id} id={id} /> : <DiagnosticsList />)}
+          {tab === 'contas' && (id ? <UserDetail key={id} id={id} /> : <UsersList />)}
+          {tab === 'servidores' && (id ? <ServerDetail key={id} id={id} /> : <ServersList />)}
+          {tab === 'contratos' && (id ? <ContractDetail key={id} id={id} /> : <ContractsList />)}
         </div>
       </main>
     </div>
