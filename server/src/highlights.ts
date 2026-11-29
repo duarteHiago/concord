@@ -47,6 +47,27 @@ function requireFeed(serverId: string, userId: string) {
 
 const getClip = (id: string) => get<HighlightRow>('SELECT * FROM highlights WHERE id = ?', id) ?? fail(404, 'Este clipe não existe mais');
 
+const counts = (h: HighlightRow) => {
+  const row = get<{ like_count: number; comment_count: number }>('SELECT like_count, comment_count FROM highlights WHERE id = ?', h.id);
+  return { id: h.id, serverId: h.server_id, likeCount: row?.like_count ?? 0, commentCount: row?.comment_count ?? 0 };
+};
+
+/**
+ * Apaga um comentário de clipe e avisa o feed de quem está olhando. Usado pela moderação do servidor (rota abaixo)
+ * e pela equipe do Concord (denúncia, ver reports.ts). false se ele já não existe.
+ */
+export function removeClipComment(id: string): { comment: HighlightCommentRow; clip: HighlightRow } | null {
+  const comment = get<HighlightCommentRow>('SELECT * FROM highlight_comments WHERE id = ?', id);
+  const clip = comment && get<HighlightRow>('SELECT * FROM highlights WHERE id = ?', comment.highlight_id);
+  if (!comment || !clip) return null;
+  tx(() => {
+    run('DELETE FROM highlight_comments WHERE id = ?', comment.id);
+    run('UPDATE highlights SET comment_count = MAX(0, comment_count - 1) WHERE id = ?', clip.id);
+  });
+  emitToServer(clip.server_id, 'highlights:counts', { ...counts(clip), removedComment: comment.id });
+  return { comment, clip };
+}
+
 // ---------------------------------------------------------------- MP4: duração e tamanho, lidos do arquivo
 
 interface Mp4Info {
@@ -170,11 +191,6 @@ export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
     createdAt: c.created_at,
     author: authorJson({ ...c, id: c.author_id }),
   });
-  const counts = (h: HighlightRow) => {
-    const row = get<{ like_count: number; comment_count: number }>('SELECT like_count, comment_count FROM highlights WHERE id = ?', h.id);
-    return { id: h.id, serverId: h.server_id, likeCount: row?.like_count ?? 0, commentCount: row?.comment_count ?? 0 };
-  };
-
   /** Feed do servidor, do mais novo para o mais antigo, aos poucos (?before=<createdAt do último>). */
   api.get('/servers/:id/highlights', (req, res) => {
     const me = uid(res);
@@ -304,17 +320,13 @@ export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
     requireMember(clip.server_id, me);
     const mine = comment.author_id === me;
     if (!mine && !has(serverPermissions(clip.server_id, me), P.MANAGE_MESSAGES)) fail(403, 'Só quem escreveu ou a moderação apaga um comentário');
-    tx(() => {
-      run('DELETE FROM highlight_comments WHERE id = ?', comment.id);
-      run('UPDATE highlights SET comment_count = MAX(0, comment_count - 1) WHERE id = ?', clip.id);
-    });
+    removeClipComment(comment.id);
     if (!mine) {
       audit(clip.server_id, me, 'highlight_comment_delete', {
         target: userTarget(comment.author_id),
         changes: change('No clipe', null, clip.title || 'sem título'),
       });
     }
-    emitToServer(clip.server_id, 'highlights:counts', { ...counts(clip), removedComment: comment.id });
     res.json({ ok: true });
   });
 }

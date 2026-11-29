@@ -1,4 +1,4 @@
-// Denúncias: qualquer pessoa denuncia uma mensagem (de servidor ou DM), uma conta ou uma transmissão. Só a equipe
+// Denúncias: qualquer pessoa denuncia uma mensagem (de servidor ou DM), um comentário de clipe, uma conta ou uma transmissão. Só a equipe
 // do Concord vê, no portal /admin, e decide: arquivar, apagar o conteúdo, encerrar a transmissão ou suspender a
 // conta (pela página da conta). A prova é guardada na hora: o texto da mensagem, cópia das imagens anexadas e,
 // na transmissão, até 3 imagens da tela que o app de quem denunciou capturou. Ela some 90 dias depois de a
@@ -9,7 +9,7 @@ import { basename, join } from 'node:path';
 import type { Router } from 'express';
 import { P } from '../../shared/permissions.ts';
 import { REPORT_CATEGORIES, type ReportCategory } from '../../shared/reports.ts';
-import { requireChannelPerm } from './access.ts';
+import { requireChannelPerm, requireMember } from './access.ts';
 import { config } from './config.ts';
 import { all, get, run } from './db.ts';
 import { fail, humansOnly, optStr, uid } from './http.ts';
@@ -18,7 +18,7 @@ import { limiter } from './recovery.ts';
 import { invalidateTrust, trustOf } from './trust.ts';
 
 type Category = ReportCategory;
-const KINDS = ['message', 'dm_message', 'user', 'stream'] as const;
+const KINDS = ['message', 'dm_message', 'clip_comment', 'user', 'stream'] as const;
 type Kind = (typeof KINDS)[number];
 
 export const REPORT_RETENTION_DAYS = 90;
@@ -61,6 +61,7 @@ interface Evidence {
 export interface ReportHooks {
   deleteMessage(id: string): Promise<boolean>;
   deleteDmMessage(id: string): Promise<boolean>;
+  deleteClipComment(id: string): Promise<boolean>;
   stopStream(userId: string): Promise<boolean>;
 }
 
@@ -171,6 +172,24 @@ export function registerReportRoutes(api: Router, hooks: ReportHooks) {
       targetId = m!.author_id;
       messageId = m!.id;
       message = { content: m!.content, kind: m!.kind, createdAt: m!.created_at, attachments: parseAttachments(m!.attachments), place: 'Mensagem direta' };
+    } else if (kind === 'clip_comment') {
+      const c = get<{ id: string; author_id: string; content: string; created_at: number; server_id: string; title: string }>(
+        `SELECT c.id, c.author_id, c.content, c.created_at, h.server_id, h.title
+         FROM highlight_comments c JOIN highlights h ON h.id = c.highlight_id WHERE c.id = ?`,
+        String(body.id ?? ''),
+      ) ?? fail(404, 'Comentário não encontrado');
+      // só denuncia o que consegue ver: o feed de clipes é dos membros do servidor
+      const server = requireMember(c!.server_id, me);
+      targetId = c!.author_id;
+      messageId = c!.id;
+      serverId = c!.server_id;
+      message = {
+        content: c!.content,
+        kind: 'text',
+        createdAt: c!.created_at,
+        attachments: [],
+        place: `Comentário no clipe ${c!.title ? `"${c!.title}"` : 'sem título'} em ${server.name}`,
+      };
     } else {
       targetId = String(body.userId ?? '');
       if (kind === 'stream') {
@@ -294,8 +313,8 @@ export function registerReportRoutes(api: Router, hooks: ReportHooks) {
       r.message_id ?? '',
     )!.n;
     const targetTrust = r.target_now ? trustOf(r.target_user_id) : null;
-    const messageExists =
-      r.message_id && (r.kind === 'message' ? !!get('SELECT 1 FROM messages WHERE id = ?', r.message_id) : !!get('SELECT 1 FROM dm_messages WHERE id = ?', r.message_id));
+    const table = r.kind === 'message' ? 'messages' : r.kind === 'dm_message' ? 'dm_messages' : r.kind === 'clip_comment' ? 'highlight_comments' : null;
+    const messageExists = !!r.message_id && !!table && !!get(`SELECT 1 FROM ${table} WHERE id = ?`, r.message_id);
     const voice = r.kind === 'stream' ? getVoiceState(r.target_user_id) : null;
     res.json({
       ...summary(r),
@@ -372,8 +391,13 @@ export function registerReportRoutes(api: Router, hooks: ReportHooks) {
   /** Apaga a mensagem denunciada (a cópia guardada na denúncia fica) e resolve. */
   api.post('/admin/reports/:id/delete-message', async (req, res) => {
     const r = byId(req.params.id);
-    if (!r.message_id || (r.kind !== 'message' && r.kind !== 'dm_message')) fail(400, 'Essa denúncia não é de uma mensagem');
-    const deleted = r.kind === 'message' ? await hooks.deleteMessage(r.message_id!) : await hooks.deleteDmMessage(r.message_id!);
+    if (!r.message_id || (r.kind !== 'message' && r.kind !== 'dm_message' && r.kind !== 'clip_comment')) fail(400, 'Essa denúncia não é de uma mensagem');
+    const deleted =
+      r.kind === 'message'
+        ? await hooks.deleteMessage(r.message_id!)
+        : r.kind === 'dm_message'
+          ? await hooks.deleteDmMessage(r.message_id!)
+          : await hooks.deleteClipComment(r.message_id!);
     if (!deleted) fail(404, 'A mensagem já foi apagada');
     resolve(r, uid(res), 'actioned', noteOf(req.body) ?? 'Mensagem apagada pela equipe', confirmedOf(req.body, r));
     res.json({ ok: true });

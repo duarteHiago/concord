@@ -11,7 +11,7 @@ import { Badge, Loading, Page, Pager, RowLink, Table, fmtDate, useAdminData } fr
 import { TrustBadge, TrustBreakdown, type TrustBrief } from './Trust';
 import type { TrustItem } from '../../../../shared/trust.ts';
 
-type Kind = 'message' | 'dm_message' | 'user' | 'stream';
+type Kind = 'message' | 'dm_message' | 'clip_comment' | 'user' | 'stream';
 
 interface ReportSummary {
   id: string;
@@ -45,7 +45,7 @@ interface ReportDetailData extends ReportSummary {
   retentionDays: number;
 }
 
-const KIND_LABEL: Record<Kind, string> = { message: 'Mensagem', dm_message: 'Mensagem direta', user: 'Conta', stream: 'Transmissão' };
+const KIND_LABEL: Record<Kind, string> = { message: 'Mensagem', dm_message: 'Mensagem direta', clip_comment: 'Comentário de clipe', user: 'Conta', stream: 'Transmissão' };
 const GRAVE: ReportCategory[] = ['csam', 'violence', 'nudity'];
 
 function CategoryBadge({ category }: { category: ReportCategory }) {
