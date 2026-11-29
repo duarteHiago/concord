@@ -14,6 +14,14 @@ export interface ReplayCam {
   file: string;
 }
 
+/** Tela transmitida guardada à parte (camada do editor): arquivo `<id>-scr<n>.mp4`. */
+export interface ReplayScreen {
+  identity: string;
+  name: string;
+  offset: number;
+  file: string;
+}
+
 export interface ReplayMeta {
   id: string;
   serverId: string;
@@ -24,6 +32,8 @@ export interface ReplayMeta {
   size: number;
   /** câmeras separadas (replays novos); sem isso, as câmeras estão desenhadas no vídeo */
   cams?: ReplayCam[];
+  /** telas separadas (replays a partir das telas em camadas); sem isso, as telas estão desenhadas no vídeo */
+  screens?: ReplayScreen[];
   mode?: 'screen' | 'grid';
 }
 
@@ -71,21 +81,26 @@ export async function listReplays(): Promise<ReplayMeta[]> {
 
 export async function saveReplay(
   data: Blob,
-  meta: Omit<ReplayMeta, 'id' | 'size' | 'cams'>,
+  meta: Omit<ReplayMeta, 'id' | 'size' | 'cams' | 'screens'>,
   cams: (Omit<ReplayCam, 'file'> & { data: Blob })[] = [],
+  screens: (Omit<ReplayScreen, 'file'> & { data: Blob })[] = [],
 ): Promise<ReplayMeta> {
   const id = `${meta.createdAt}-${Math.random().toString(36).slice(2, 8)}`;
   const camMeta: ReplayCam[] = cams.map(({ data: _d, ...c }, i) => ({ ...c, file: `${id}-cam${i}.mp4` }));
-  const full: ReplayMeta = { ...meta, id, size: data.size + cams.reduce((n, c) => n + c.data.size, 0), ...(camMeta.length ? { cams: camMeta } : {}) };
+  const screenMeta: ReplayScreen[] = screens.map(({ data: _d, ...c }, i) => ({ ...c, file: `${id}-scr${i}.mp4` }));
+  const extra = [...cams, ...screens].reduce((n, c) => n + c.data.size, 0);
+  const full: ReplayMeta = { ...meta, id, size: data.size + extra, ...(camMeta.length ? { cams: camMeta } : {}), ...(screenMeta.length ? { screens: screenMeta } : {}) };
   const d = await dir();
   const keepInMemory = () => {
     memory.set(full.id, { meta: full, blob: data });
     cams.forEach((c, i) => camMemory.set(camMeta[i].file, c.data));
+    screens.forEach((c, i) => camMemory.set(screenMeta[i].file, c.data));
   };
   if (d) {
     try {
       await write(d, `${full.id}.mp4`, data);
       for (const [i, c] of cams.entries()) await write(d, camMeta[i].file, c.data);
+      for (const [i, c] of screens.entries()) await write(d, screenMeta[i].file, c.data);
       await write(d, `${full.id}.json`, JSON.stringify(full));
     } catch {
       // disco cheio ou sem permissão: fica na memória
@@ -126,11 +141,12 @@ export async function replayCamFile(file: string): Promise<Blob | null> {
 export async function removeReplay(id: string) {
   const meta = memory.get(id)?.meta ?? (await listReplays()).find((m) => m.id === id);
   memory.delete(id);
-  for (const c of meta?.cams ?? []) camMemory.delete(c.file);
+  const files = [...(meta?.cams ?? []), ...(meta?.screens ?? [])].map((c) => c.file);
+  for (const f of files) camMemory.delete(f);
   const d = await dir();
   if (!d) return;
   await d.removeEntry(`${id}.mp4`).catch(() => {});
-  for (const c of meta?.cams ?? []) await d.removeEntry(c.file).catch(() => {});
+  for (const f of files) await d.removeEntry(f).catch(() => {});
   await d.removeEntry(`${id}.json`).catch(() => {});
 }
 

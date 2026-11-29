@@ -4,7 +4,7 @@
 // Replays novos guardam as câmeras à parte: elas viram camadas por cima da prévia (CamLayers.tsx) e a exportação
 // desenha o clipe de novo com o arranjo escolhido (lib/clipCompose.ts). Replays antigos só recortam.
 import { Download, Pause, Play, Scissors, Send, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLIP_MAX_SECONDS, CLIP_MIN_SECONDS, CLIP_TITLE_MAX } from '../../../../shared/highlights.ts';
 import { useBackHandler } from '../../lib/backStack';
 import { composeClip } from '../../lib/clipCompose';
@@ -14,7 +14,7 @@ import { useApp } from '../../store/app';
 import { useReplay } from '../../store/replay';
 import { toast } from '../../store/toast';
 import { Spinner, cx } from '../ui';
-import { CamChips, CamLayers, initialLayout, type CamState } from './CamLayers';
+import { CamChips, CamLayers, ScreenLayers, initialLayout, type CamState } from './CamLayers';
 import { clock, uploadClip } from './clipUtils';
 
 const THUMBS = 12;
@@ -45,7 +45,12 @@ export default function ClipEditor() {
   rangeRef.current = range;
 
   // ---- câmeras em camadas (replays novos)
-  const cams = meta.cams ?? [];
+  const cams = useMemo(() => meta.cams ?? [], [meta.cams]);
+  // telas transmitidas em camadas (replays a partir delas): dá para tirar a tela de alguém
+  const screens = useMemo(() => meta.screens ?? [], [meta.screens]);
+  const allLayers = useMemo(() => [...cams, ...screens], [cams, screens]);
+  const [screenOn, setScreenOn] = useState<Record<string, boolean>>(() => Object.fromEntries((meta.screens ?? []).map((sc) => [sc.file, true])));
+  const [layerDur, setLayerDur] = useState<Record<string, number>>({});
   const stage = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(16 / 9);
   const [camBlobs, setCamBlobs] = useState<Record<string, Blob>>({});
@@ -59,7 +64,7 @@ export default function ClipEditor() {
     void (async () => {
       const blobs: Record<string, Blob> = {};
       const urls: Record<string, string> = {};
-      for (const c of meta.cams ?? []) {
+      for (const c of [...(meta.cams ?? []), ...(meta.screens ?? [])]) {
         const b = await replayCamFile(c.file);
         if (!b) continue;
         blobs[c.file] = b;
@@ -74,13 +79,13 @@ export default function ClipEditor() {
       dead = true;
       made.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [meta.id, meta.cams]);
+  }, [meta.id, meta.cams, meta.screens]);
 
   /** Deixa cada câmera no mesmo instante do vídeo da sala (e some quando ela não estava ligada). */
   const syncCams = useCallback(() => {
     const v = video.current;
     if (!v) return;
-    for (const c of cams) {
+    for (const c of allLayers) {
       const el = camEls.current.get(c.file);
       if (!el) continue;
       const local = v.currentTime - c.offset;
@@ -96,12 +101,15 @@ export default function ClipEditor() {
       if (!v.paused && el.paused) void el.play().catch(() => {});
       if (v.paused && !el.paused) el.pause();
     }
-  }, [cams]);
+  }, [allLayers]);
   const registerCam = useCallback(
     (file: string, el: HTMLVideoElement | null) => {
       if (el) {
         camEls.current.set(file, el);
-        el.onloadedmetadata = () => syncCams();
+        el.onloadedmetadata = () => {
+          if (Number.isFinite(el.duration)) setLayerDur((cur) => (cur[file] === el.duration ? cur : { ...cur, [file]: el.duration }));
+          syncCams();
+        };
       } else camEls.current.delete(file);
     },
     [syncCams],
@@ -288,7 +296,7 @@ export default function ClipEditor() {
     video.current?.pause();
     setBusy({ label: 'Recortando', p: 0 });
     const progress = (p: number) => setBusy({ label: 'Recortando', p });
-    if (!cams.length) return cutClip(blob, a, b, progress);
+    if (!cams.length && !screens.length) return cutClip(blob, a, b, progress);
     // com as câmeras em camadas: desenha o clipe de novo, com cada câmera onde a pessoa deixou
     const placed = cams
       .filter((c) => layout[c.file]?.visible && camBlobs[c.file])
@@ -296,7 +304,8 @@ export default function ClipEditor() {
         const { visible: _v, ...place } = layout[c.file];
         return { blob: camBlobs[c.file], offset: c.offset, place };
       });
-    return composeClip(blob, placed, a, b, progress);
+    const keptScreens = screens.filter((sc) => screenOn[sc.file] && camBlobs[sc.file]).map((sc) => ({ blob: camBlobs[sc.file], offset: sc.offset, name: sc.name }));
+    return composeClip(blob, placed, a, b, progress, keptScreens);
   };
 
   const download = async () => {
@@ -380,6 +389,21 @@ export default function ClipEditor() {
                 <Spinner />
               </div>
             )}
+            {url && screens.length > 0 && (
+              <ScreenLayers
+                screens={screens}
+                urls={camUrls}
+                visible={screenOn}
+                aspect={aspect}
+                register={registerCam}
+                // no ar neste instante: entre o começo e o fim do arquivo da tela (com a mesma folga das câmeras)
+                live={(sc) => time >= sc.offset - 0.3 && (layerDur[sc.file] === undefined || time <= sc.offset + layerDur[sc.file] + 0.3)}
+                onRemove={(file) => {
+                  setScreenOn((cur) => ({ ...cur, [file]: false }));
+                  requestAnimationFrame(syncCams);
+                }}
+              />
+            )}
             {url && cams.length > 0 && (
               <CamLayers
                 cams={cams}
@@ -439,6 +463,12 @@ export default function ClipEditor() {
           </div>
 
           <CamChips
+            screens={screens}
+            screenOn={screenOn}
+            onToggleScreen={(file) => {
+              setScreenOn((cur) => ({ ...cur, [file]: !cur[file] }));
+              requestAnimationFrame(syncCams);
+            }}
             cams={cams}
             layout={layout}
             onToggle={(file) => {
@@ -447,6 +477,7 @@ export default function ClipEditor() {
             }}
             onReset={() => {
               setLayout(initialLayout(cams));
+              setScreenOn(Object.fromEntries(screens.map((sc) => [sc.file, true])));
               requestAnimationFrame(syncCams);
             }}
           />

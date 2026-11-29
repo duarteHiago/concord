@@ -24,6 +24,23 @@ export interface CamPlacement {
   shape: 'rect' | 'circle';
 }
 
+export interface ComposeScreen {
+  blob: Blob;
+  offset: number;
+  name: string;
+}
+
+/**
+ * Onde fica cada tela (em px de um quadro W x H): lado a lado, com a mesma margem do vídeo da sala. As telas que
+ * estão no ar dividem o quadro; tirar uma faz as outras crescerem.
+ */
+export function screenSlots(n: number, W: number, H: number): { x: number; y: number; w: number; h: number }[] {
+  if (!n) return [];
+  const m = 28 * (H / 1080);
+  const w = (W - m * (n + 1)) / n;
+  return Array.from({ length: n }, (_, i) => ({ x: m + i * (w + m), y: m, w, h: H - 2 * m }));
+}
+
 export interface ComposeCam {
   blob: Blob;
   /** onde a câmera começa, em segundos do replay */
@@ -111,9 +128,34 @@ function drawCam(g: OffscreenCanvasRenderingContext2D, f: VideoSample, p: CamPla
   g.restore();
 }
 
-export async function composeClip(base: Blob, cams: ComposeCam[], start: number, end: number, onProgress?: (p: number) => void): Promise<Blob> {
+/** "Tela de Fulano" no canto da tela (o mesmo selo do vídeo da sala). */
+function screenLabel(g: OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, s: number) {
+  g.save();
+  g.font = `700 ${Math.round(24 * s)}px "Nunito Sans", system-ui, sans-serif`;
+  const pad = 12 * s;
+  const w = Math.min(g.measureText(text).width, 600 * s) + pad * 2;
+  const h = 38 * s;
+  g.fillStyle = 'rgba(10,12,18,0.72)';
+  g.beginPath();
+  g.roundRect(x, y, w, h, h / 2);
+  g.fill();
+  g.fillStyle = '#fff';
+  g.textBaseline = 'middle';
+  g.fillText(text, x + pad, y + h / 2, 600 * s);
+  g.restore();
+}
+
+export async function composeClip(
+  base: Blob,
+  cams: ComposeCam[],
+  start: number,
+  end: number,
+  onProgress?: (p: number) => void,
+  screens: ComposeScreen[] = [],
+): Promise<Blob> {
   const inputs: Input[] = [];
   const cursors: { cursor: CamCursor; place: CamPlacement }[] = [];
+  const screenCursors: { cursor: CamCursor; name: string }[] = [];
   try {
     const input = new Input({ source: new BlobSource(base), formats: ALL_FORMATS });
     inputs.push(input);
@@ -140,7 +182,14 @@ export async function composeClip(base: Blob, cams: ComposeCam[], start: number,
       if (t) cursors.push({ cursor: new CamCursor(new VideoSampleSink(t), c.offset, start), place: c.place });
     }
 
-    // vídeo: cada quadro da sala no trecho, com as câmeras por cima
+    for (const sc of screens) {
+      const si = new Input({ source: new BlobSource(sc.blob), formats: ALL_FORMATS });
+      inputs.push(si);
+      const t = await si.getPrimaryVideoTrack();
+      if (t) screenCursors.push({ cursor: new CamCursor(new VideoSampleSink(t), sc.offset, start), name: sc.name });
+    }
+
+    // vídeo: cada quadro da sala no trecho, com as telas e as câmeras por cima
     const sink = new VideoSampleSink(vtrack);
     const len = end - start;
     for await (const frame of sink.samples(start, end)) {
@@ -150,6 +199,28 @@ export async function composeClip(base: Blob, cams: ComposeCam[], start: number,
         continue;
       }
       frame.draw(g, 0, 0, W, H);
+      // telas que estão no ar neste instante, lado a lado (a tela já vem com as faixas pretas no tamanho do quadro)
+      const live: { f: VideoSample; name: string }[] = [];
+      for (const sc of screenCursors) {
+        const f = await sc.cursor.at(t);
+        if (f) live.push({ f, name: sc.name });
+      }
+      const s = H / 1080;
+      screenSlots(live.length, W, H).forEach((slot, i) => {
+        const { f, name } = live[i];
+        const k = Math.min(slot.w / f.displayWidth, slot.h / f.displayHeight);
+        const dw = f.displayWidth * k;
+        const dh = f.displayHeight * k;
+        g.save();
+        g.beginPath();
+        g.roundRect(slot.x, slot.y, slot.w, slot.h, 18 * s);
+        g.clip();
+        g.fillStyle = '#000';
+        g.fillRect(slot.x, slot.y, slot.w, slot.h);
+        f.draw(g, slot.x + (slot.w - dw) / 2, slot.y + (slot.h - dh) / 2, dw, dh);
+        g.restore();
+        screenLabel(g, `Tela de ${name}`, slot.x + 16 * s, slot.y + 16 * s, s);
+      });
       for (const c of cursors) {
         const f = await c.cursor.at(t);
         if (f) drawCam(g, f, c.place, W, H);
@@ -183,7 +254,7 @@ export async function composeClip(base: Blob, cams: ComposeCam[], start: number,
     if (!buf) throw new Error('O recorte saiu vazio. Tente de novo.');
     return new Blob([buf], { type: 'video/mp4' });
   } finally {
-    for (const c of cursors) c.cursor.close();
+    for (const c of [...cursors, ...screenCursors]) c.cursor.close();
     for (const i of inputs) i.dispose();
   }
 }

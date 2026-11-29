@@ -185,6 +185,8 @@ export const useReplay = create<ReplayStore>((set, get) => ({
         },
         // cada câmera à parte: no editor dá para mover, mudar o tamanho e tirar
         shot.cams.map((c) => ({ identity: c.identity, name: c.name, color: c.color, offset: c.offset, rect: c.rect, data: new Blob([c.data], { type: 'video/mp4' }) })),
+        // e cada tela transmitida: no editor dá para tirar a tela de alguém
+        shot.screens.map((c) => ({ identity: c.identity, name: c.name, offset: c.offset, data: new Blob([c.data], { type: 'video/mp4' }) })),
       );
       playSound('replaySaved');
       void get().refreshLibrary();
