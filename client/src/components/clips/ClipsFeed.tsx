@@ -481,7 +481,8 @@ function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, o
   };
 
   return (
-    <article className="flex w-full max-w-[900px] flex-col overflow-hidden rounded-[22px] bg-surface-2 ring-1 ring-line @2xl:flex-row">
+    // estreito (celular): o cartão ocupa a altura toda, o vídeo em cima e a conversa preenchendo o resto
+    <article className="flex h-full w-full max-w-[900px] flex-col overflow-hidden rounded-[22px] bg-surface-2 ring-1 ring-line @2xl:h-auto @2xl:flex-row">
       {/* vídeo */}
       <div className="group/clip relative aspect-video w-full shrink-0 bg-black @2xl:w-[62%]">
         <video
@@ -510,7 +511,7 @@ function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, o
           }}
           aria-label="Abrir em tela cheia"
           title="Abrir em tela cheia"
-          className="absolute top-2 right-2 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition group-hover/clip:opacity-100 hover:bg-black/65 focus-visible:opacity-100"
+          className="absolute top-2 right-2 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition group-hover/clip:opacity-100 hover:bg-black/65 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         >
           <Maximize2 size={15} />
         </button>

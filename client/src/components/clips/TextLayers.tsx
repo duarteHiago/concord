@@ -259,7 +259,7 @@ export function TextPanel({
           title="Cor"
           className={cx(tool, open === 'color' && 'bg-surface-4')}
         >
-          <span className="h-5 w-5 rounded-full ring-2 ring-white shadow-[0_0_0_1px_rgba(0,0,0,0.2)]" style={{ background: layer.color }} />
+          <span className="h-5 w-5 rounded-full ring-1 ring-black/25" style={{ background: layer.color }} />
         </button>
         <button onClick={() => onChange({ ...layer, style: nextStyle })} title={`Estilo: ${STYLE_LABEL[layer.style]} (toque para trocar)`} aria-label={`Estilo ${STYLE_LABEL[layer.style]}. Trocar para ${STYLE_LABEL[nextStyle]}`} className={tool}>
           <StyleIcon style={layer.style} />

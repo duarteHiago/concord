@@ -345,9 +345,10 @@ export default function ClipEditor() {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex animate-fade-in items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6" onMouseDown={() => !busy && close()}>
+    <div className="fixed inset-0 z-[70] flex animate-fade-in items-center justify-center bg-black/80 backdrop-blur-sm md:p-6" onMouseDown={() => !busy && close()}>
       <div
-        className="flex max-h-full w-full max-w-[1040px] animate-pop-in flex-col overflow-hidden rounded-[28px] bg-surface-2 text-fg shadow-2xl ring-1 ring-line"
+        // no celular, tela cheia (sem margem nem canto), respeitando o entalhe e a barra de baixo
+        className="flex h-full max-h-full w-full max-w-[1040px] animate-pop-in flex-col overflow-hidden bg-surface-2 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-fg shadow-2xl md:h-auto md:rounded-[28px] md:pt-0 md:pb-0 md:ring-1 md:ring-line"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Recortar replay"
