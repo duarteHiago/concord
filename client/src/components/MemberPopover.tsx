@@ -109,7 +109,8 @@ export function MemberPopover() {
       // aberto passando o mouse: fica enquanto o mouse está no cartão
       onPointerEnter={keepPopoverOpen}
       onPointerLeave={releasePopover}
-      className="fixed z-40 max-h-[calc(100vh-16px)] w-80 animate-pop-in overflow-y-auto rounded-[24px] bg-popover bg-cover bg-center shadow-2xl ring-1 ring-line"
+      // aberto de dentro do clipe em tela cheia (z-[70]): sobe para ficar por cima dele
+      className={`fixed ${document.querySelector('[data-clip-lightbox]') ? 'z-[75]' : 'z-40'} max-h-[calc(100vh-16px)] w-80 animate-pop-in overflow-y-auto rounded-[24px] bg-popover bg-cover bg-center shadow-2xl ring-1 ring-line`}
       style={{
         left: x,
         // abre na altura do clique, mas sobe o quanto precisar para caber inteiro na tela

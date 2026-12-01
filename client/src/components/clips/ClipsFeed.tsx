@@ -2,7 +2,7 @@
 // texto), sem tirar o papo da lateral. Um clipe por vez, rolando na vertical: o vídeo à esquerda e, ao lado, quem
 // postou, as curtidas e os comentários já abertos. O clipe que está na tela toca sozinho, os outros param.
 // A aba "Meus replays" lista os replays guardados neste aparelho, para abrir o editor e recortar.
-import { ChevronDown, ChevronUp, Download, Heart, History, Maximize2, Scissors, Send, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Flag, Heart, History, Maximize2, Scissors, Send, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CLIP_COMMENT_MAX, CLIP_MAX_SECONDS, REPLAY_SECONDS } from '../../../../shared/highlights.ts';
@@ -13,9 +13,11 @@ import { downloadBlob, removeReplay, replayFile, replayFileName, type ReplayMeta
 import { currentShortcuts } from '../../lib/shortcuts';
 import type { Highlight, HighlightComment } from '../../lib/types';
 import { useApp } from '../../store/app';
+import { usePopover } from '../../store/popover';
 import { useReplay } from '../../store/replay';
 import { toast } from '../../store/toast';
 import { Avatar, Spinner, cx } from '../ui';
+import type { User } from '../../lib/types';
 import { ClipControls } from './ClipControls';
 import { clock, compact, timeAgo } from './clipUtils';
 import { MentionInput, MentionText } from './MentionInput';
@@ -37,6 +39,23 @@ function useHighlightEvents(serverId: string, fn: (e: HighlightEvent) => void) {
     window.addEventListener('concord:highlights', on);
     return () => window.removeEventListener('concord:highlights', on);
   }, [serverId]);
+}
+
+/** Foto ou nome de alguém no clipe: o toque abre o mini perfil, como na lista de membros. */
+function ProfileTrigger({ user, serverId, className, children }: { user: Pick<User, 'id' | 'displayName'>; serverId: string; className?: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        usePopover.getState().open(user.id, serverId, e.currentTarget.getBoundingClientRect());
+      }}
+      aria-label={`Ver o perfil de ${user.displayName}`}
+      className={cx('shrink-0 cursor-pointer rounded-full text-left', className)}
+    >
+      {children}
+    </button>
+  );
 }
 
 /** o som vale para o feed inteiro: mutou um (ou baixou o volume), os próximos vêm iguais */
@@ -520,10 +539,14 @@ function ClipCard({ clip, active, near, muted, volume, onToggleMute, onVolume, o
       <div className="relative min-h-[220px] min-w-0 flex-1 @2xl:min-h-0">
         <div className="absolute inset-0 flex flex-col">
           <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2.5">
-            <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={30} />
+            <ProfileTrigger user={clip.author} serverId={clip.serverId}>
+              <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={30} />
+            </ProfileTrigger>
             <div className="min-w-0 flex-1 leading-tight">
               <div className="flex items-baseline gap-1.5 text-[13px]">
-                <b className="truncate">{clip.author.displayName}</b>
+                <ProfileTrigger user={clip.author} serverId={clip.serverId} className="min-w-0 truncate rounded-md font-bold hover:underline">
+                  {clip.author.displayName}
+                </ProfileTrigger>
                 <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
               </div>
               {clip.title && (
@@ -652,10 +675,14 @@ function ClipLightbox({
         </div>
         <div className="flex h-[300px] w-full shrink-0 flex-col lg:h-auto lg:w-[340px]">
           <div className="flex items-start gap-2.5 px-4 pt-4 pb-3">
-            <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={34} />
+            <ProfileTrigger user={clip.author} serverId={clip.serverId}>
+              <Avatar name={clip.author.displayName} color={clip.author.avatarColor} src={clip.author.avatarUrl} size={34} />
+            </ProfileTrigger>
             <div className="min-w-0 flex-1 leading-tight">
               <div className="flex items-baseline gap-1.5 text-[14px]">
-                <b className="truncate">{clip.author.displayName}</b>
+                <ProfileTrigger user={clip.author} serverId={clip.serverId} className="min-w-0 truncate rounded-md font-bold hover:underline">
+                  {clip.author.displayName}
+                </ProfileTrigger>
                 <span className="shrink-0 text-[11px] text-fg-subtle">{timeAgo(clip.createdAt)}</span>
               </div>
               {clip.title && (
@@ -677,7 +704,7 @@ function ClipLightbox({
               {clip.commentCount} {clip.commentCount === 1 ? 'comentário' : 'comentários'}
             </span>
           </div>
-          <Comments clip={clip} onCount={onCount} />
+          <Comments clip={clip} onCount={onCount} onLeave={close} />
         </div>
       </div>
     </div>,
@@ -685,7 +712,8 @@ function ClipLightbox({
   );
 }
 
-function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => void }) {
+/** onLeave: chamado antes de abrir um modal (a tela cheia fecha, senão o modal abriria por baixo dela) */
+function Comments({ clip, onCount, onLeave }: { clip: Highlight; onCount: (n: number) => void; onLeave?: () => void }) {
   const [list, setList] = useState<HighlightComment[] | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -754,19 +782,46 @@ function Comments({ clip, onCount }: { clip: Highlight; onCount: (n: number) => 
         ) : (
           <ul className="space-y-2.5">
             {list.map((c) => (
-              <li key={c.id} className="group flex gap-2">
-                <Avatar name={c.author.displayName} color={c.author.avatarColor} src={c.author.avatarUrl} size={22} />
+              <li key={c.id} className="group relative flex gap-2">
+                <ProfileTrigger user={c.author} serverId={clip.serverId} className="h-fit">
+                  <Avatar name={c.author.displayName} color={c.author.avatarColor} src={c.author.avatarUrl} size={22} />
+                </ProfileTrigger>
                 <p className="min-w-0 flex-1 text-[13px] leading-snug break-words">
-                  <b className="mr-1.5">{c.author.displayName}</b>
+                  <ProfileTrigger user={c.author} serverId={clip.serverId} className="mr-1.5 inline rounded-md font-bold hover:underline">
+                    {c.author.displayName}
+                  </ProfileTrigger>
                   <span className="text-fg">
                     <MentionText text={c.content} />
                   </span>
                   <span className="ml-1.5 text-[11px] text-fg-subtle">{timeAgo(c.createdAt)}</span>
                 </p>
-                {(c.author.id === me?.id || mod) && (
-                  <button onClick={() => void remove(c)} aria-label="Apagar comentário" className="hidden h-6 w-6 shrink-0 place-items-center rounded-full text-fg-subtle group-hover:grid hover:bg-surface-3 hover:text-fg">
-                    <Trash2 size={12} />
-                  </button>
+                {/* ações por cima do canto (não empurram o texto); no toque, sem passar o mouse, ficam sempre à vista */}
+                {(c.author.id === me?.id || mod || !me?.bot) && (
+                  <div className="absolute -top-2 right-0 hidden items-center rounded-full bg-surface-1 p-0.5 shadow-md ring-1 ring-line group-focus-within:flex group-hover:flex [@media(hover:none)]:static [@media(hover:none)]:flex [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none [@media(hover:none)]:ring-0">
+                    {c.author.id !== me?.id && !me?.bot && (
+                      <button
+                        onClick={() => {
+                          onLeave?.();
+                          useApp.getState().openModal({ type: 'report', target: { kind: 'clip_comment', id: c.id, authorName: c.author.displayName } });
+                        }}
+                        aria-label="Denunciar comentário"
+                        title="Denunciar comentário"
+                        className="grid h-6 w-6 place-items-center rounded-full text-fg-subtle hover:bg-surface-3 hover:text-danger"
+                      >
+                        <Flag size={12} />
+                      </button>
+                    )}
+                    {(c.author.id === me?.id || mod) && (
+                      <button
+                        onClick={() => void remove(c)}
+                        aria-label="Apagar comentário"
+                        title="Apagar comentário"
+                        className="grid h-6 w-6 place-items-center rounded-full text-fg-subtle hover:bg-surface-3 hover:text-fg"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
                 )}
               </li>
             ))}

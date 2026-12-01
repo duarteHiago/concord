@@ -31,7 +31,13 @@ export function ReportModal({ target }: { target: ReportTarget }) {
   }, []);
 
   const title =
-    target.kind === 'user' ? (stream ? `Denunciar a transmissão de ${target.name}` : `Denunciar ${target.name}`) : `Denunciar mensagem de ${target.authorName}`;
+    target.kind === 'user'
+      ? stream
+        ? `Denunciar a transmissão de ${target.name}`
+        : `Denunciar ${target.name}`
+      : target.kind === 'clip_comment'
+        ? `Denunciar comentário de ${target.authorName}`
+        : `Denunciar mensagem de ${target.authorName}`;
 
   async function send() {
     if (!category) return;

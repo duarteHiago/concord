@@ -90,7 +90,7 @@ import { registerDiagnosticRoutes } from './diagnostics.ts';
 import { registerFeedbackRoutes } from './feedback.ts';
 import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
-import { highlightsEnabled, registerHighlightRoutes } from './highlights.ts';
+import { highlightsEnabled, registerHighlightRoutes, removeClipComment } from './highlights.ts';
 import { allLevelUsers, effectiveLevel, markRead, recordMentions, registerUnreadRoutes } from './unreads.ts';
 import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts';
 import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from './threads.ts';
@@ -4030,6 +4030,7 @@ registerReportRoutes(api, {
     deliverDm(dm, 'dm:delete', { id, channelId: dm.id });
     return true;
   },
+  deleteClipComment: async (id) => !!removeClipComment(id),
   stopStream: async (userId) => {
     const v = getVoiceState(userId);
     if (!v || (!v.streaming && !v.camera)) return false;
