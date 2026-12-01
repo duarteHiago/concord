@@ -15,6 +15,7 @@ import {
   VideoSampleSink,
   type VideoSample,
 } from 'mediabunny';
+import { drawTextLayers, ensureTextFonts, type TextLayer } from './clipText';
 
 /** Lugar de uma câmera no quadro, em frações: x/y do canto de cima à esquerda, w da largura do quadro. */
 export interface CamPlacement {
@@ -152,6 +153,8 @@ export async function composeClip(
   end: number,
   onProgress?: (p: number) => void,
   screens: ComposeScreen[] = [],
+  /** textos por cima de tudo (ver clipText.ts) */
+  texts: TextLayer[] = [],
 ): Promise<Blob> {
   const inputs: Input[] = [];
   const cursors: { cursor: CamCursor; place: CamPlacement }[] = [];
@@ -174,6 +177,7 @@ export async function composeClip(
     const audio = atrack && audioCodec ? new EncodedAudioPacketSource(audioCodec) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
+    await ensureTextFonts(texts);
 
     for (const c of cams) {
       const ci = new Input({ source: new BlobSource(c.blob), formats: ALL_FORMATS });
@@ -225,6 +229,7 @@ export async function composeClip(
         const f = await c.cursor.at(t);
         if (f) drawCam(g, f, c.place, W, H);
       }
+      drawTextLayers(g, texts, W, H);
       const out = Math.max(0, t - start);
       const dur = frame.duration || 1 / 30;
       frame.close();
