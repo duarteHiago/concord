@@ -674,6 +674,12 @@ addColumn('contracts', 'courtesy', 'INTEGER NOT NULL DEFAULT 0');
 // Data de nascimento informada pela pessoa ("AAAA-MM-DD", ver shared/age.ts). Só a data: nada de documento ou foto.
 addColumn('users', 'birth_date', 'TEXT');
 addColumn('pending_signups', 'birth_date', 'TEXT');
+// Servidor baixinho (ver kids.ts): só adolescentes de 13 a 17, sem câmera
+addColumn('servers', 'kids', 'INTEGER NOT NULL DEFAULT 0');
+// Responsável de quem tem menos de 16 (só o e-mail, ver kids.ts): o link do e-mail confirma ou retira a autorização
+addColumn('users', 'guardian_email', 'TEXT');
+addColumn('users', 'guardian_requested_at', 'INTEGER');
+addColumn('users', 'guardian_confirmed_at', 'INTEGER');
 // servidores onde os poderes do Mecenas valem (lista de ids em JSON, escolhida por quem propõe). Vazio nos
 // contratos de antes desta regra: valem em todos os servidores em comum (menos o oficial, ver contracts.ts#inScope)
 addColumn('contracts', 'servers', 'TEXT');
@@ -1011,6 +1017,10 @@ export interface UserRow {
   mecenato_courtesy?: number;
   /** "AAAA-MM-DD" informada pela pessoa (null = conta de antes da regra, ainda sem a data) */
   birth_date?: string | null;
+  /** e-mail do responsável (menores de 16, ver kids.ts) e quando ele confirmou (null = esperando o clique) */
+  guardian_email?: string | null;
+  guardian_requested_at?: number | null;
+  guardian_confirmed_at?: number | null;
 }
 
 export interface AttachmentRow {
@@ -1101,6 +1111,8 @@ export interface ServerRow {
   /** sala AFK (null = desligado) e depois de quantos minutos parado a pessoa vai para ela */
   afk_channel_id: string | null;
   afk_timeout: number;
+  /** servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver kids.ts) */
+  kids?: number;
   created_at: number;
 }
 

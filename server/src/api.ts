@@ -97,6 +97,7 @@ import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from '
 import { registerPublicWebhookRoutes, registerWebhookRoutes, type WebhookFile } from './webhooks.ts';
 import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relationOf } from './friends.ts';
 import { strangersMayTalk } from './age.ts';
+import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireKidsJoin } from './kids.ts';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
@@ -268,6 +269,8 @@ const meJson = (u: UserRow) => {
     birthDate: u.birth_date ?? null,
     ageBand: u.is_bot ? null : ageBand(u.birth_date),
     birthDateRequired: !u.is_bot && !u.birth_date,
+    // responsável de quem tem menos de 16 (ver kids.ts): o e-mail mascarado e se já autorizou
+    guardian: guardianJson(u),
     googleLinked: !!u.google_sub,
     hasPassword: !!u.password_hash,
     twoFactor: !!u.totp_enabled,
@@ -315,6 +318,8 @@ const serverJson = (s: ServerRow) => ({
   // sala AFK: para onde vai quem fica parado numa call, e depois de quantos minutos (null = desligado)
   afkChannelId: s.afk_channel_id ?? null,
   afkTimeout: s.afk_timeout ?? 15,
+  // servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver kids.ts)
+  ...(s.kids ? { kids: true } : {}),
 });
 
 const roleJson = (r: RoleRow) => ({
@@ -580,7 +585,7 @@ function createPasswordUser(f: { username: string; displayName: string; password
 function joinCommunity(userId: string) {
   if (!config.communityInvite) return;
   const invite = get<InviteRow>('SELECT * FROM invites WHERE code = ?', config.communityInvite);
-  if (!invite || isMember(invite.server_id, userId) || isBanned(invite.server_id, userId)) return;
+  if (!invite || isMember(invite.server_id, userId) || isBanned(invite.server_id, userId) || isKidsServer(invite.server_id)) return;
   tx(() => {
     run('INSERT INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)', invite.server_id, userId, now());
     run('UPDATE invites SET uses = uses + 1 WHERE code = ?', invite.code);
@@ -1060,6 +1065,8 @@ registerPublicIntegrationRoutes(api, {
 
 // o app pode quebrar antes do login, e o navegador manda o relatório da CSP sem token: ficam antes do requireAuth
 registerClientErrorRoutes(api);
+// páginas do responsável (o link do e-mail, sem login; ver kids.ts)
+registerGuardianPublicRoutes(api);
 registerCspReportRoutes(api);
 
 api.use(requireAuth);
@@ -1090,6 +1097,7 @@ api.post('/me/voice/phone-camera', humansOnly, async (_req, res) => {
   if (!phoneCamTokens(me)) fail(429, 'Muitas tentativas. Espere um pouco para ligar a câmera de novo.');
   const v = getVoiceState(me) ?? fail(409, 'Entre numa sala de voz no computador primeiro.');
   const channel = getChannel(v!.channelId);
+  if (isKidsServer(channel.server_id)) fail(403, 'Nos servidores só para adolescentes ninguém liga câmera.');
   const perms = stagePerms(channel, channelPermissions(channel, me), v!.stage === 'speaker');
   if (!has(perms, P.STREAM)) {
     fail(403, v!.stage === 'audience' ? 'Na apresentação, só quem está no palco liga a câmera.' : 'Você não pode ligar a câmera nesta sala.');
@@ -1509,10 +1517,16 @@ api.post('/servers', humansOnly, (req, res) => {
   if (owned >= MAX_OWNED_SERVERS) fail(400, `Você já é dono de ${MAX_OWNED_SERVERS} servidores. Apague algum antes de criar outro.`);
   if (!serverCreateRate(me)) fail(429, 'Você já criou servidores agora há pouco. Espere um pouco.');
   const name = str(req.body?.name, 'nome', 2, 50);
-  const server: ServerRow = { id: randomUUID(), name, owner_id: me, icon_color: pickColor(), icon_url: null, verified: 0, public: 0, description: '', afk_channel_id: null, afk_timeout: 15, created_at: now() };
+  // servidor baixinho: só quem pode estar num (adolescente, com responsável abaixo de 16) cria
+  const kids = req.body?.kids === true;
+  if (kids) {
+    const problem = kidsProblem(me);
+    if (problem) fail(403, problem);
+  }
+  const server: ServerRow = { id: randomUUID(), name, owner_id: me, kids: kids ? 1 : 0, icon_color: pickColor(), icon_url: null, verified: 0, public: 0, description: '', afk_channel_id: null, afk_timeout: 15, created_at: now() };
 
   tx(() => {
-    run('INSERT INTO servers (id, name, owner_id, icon_color, created_at) VALUES (?, ?, ?, ?, ?)', server.id, name, me, server.icon_color, server.created_at);
+    run('INSERT INTO servers (id, name, owner_id, icon_color, kids, created_at) VALUES (?, ?, ?, ?, ?, ?)', server.id, name, me, server.icon_color, kids ? 1 : 0, server.created_at);
     const everyone = randomUUID();
     const mod = randomUUID();
     const admin = randomUUID();
@@ -1631,9 +1645,10 @@ api.get('/servers/:id', (req, res) => {
     voiceStates: voiceStatesFor(server.id),
     jams: jamsFor(server.id),
     // gravar a sala: liberado neste servidor? (ver config.recordingServers)
-    recording: !config.recordingServers || config.recordingServers.has(server.id),
+    // (servidor baixinho nunca grava: vozes e telas de adolescentes não saem da sala)
+    recording: (!config.recordingServers || config.recordingServers.has(server.id)) && !recordingBlocked(server.id),
     // clipes do servidor (replay + feed, ver highlights.ts): liberados onde a gravação está
-    highlights: highlightsEnabled(server.id),
+    highlights: highlightsEnabled(server.id) && !recordingBlocked(server.id),
     // Praça do servidor (ver plaza.ts): liberada aqui? e quantas pessoas estão andando por ela agora
     plaza: plazaEnabled(server.id) ? { count: plazaCount(server.id) } : null,
     // quem está invisível conta como offline (menos a própria pessoa)
@@ -2462,6 +2477,7 @@ api.post('/invites/:code', humansOnly, (req, res) => {
   const server = getServer(invite!.server_id);
   if (!isMember(server.id, me)) {
     if (isBanned(server.id, me)) fail(403, `Você foi banido de ${server.name}.`);
+    requireKidsJoin(server.id, me);
     requireJoinTrust(server.id, server.name, me);
     tx(() => {
       run('INSERT INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)', server.id, me, now());
@@ -2469,6 +2485,7 @@ api.post('/invites/:code', humansOnly, (req, res) => {
     });
     joinServerRoom(me, server.id);
     serverChanged(server.id);
+    if (server.kids) notifyGuardianJoin(me, server.name);
   }
   res.json(serverJson(server));
 });
@@ -2485,11 +2502,14 @@ api.get('/discover', (req, res) => {
        FROM servers s
       WHERE s.public = 1
         AND NOT EXISTS (SELECT 1 FROM server_bans b WHERE b.server_id = s.id AND b.user_id = ?)
+        AND (s.kids = 0 OR ? = 1)
         AND (? = '' OR lower(s.name) LIKE ? OR lower(s.description) LIKE ?)
       ORDER BY members DESC, s.created_at
       LIMIT 60`,
     me,
     me,
+    // servidor baixinho só aparece para quem pode entrar nele
+    kidsProblem(me) ? 0 : 1,
     q,
     `%${q}%`,
     `%${q}%`,
@@ -2515,10 +2535,12 @@ api.post('/servers/:id/join', humansOnly, (req, res) => {
   if (!isMember(server!.id, me)) {
     if (isBanned(server!.id, me)) fail(403, `Você foi banido de ${server!.name}.`);
     if (!publicJoinRate(me)) fail(429, 'Muitas entradas em pouco tempo. Espere um pouco.');
+    requireKidsJoin(server!.id, me);
     requireJoinTrust(server!.id, server!.name, me);
     run('INSERT INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)', server!.id, me, now());
     joinServerRoom(me, server!.id);
     serverChanged(server!.id);
+    if (server!.kids) notifyGuardianJoin(me, server!.name);
   }
   res.json(serverJson(server!));
 });
@@ -3624,6 +3646,7 @@ api.post('/bots/:id/servers/:serverId', humansOnly, (req, res) => {
   const server = requireServerPerm(req.params.serverId, me, P.MANAGE_SERVER);
   if (!isMember(server.id, bot.id)) {
     if (isBanned(server.id, bot.id)) fail(403, 'Este bot está banido do servidor. Desbana antes de adicionar.');
+    if (server.kids) fail(403, 'Bots não entram em servidores só para adolescentes.');
     run('INSERT INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)', server.id, bot.id, now());
     joinServerRoom(bot.id, server.id);
     audit(server.id, me, 'bot_add', { target: { type: 'user', id: bot.id, name: bot.display_name } });
@@ -4071,6 +4094,13 @@ registerThreadRoutes(api);
 registerPushRoutes(api);
 registerWebhookRoutes(api);
 registerFriendRoutes(api, userJson);
+registerKidsRoutes(api, {
+  removeMember,
+  meChanged: (id) => {
+    const u = get<UserRow>('SELECT * FROM users WHERE id = ?', id);
+    if (u) emitToUser(id, 'me:updated', meJson(u));
+  },
+});
 registerStickerPackRoutes(api);
 registerSupportRoutes(api);
 registerDiagnosticRoutes(api);

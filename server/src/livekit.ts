@@ -16,10 +16,20 @@ interface TokenOptions {
 
 type Grant = Pick<TokenOptions, 'perms' | 'serverMuted' | 'serverDeafened'>;
 
-function voicePermission(o: Grant) {
+// sala onde ninguém liga câmera (servidor baixinho, ver kids.ts): decidido pela sala, para valer também quando as
+// permissões de quem já está dentro são trocadas
+let cameraBlocked: (roomName: string) => boolean = () => false;
+export const setCameraBlocked = (fn: (roomName: string) => boolean) => {
+  cameraBlocked = fn;
+};
+
+function voicePermission(roomName: string, o: Grant) {
   const sources: TrackSource[] = [];
   if (has(o.perms, P.SPEAK) && !o.serverMuted) sources.push(TrackSource.MICROPHONE);
-  if (has(o.perms, P.STREAM)) sources.push(TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO);
+  if (has(o.perms, P.STREAM)) {
+    if (!cameraBlocked(roomName)) sources.push(TrackSource.CAMERA);
+    sources.push(TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO);
+  }
   return {
     // ensurdecido pelo servidor: o LiveKit não entrega o som de ninguém, mesmo que o app tente
     canSubscribe: !o.serverDeafened,
@@ -38,7 +48,7 @@ export async function createVoiceToken(o: TokenOptions): Promise<string> {
     // guardado não sirva de porta de volta para quem foi expulso ou perdeu a permissão da sala.
     ttl: '10m',
   });
-  at.addGrant({ room: o.roomName, roomJoin: true, ...voicePermission(o) });
+  at.addGrant({ room: o.roomName, roomJoin: true, ...voicePermission(o.roomName, o) });
   return at.toJwt();
 }
 
@@ -62,7 +72,7 @@ export async function createPhoneCamToken(o: { roomName: string; identity: strin
 /** Troca as permissões de quem já está na sala (o LiveKit troca todas de uma vez). */
 export async function updateVoicePermission(roomName: string, identity: string, o: Grant) {
   try {
-    await rooms.updateParticipant(roomName, identity, { permission: voicePermission(o) });
+    await rooms.updateParticipant(roomName, identity, { permission: voicePermission(roomName, o) });
   } catch {
     // participante já saiu ou sala não existe
   }

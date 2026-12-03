@@ -1,11 +1,12 @@
 // Data de nascimento (ECA Digital, regras em shared/age.ts): o campo do cadastro, o aviso que pede a data às contas
 // de antes da regra e o resumo em Configurações > Conta.
-import { Cake, ShieldCheck } from 'lucide-react';
+import { Cake, ShieldCheck, UserCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageOn, parseBirthDate } from '../../../shared/age.ts';
 import { api } from '../lib/api';
 import type { Me } from '../lib/types';
 import { useApp } from '../store/app';
+import { toast } from '../store/toast';
 import { Button, Input, Modal } from './ui';
 
 const todayIso = () => {
@@ -123,10 +124,26 @@ export function BirthDatePromptModal() {
   );
 }
 
-/** Configurações > Conta: a data informada e o que ela liga. */
+/** Configurações > Conta: a data informada e o que ela liga (ou o botão para informar, se ainda não informou). */
 export function BirthDateSection() {
   const me = useApp((s) => s.me)!;
-  if (!me.birthDate) return null;
+  const openModal = useApp((s) => s.openModal);
+  if (!me.birthDate) {
+    if (!me.birthDateRequired) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-0 p-4">
+        <div className="min-w-0 flex-1">
+          <h3 className="flex items-center gap-2 font-semibold">
+            <Cake size={16} /> Data de nascimento
+          </h3>
+          <p className="text-sm text-fg-muted">Ainda não informada. Ninguém vê; serve para ligar as proteções certas para a sua idade.</p>
+        </div>
+        <Button variant="secondary" className="h-9" onClick={() => openModal({ type: 'birthDatePrompt' })}>
+          Informar
+        </Button>
+      </div>
+    );
+  }
   const [y, m, d] = me.birthDate.split('-');
   return (
     <div className="space-y-2 rounded-2xl bg-surface-0 p-4">
@@ -142,6 +159,88 @@ export function BirthDateSection() {
           ? 'Como você tem menos de 18 anos, só amigos e outras pessoas da sua idade conseguem te mandar mensagem privada, e adultos só te pedem amizade se estiverem num servidor com você.'
           : 'Para corrigir, fale com a equipe do Concord.'}
       </p>
+    </div>
+  );
+}
+
+/** Abaixo desta idade, servidor só para adolescentes pede um responsável (igual ao server/src/kids.ts). */
+const GUARDIAN_AGE = 16;
+
+/**
+ * Configurações > Conta, para quem tem menos de 16: o e-mail do responsável, que autoriza a entrada nos
+ * servidores só para adolescentes. Ele recebe um link para autorizar e, depois, um aviso a cada servidor novo.
+ */
+export function GuardianSection() {
+  const me = useApp((s) => s.me)!;
+  const setMe = useApp((s) => s.setMe);
+  const [editing, setEditing] = useState(false);
+  const [email, setEmail] = useState('');
+  const [loading, setLoading] = useState(false);
+  if (!me.birthDate || ageOn(me.birthDate) >= GUARDIAN_AGE) return null;
+  const g = me.guardian;
+  const refresh = async () => setMe(await api.get<Me>('/me'));
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await api.post('/me/guardian', { email: email.trim() });
+      await refresh();
+      setEditing(false);
+      setEmail('');
+      toast.success('Mandamos o pedido. Seu responsável precisa abrir o e-mail e clicar em "Autorizar".');
+    } catch (err) {
+      toast.error(err);
+    }
+    setLoading(false);
+  }
+
+  async function remove() {
+    try {
+      await api.del('/me/guardian');
+      await refresh();
+      toast.success('Responsável removido.');
+    } catch (err) {
+      toast.error(err);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-2xl bg-surface-0 p-4">
+      <h3 className="flex items-center gap-2 font-semibold">
+        <UserCheck size={16} /> Responsável
+      </h3>
+      <p className="text-sm text-fg-muted">
+        Para entrar em servidores só para adolescentes, quem tem menos de 16 anos precisa da autorização de um responsável. Ele recebe um e-mail
+        para autorizar e, depois, um aviso quando você entrar num desses servidores. Ele não vê as suas mensagens.
+      </p>
+      {g && !editing ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={g.confirmed ? 'text-sm font-semibold text-ok' : 'text-sm font-semibold text-warn'}>
+            {g.email} · {g.confirmed ? 'autorizou' : 'esperando a autorização'}
+          </span>
+          <Button variant="secondary" className="h-9" onClick={() => setEditing(true)}>
+            Trocar
+          </Button>
+          <Button variant="ghost" className="h-9" onClick={() => void remove()}>
+            Remover
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={send} className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <Input label="E-mail do responsável" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </div>
+          <Button type="submit" loading={loading} disabled={!email.includes('@')}>
+            Pedir autorização
+          </Button>
+          {editing && (
+            <Button variant="ghost" onClick={() => setEditing(false)}>
+              Cancelar
+            </Button>
+          )}
+        </form>
+      )}
     </div>
   );
 }

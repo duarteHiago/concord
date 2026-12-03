@@ -192,6 +192,8 @@ export interface Me extends User {
   ageBand?: 'adult' | 'minor' | null;
   /** conta de antes da regra de idade: o app pede a data toda vez que abre */
   birthDateRequired?: boolean;
+  /** responsável (quem tem menos de 16, para os servidores baixinho): e-mail mascarado e se já autorizou */
+  guardian?: { email: string; confirmed: boolean } | null;
   /** total já apoiado (centavos): decide os acabamentos liberados */
   supportTotal?: number;
   /** acabamento escolhido para o perfil (null = escondido ou ainda não apoiou) */
@@ -229,6 +231,8 @@ export interface ServerSummary {
   highlights?: boolean;
   /** público: aparece em "Descobrir" e qualquer um entra sem convite */
   public?: boolean;
+  /** servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver server/src/kids.ts) */
+  kids?: boolean;
   /** descrição curta (mostrada em "Descobrir") */
   description?: string;
   /** sala AFK: para onde vai quem fica parado numa call (null = desligado) e depois de quantos minutos */
