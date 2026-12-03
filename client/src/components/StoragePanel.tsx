@@ -1,6 +1,7 @@
 // Configurações do servidor → Armazenamento: quanto o servidor ocupa, o prazo dos anexos e clipes e o que vai sair
 // (regras em server/src/storage.ts). Só quem gerencia o servidor vê; quem pode apagar mensagens libera espaço aqui.
-import { Clapperboard, File, Image, Music2, Sticker, Trash2 } from 'lucide-react';
+import { ChevronDown, Clapperboard, File, Image, Music2, Sticker, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { P, has } from '../../../shared/permissions.ts';
 import { api } from '../lib/api';
@@ -175,23 +176,46 @@ export function StoragePanel({ detail }: { detail: ServerDetail }) {
         )}
       </div>
 
-      <div className="space-y-2">
-        <h3 className="font-semibold">Vão sair primeiro</h3>
-        {data.leaving.length ? (
-          <ul className="divide-y divide-line rounded-3xl ring-1 ring-line">{data.leaving.map((f) => row(f, whenLeaves(f)))}</ul>
-        ) : (
-          <p className="text-sm text-fg-muted">Nenhum anexo nem clipe por enquanto.</p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="font-semibold">O que mais ocupa</h3>
-        {data.largest.length ? (
-          <ul className="divide-y divide-line rounded-3xl ring-1 ring-line">{data.largest.map((f) => row(f, whenLeaves(f)))}</ul>
-        ) : (
-          <p className="text-sm text-fg-muted">Nada guardado ainda.</p>
-        )}
-      </div>
+      <FileList title="Vão sair primeiro" files={data.leaving} empty="Nenhum anexo nem clipe por enquanto." render={(f) => row(f, whenLeaves(f))} />
+      <FileList title="O que mais ocupa" files={data.largest} empty="Nada guardado ainda." render={(f) => row(f, whenLeaves(f))} />
     </section>
+  );
+}
+
+const PAGE = 5;
+
+/**
+ * Lista que começa fechada (só o título, quantos arquivos e quanto ocupam); aberta, mostra 5 por vez. Fechada, as
+ * linhas nem são desenhadas.
+ */
+function FileList({ title, files, empty, render }: { title: string; files: StoredFile[]; empty: string; render: (f: StoredFile) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(PAGE);
+  const total = files.reduce((n, f) => n + f.size, 0);
+  return (
+    <div className="rounded-3xl ring-1 ring-line">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        disabled={!files.length}
+        className="flex w-full items-center gap-3 rounded-3xl px-4 py-3 text-left hover:bg-surface-3/50 disabled:cursor-default disabled:hover:bg-transparent"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">{title}</span>
+          <span className="block text-xs text-fg-muted">{files.length ? `${files.length} arquivo(s) · ${formatSize(total)}` : empty}</span>
+        </span>
+        {files.length > 0 && <ChevronDown size={18} className={cx('shrink-0 text-fg-muted transition-transform', open && 'rotate-180')} />}
+      </button>
+      {open && (
+        <>
+          <ul className="divide-y divide-line border-t border-line">{files.slice(0, shown).map(render)}</ul>
+          {shown < files.length && (
+            <button onClick={() => setShown((n) => n + PAGE * 2)} className="w-full border-t border-line py-2.5 text-sm font-semibold text-accent hover:bg-surface-3/50">
+              Mostrar mais ({files.length - shown})
+            </button>
+          )}
+        </>
+      )}
+    </div>
   );
 }
