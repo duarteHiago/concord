@@ -37,13 +37,20 @@ const CONTACT = words([
 // "site.com", "site(dot)com", "site[.]com"; um ponto seguido de espaço ("tá bom. com certeza") não é link
 const TLD = '(com|net|org|br|gg|io|me|tv|app|link|ly|xyz|site|online|co|info|live|chat|club|fun)';
 const URL = new RegExp(`(https?://|www\\.|\\b[a-z0-9-]{2,}(\\.|\\s?\\(dot\\)\\s?|\\s?\\[\\.\\]\\s?)${TLD}\\b)`, 'i');
-const EMAIL = /\S+@\S+\.\S+/;
+/** Algo como "nome@dominio.algo". Parte de cada @ (sem regex que volta atrás: texto montado não deixa lento). */
+function hasEmail(text: string) {
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+    if (at === 0 || /\s/.test(text[at - 1])) continue;
+    if (/^[^\s@]{1,253}\.[^\s@]/.test(text.slice(at + 1, at + 260))) return true;
+  }
+  return false;
+}
 
 /** Por que o texto não pode ser mandado num servidor só para adolescentes (null = pode). */
 export function kidsTextProblem(text: string): string | null {
   if (!text) return null;
   if (URL.test(text)) return 'Nos servidores só para adolescentes não dá para mandar links.';
-  if (EMAIL.test(text)) return 'Nos servidores só para adolescentes não dá para mandar e-mail.';
+  if (hasEmail(text)) return 'Nos servidores só para adolescentes não dá para mandar e-mail.';
   // 8 dígitos ou mais, mesmo separados por espaço, ponto, traço ou parênteses: um telefone
   if (/\d{8,}/.test(text.replace(/[\s().+-]/g, ''))) return 'Nos servidores só para adolescentes não dá para mandar números de telefone.';
   const n = normalize(text);
