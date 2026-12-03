@@ -13,5 +13,5 @@ export function bandOf(userId: string): AgeBand | null {
 /** Os dois podem conversar sem ser amigos (mesma faixa de idade, ver shared/age.ts#sameBand). */
 export const strangersMayTalk = (a: string, b: string) => sameBand(bandOf(a), bandOf(b));
 
-/** Conta protegida: menor, ou ainda sem idade informada. */
-export const isProtected = (userId: string) => bandOf(userId) !== 'adult';
+/** Conta protegida: quem informou ter menos de 18 anos. */
+export const isProtected = (userId: string) => bandOf(userId) === 'minor';

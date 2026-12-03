@@ -36,7 +36,7 @@ export default {
     {
       kicker: 'Segurança',
       title: 'Mais proteção para adolescentes',
-      text: 'O Concord agora pergunta a data de nascimento, só a data, e ninguém mais vê. Quem tem de 13 a 17 anos só recebe mensagem privada de amigos e de gente da mesma idade, e um adulto só consegue pedir amizade se estiver num servidor com a pessoa. Contas já existentes informam a data uma vez, na próxima entrada.',
+      text: 'O Concord agora pergunta a data de nascimento, só a data, e ninguém mais vê. Quem tem de 13 a 17 anos só recebe mensagem privada de amigos e de gente da mesma idade, e um adulto só consegue pedir amizade se estiver num servidor com a pessoa. Se a sua conta é de antes disso, um aviso pede a data quando você abrir o Concord.',
       art: AgeArt,
     },
   ],

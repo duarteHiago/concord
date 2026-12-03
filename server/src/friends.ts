@@ -51,7 +51,7 @@ const clearPair = (a: string, b: string) =>
 
 // 20 pedidos por hora: dá para adicionar a galera toda de uma vez, não dá para sair pedindo para todo mundo
 const requestLimit = limiter(20, 60 * 60_000, 'friend-requests');
-// pedidos para contas protegidas (menor ou sem idade) vindos de outra faixa: poucos por dia. Quem sai pedindo
+// pedidos para contas protegidas (menor) vindos de quem não é menor: poucos por dia. Quem sai pedindo
 // amizade para muitos menores é exatamente o padrão do aliciamento.
 const crossBandLimit = limiter(5, 24 * 60 * 60_000, 'friend-requests-protected');
 

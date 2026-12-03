@@ -190,7 +190,7 @@ export interface Me extends User {
   birthDate?: string | null;
   /** faixa de idade (ver shared/age.ts); null = ainda não informou */
   ageBand?: 'adult' | 'minor' | null;
-  /** conta de antes da regra de idade: o app pede a data antes de liberar o resto */
+  /** conta de antes da regra de idade: o app pede a data toda vez que abre */
   birthDateRequired?: boolean;
   /** total já apoiado (centavos): decide os acabamentos liberados */
   supportTotal?: number;

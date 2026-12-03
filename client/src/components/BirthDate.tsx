@@ -1,12 +1,12 @@
-// Data de nascimento (ECA Digital, regras em shared/age.ts): o campo do cadastro, a tela que pede a data às contas
+// Data de nascimento (ECA Digital, regras em shared/age.ts): o campo do cadastro, o aviso que pede a data às contas
 // de antes da regra e o resumo em Configurações > Conta.
 import { Cake, ShieldCheck } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageOn, parseBirthDate } from '../../../shared/age.ts';
 import { api } from '../lib/api';
 import type { Me } from '../lib/types';
 import { useApp } from '../store/app';
-import { Button, Input } from './ui';
+import { Button, Input, Modal } from './ui';
 
 const todayIso = () => {
   const d = new Date();
@@ -48,26 +48,46 @@ export function BirthDateInput({ value, onChange }: { value: string; onChange: (
   );
 }
 
+// o aviso aparece no máximo uma vez por abertura do app
+let promptChecked = false;
+
 /**
- * Conta de antes da regra de idade: no lugar do app, só esta tela, até informar a data. Enquanto isso, quem não é
- * amigo não consegue puxar conversa com a conta (o servidor trata como protegida).
+ * Conta de antes da regra de idade: o aviso pedindo a data aparece toda vez que o app abre, até ela informar.
+ * Fechar só adia para a próxima abertura. Até lá a conta segue como antes (ver shared/age.ts).
  */
-export function BirthDateGateScreen() {
-  const me = useApp((s) => s.me)!;
+export function useBirthDatePrompt() {
+  const me = useApp((s) => s.me);
+  const modal = useApp((s) => s.modal);
+  const openModal = useApp((s) => s.openModal);
+  useEffect(() => {
+    if (promptChecked || !me?.birthDateRequired || modal) return;
+    // espera o app terminar de carregar; abre antes do aviso do e-mail (1,5 s)
+    const t = window.setTimeout(() => {
+      const s = useApp.getState();
+      if (promptChecked || !s.me?.birthDateRequired || s.modal) return;
+      promptChecked = true;
+      openModal({ type: 'birthDatePrompt' });
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [me, modal, openModal]);
+}
+
+export function BirthDatePromptModal() {
+  const close = useApp((s) => s.closeModal);
   const setMe = useApp((s) => s.setMe);
-  const logout = useApp((s) => s.logout);
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    // aqui a conta já existe: quem decide a idade é o servidor (abaixo de 13, ele suspende a conta)
+    // a conta já existe: quem decide a idade é o servidor (abaixo de 13, ele suspende a conta)
     if (!parseBirthDate(value)) return setError('Informe uma data de nascimento válida.');
     setError('');
     setLoading(true);
     try {
       setMe(await api.post<Me>('/me/birth-date', { birthDate: value }));
+      close();
     } catch (err) {
       setError((err as Error).message);
       setLoading(false);
@@ -75,33 +95,31 @@ export function BirthDateGateScreen() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center overflow-y-auto p-4">
-      <form onSubmit={submit} className="w-full max-w-md animate-pop-in space-y-5 rounded-3xl border border-line bg-surface-2/80 p-8 shadow-2xl md:p-10">
-        <img src="/brand/concord-logo.png" alt="Concord" className="h-9 w-auto" />
-        <div>
-          <h2 className="flex items-center gap-2 text-2xl font-bold">
-            <Cake size={22} className="text-accent" /> Quando você nasceu?
-          </h2>
-          <p className="mt-2 text-sm text-fg-muted">
-            Oi, @{me.username}! Pela lei brasileira de proteção de crianças e adolescentes na internet (ECA Digital), o Concord
-            precisa saber a idade de cada conta para ligar as proteções certas. Você só informa uma vez.
-          </p>
-        </div>
+    <Modal
+      title="Quando você nasceu?"
+      subtitle="Pela lei brasileira de proteção de crianças e adolescentes na internet (ECA Digital), o Concord precisa saber a idade de cada conta para ligar as proteções certas. Você só informa uma vez."
+      onClose={close}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            Depois
+          </Button>
+          <Button type="submit" form="birth-date-form" loading={loading} disabled={!value}>
+            Salvar
+          </Button>
+        </>
+      }
+    >
+      <form id="birth-date-form" onSubmit={submit} className="space-y-4">
         <BirthDateInput value={value} onChange={setValue} />
         <p className="flex gap-2 rounded-2xl bg-surface-3 px-4 py-3 text-xs text-fg-muted">
           <ShieldCheck size={16} className="shrink-0 text-ok" />
           Guardamos só a data, nada de documento ou foto, e ela não aparece para ninguém. Depois de informada, só a equipe do
-          Concord consegue corrigir.
+          Concord consegue corrigir. Enquanto você não informar, este aviso aparece toda vez que abrir o Concord.
         </p>
         {error && <p className="rounded-2xl bg-danger/10 px-4 py-2.5 text-sm text-red-300">{error}</p>}
-        <Button type="submit" loading={loading} disabled={!value} className="h-11 w-full">
-          Continuar
-        </Button>
-        <button type="button" onClick={() => logout()} className="w-full text-sm font-semibold text-fg-muted hover:text-fg">
-          Sair da conta
-        </button>
       </form>
-    </div>
+    </Modal>
   );
 }
 

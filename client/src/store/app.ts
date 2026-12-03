@@ -42,8 +42,6 @@ export const HOME = '@me';
 
 /** Conta com senha de antes do e-mail obrigatório, ainda sem e-mail confirmado: o app mostra só a tela do e-mail. */
 export const needsEmail = (me: Me | null) => !!me?.emailRequired && !me.email;
-/** Conta de antes da regra de idade, ainda sem data de nascimento (ver components/BirthDate.tsx). */
-export const needsBirthDate = (me: Me | null) => !!me?.birthDateRequired;
 import { toast } from './toast';
 import { FORUM_STATUSES } from '../../../shared/forum.ts';
 import { bindPlazaSocket } from './plaza';
@@ -76,6 +74,7 @@ export type Modal =
   | { type: 'onboarding' }
   | { type: 'whatsNew'; ids: string[] }
   | { type: 'emailPrompt' }
+  | { type: 'birthDatePrompt' }
   | { type: 'mecenas' }
   | { type: 'pranks' }
   | { type: 'contractRenewal' }

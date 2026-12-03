@@ -17,6 +17,7 @@ import { InviteModal } from './InviteModal';
 import { OnboardingModal } from './OnboardingModal';
 import { WhatsNewModal } from './WhatsNewModal';
 import { EmailPromptModal } from '../EmailRecovery';
+import { BirthDatePromptModal } from '../BirthDate';
 import { ServerSettingsModal } from './ServerSettingsModal';
 import { BanModal } from './BanModal';
 import { ReportModal } from './ReportModal';
@@ -103,6 +104,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <WhatsNewModal ids={modal.ids} />;
     case 'emailPrompt':
       return <EmailPromptModal />;
+    case 'birthDatePrompt':
+      return <BirthDatePromptModal />;
     case 'mecenas':
       return <MecenasModal />;
     case 'pranks':

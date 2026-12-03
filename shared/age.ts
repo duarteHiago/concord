@@ -2,7 +2,8 @@
 // nunca documento ou foto. A partir dela, cada conta cai numa faixa:
 //   'adult'  18 anos ou mais
 //   'minor'  13 a 17 anos: proteções ligadas por padrão (quem pode abrir conversa, pedir amizade, chamar atenção)
-//   null     ainda não informou (contas de antes da regra): o app pede a data e, até lá, ninguém de fora puxa conversa
+//   null     ainda não informou (contas de antes da regra): o app pede a data toda vez que abre; até lá a conta
+//            segue como antes, sem as regras de idade (menos com quem já se declarou menor, ver sameBand)
 // Abaixo de 13 anos não dá para ter conta.
 
 export const MIN_AGE = 13;
@@ -36,9 +37,10 @@ export function ageBand(birthDate: string | null | undefined, today = new Date()
 
 /**
  * Pode puxar conversa (DM nova, mensagem numa DM, chamar atenção) com alguém que não é amigo?
- * Só entre pessoas da mesma faixa: adulto com adulto, menor com menor. Quem ainda não informou a idade só fala
- * com amigos. Amizade libera tudo, e o pedido de amizade tem a sua regra (ver friends.ts).
+ * O que se fecha é o contato entre um menor e quem não é menor: adulto, ou conta que ainda não informou a idade
+ * (senão um adulto escaparia da regra só deixando de informar a data). Entre adultos, entre menores e entre contas
+ * sem idade, segue livre. Amizade libera tudo, e o pedido de amizade tem a sua regra (ver friends.ts).
  */
-export const sameBand = (a: AgeBand | null, b: AgeBand | null) => !!a && a === b;
+export const sameBand = (a: AgeBand | null, b: AgeBand | null) => (a === 'minor') === (b === 'minor');
 
 export const UNDERAGE_MESSAGE = `O Concord é para quem tem ${MIN_AGE} anos ou mais.`;

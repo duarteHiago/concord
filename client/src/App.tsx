@@ -32,8 +32,8 @@ import { useWhatsNewPrompt } from './components/modals/WhatsNewModal';
 import { DropClaimModal, DropPage, useClaimAfterLogin, useDrop } from './components/PatchDrop';
 import { VoiceView } from './components/VoiceView';
 import { WelcomeView } from './components/WelcomeView';
-import { HOME, needsBirthDate, needsEmail, useActiveDetail, useApp } from './store/app';
-import { BirthDateGateScreen } from './components/BirthDate';
+import { HOME, needsEmail, useActiveDetail, useApp } from './store/app';
+import { useBirthDatePrompt } from './components/BirthDate';
 import { DmView } from './components/DirectMessages';
 import { MobileBottomNav } from './components/MobileNav';
 import { useMobile } from './lib/mobile';
@@ -162,8 +162,6 @@ function MainApp() {
       ) : me ? (
         needsEmail(me) ? (
           <EmailGateScreen />
-        ) : needsBirthDate(me) ? (
-          <BirthDateGateScreen />
         ) : remote ? (
           // controle remoto da direção (celular): só o painel, sem entrar na call
           <DirectorRemote serverId={remote.serverId} channelId={remote.channelId} />
@@ -219,6 +217,7 @@ function MainApp() {
 
 function Shell() {
   useEmailPrompt();
+  useBirthDatePrompt();
   useWhatsNewPrompt();
   useMecenasReveal();
   useContractRenewal();

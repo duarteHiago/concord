@@ -264,7 +264,7 @@ const meJson = (u: UserRow) => {
     ...userJson(u),
     settings,
     hasRecoveryCode: !!u.recovery_hash,
-    // idade (ver shared/age.ts): a data só a própria pessoa vê; sem ela, o app pede antes de liberar o resto
+    // idade (ver shared/age.ts): a data só a própria pessoa vê; sem ela, o app pede toda vez que abre
     birthDate: u.birth_date ?? null,
     ageBand: u.is_bot ? null : ageBand(u.birth_date),
     birthDateRequired: !u.is_bot && !u.birth_date,
@@ -536,7 +536,7 @@ function signupFields(body: Record<string, unknown> | undefined) {
 
 /**
  * Data de nascimento do cadastro. Abaixo de 13 anos a conta não nasce. Sem a data (app antigo em cache), a conta
- * nasce e o app pede a data logo na entrada (BirthDateGate).
+ * nasce e o app pede a data toda vez que abre (BirthDatePrompt).
  */
 function signupBirthDate(raw: unknown): string | null {
   if (raw === undefined || raw === null || raw === '') return null;

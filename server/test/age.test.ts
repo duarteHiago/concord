@@ -138,10 +138,14 @@ describe('conversa privada entre faixas de idade', () => {
     assert.equal((await m.post(`/dms/${dm.body.id}/messages`, { content: 'oi' })).status, 403);
   });
 
-  it('conta sem idade informada só conversa com amigos', async () => {
-    const [a, old] = [await adult(), await signUp(server, 'semidade', null)];
-    await serverWith(a, old);
-    assert.equal((await a.post('/dms', { userId: old.id })).status, 403);
+  it('conta sem idade informada segue como antes, menos com quem se declarou menor', async () => {
+    const [a, m, old] = [await adult(), await minor(), await signUp(server, 'semidade', null)];
+    await serverWith(a, m, old);
+    assert.equal((await a.post('/dms', { userId: old.id })).status, 200);
+    assert.equal((await old.post('/friends', { userId: a.id })).status, 200);
+    // senão um adulto escaparia da regra só deixando de informar a data
+    assert.equal((await old.post('/dms', { userId: m.id })).status, 403);
+    assert.equal((await m.post('/dms', { userId: old.id })).status, 403);
   });
 });
 
