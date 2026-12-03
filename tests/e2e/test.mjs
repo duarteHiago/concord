@@ -42,8 +42,8 @@ const post = (p, b, t) =>
 
 await waitForApp();
 const rnd = Math.random().toString(36).slice(2, 7);
-const A = await post('/auth/register', { username: `ana${rnd}`, password: '123456', displayName: 'Ana' });
-const B = await post('/auth/register', { username: `bia${rnd}`, password: '123456', displayName: 'Bia' });
+const A = await post('/auth/register', { username: `ana${rnd}`, password: '123456', displayName: 'Ana', birthDate: '1995-04-12' });
+const B = await post('/auth/register', { username: `bia${rnd}`, password: '123456', displayName: 'Bia', birthDate: '1996-09-03' });
 const server = await post('/servers', { name: 'E2E' }, A.token);
 const invite = await post(`/servers/${server.id}/invites`, {}, A.token);
 await post(`/invites/${invite.code}`, {}, B.token);
