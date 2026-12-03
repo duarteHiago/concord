@@ -156,6 +156,9 @@ export function summarize(serverId: string, files = serverFiles(serverId)): Stor
  */
 export const leavingOrder = (files: StoredFile[]) => files.filter(removable).sort((a, b) => a.expiresAt! - b.expiresAt! || a.createdAt - b.createdAt);
 
+/** Tamanho de um corpo de envio (express.raw): só conta se for mesmo um arquivo binário. */
+export const bytesOf = (body: unknown): number => (Buffer.isBuffer(body) ? body.byteLength : 0);
+
 /** Abre espaço para `incoming` bytes novos tirando os mais antigos; se nem assim couber, recusa o envio. */
 export function makeRoom(serverId: string, incoming: number) {
   const files = serverFiles(serverId);

@@ -99,7 +99,7 @@ import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relati
 import { strangersMayTalk } from './age.ts';
 import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireNoUploadsInKids } from './kids.ts';
 import { AVATAR_PRESETS, KIDS_STICKERS, avatarPresetUrl } from '../../shared/cosmetics.ts';
-import { RETENTION_CHOICES, leavingOrder, makeRoom, removeStoredFile, serverFiles, setAttachmentGoneHandler, startStorageCycle, summarize, type StoredFile } from './storage.ts';
+import { RETENTION_CHOICES, bytesOf, leavingOrder, makeRoom, removeStoredFile, serverFiles, setAttachmentGoneHandler, startStorageCycle, summarize, type StoredFile } from './storage.ts';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
@@ -1723,7 +1723,7 @@ api.post('/servers/:id/icon', imageBody, (req, res) => {
   // a permissão vem antes da cota: senão quem nem é do servidor gastava as trocas de ícone dele
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_SERVER);
   if (!serverIconRate(server.id)) fail(429, 'Muitas trocas de ícone em pouco tempo. Espere um pouco.');
-  if (Buffer.isBuffer(req.body)) makeRoom(server.id, req.body.length);
+  makeRoom(server.id, bytesOf(req.body));
   const url = saveImage('icons', server.id, req.body);
   run('UPDATE servers SET icon_url = ? WHERE id = ?', url, server.id);
   removeUpload(server.icon_url);
@@ -3312,7 +3312,7 @@ api.post('/servers/:id/sounds', humansOnly, express.raw({ type: () => true, limi
   const me = uid(res);
   const server = requireServerPerm(req.params.id, me, P.USE_SOUNDBOARD);
   requireNoUploadsInKids(server.id, 'sons próprios');
-  if (Buffer.isBuffer(req.body)) makeRoom(server.id, req.body.length);
+  makeRoom(server.id, bytesOf(req.body));
   const name = str(req.query.name, 'nome do som', 1, 32);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM sounds WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_SOUNDS) fail(400, `A mesa de sons já tem ${MAX_SOUNDS} sons. Apague algum antes.`);
@@ -3453,7 +3453,7 @@ api.post('/servers/:id/stickers', humansOnly, imageBody, (req, res) => {
   const me = uid(res);
   const server = requireMember(req.params.id, me);
   requireNoUploadsInKids(server.id, 'stickers próprios (só os do Concord)');
-  if (Buffer.isBuffer(req.body)) makeRoom(server.id, req.body.length);
+  makeRoom(server.id, bytesOf(req.body));
   const name = str(req.query.name, 'nome do sticker', 1, 32);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM custom_stickers WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_CUSTOM_STICKERS) fail(400, `O servidor já tem ${MAX_CUSTOM_STICKERS} stickers. Apague algum antes.`);

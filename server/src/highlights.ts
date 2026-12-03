@@ -17,7 +17,7 @@ import { emitToServer, emitToUser } from './realtime.ts';
 import { limiter } from './recovery.ts';
 import { trustMask } from './trust.ts';
 import { removeUpload, saveHighlightVideo } from './uploads.ts';
-import { makeRoom } from './storage.ts';
+import { bytesOf, makeRoom } from './storage.ts';
 
 type AuthorFields = Pick<
   UserRow,
@@ -229,7 +229,7 @@ export function registerHighlightRoutes(api: Router, authorJson: AuthorJson) {
     if (info.seconds < 0.5) fail(400, 'O clipe ficou curto demais');
     if (!postRate(me)) fail(429, 'Muitos clipes em pouco tempo. Espere um pouco.');
     // cota do servidor: os anexos e clipes mais antigos saem para caber o novo (ver storage.ts)
-    makeRoom(server.id, body.length);
+    makeRoom(server.id, bytesOf(body));
     const { url, buf } = saveHighlightVideo(me, body);
     const id = randomUUID();
     const t = Date.now();

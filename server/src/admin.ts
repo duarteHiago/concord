@@ -219,7 +219,7 @@ export function registerAdminRoutes(api: Router) {
     const mb = req.body?.quotaMb;
     if (mb !== null && (!Number.isInteger(mb) || mb < 50 || mb > 100_000)) fail(400, 'Cota inválida (de 50 MB a 100 GB)');
     run('UPDATE servers SET storage_quota = ? WHERE id = ?', mb === null ? null : mb * 1024 * 1024, s!.id);
-    console.log(`[portal] cota de "${s!.name}" ${mb === null ? 'voltou para a padrão' : `agora é ${mb} MB`}`);
+    console.log(`[portal] cota do servidor ${s!.id} ${mb === null ? 'voltou para a padrão' : `agora é ${mb} MB`}`);
     res.json(summarize(s!.id));
   });
 
