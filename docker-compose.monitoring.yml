@@ -3,10 +3,18 @@
 # o único acesso de fora é o Grafana, pelo Caddy, com login.
 # Portas pouco comuns de propósito, para não brigar com outros serviços da VPS.
 
+# logs de cada container: até 3 arquivos de 10 MB (sem isso o Docker guarda tudo, para sempre)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
 services:
   prometheus:
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     user: "0"
     command:
@@ -23,6 +31,7 @@ services:
   grafana:
     image: grafana/grafana:11.3.0
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     environment:
       GF_SERVER_HTTP_ADDR: 127.0.0.1
@@ -55,6 +64,7 @@ services:
   node-exporter:
     image: prom/node-exporter:v1.8.2
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     pid: host
     command:
@@ -71,6 +81,7 @@ services:
   docker-exporter:
     image: node:24-alpine
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     command: [node, /app/docker-exporter.mjs]
     environment:
@@ -85,6 +96,7 @@ services:
   blackbox:
     image: prom/blackbox-exporter:v0.25.0
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     cap_add:
       - NET_RAW
