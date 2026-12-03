@@ -10,6 +10,7 @@ import { NOISE_LABEL, NOISE_MODES, canVoiceIsolation, micLevels, preloadDfn, sta
 import { systemReducesMotion } from '../../lib/motion';
 import { CardPreview, StyleTab } from '../modals/StyleTab';
 import { GoogleAccountSection } from '../GoogleLogin';
+import { BirthDateSection } from '../BirthDate';
 import { EmailSection } from '../EmailRecovery';
 import { TwoFactorCodeInput, TwoFactorSection } from '../TwoFactor';
 import { SessionsSection } from '../Sessions';
@@ -1290,6 +1291,7 @@ export function Account() {
       <SessionsSection />
       <GoogleAccountSection />
       <EmailSection />
+      <BirthDateSection />
       <RecoverySection />
       <div className="space-y-3">
         <h3 className="font-semibold">{noPassword ? 'Criar senha' : 'Alterar senha'}</h3>

@@ -17,6 +17,7 @@ import { dropVoice, getVoiceState, leaveServerRoom, liveStats, onlineUserIds, re
 import { removeUpload } from './uploads.ts';
 import { invalidateTrust, trustOf } from './trust.ts';
 import { forgetInAudit } from './audit.ts';
+import { ADULT_AGE, MIN_AGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 
 export function isAdmin(userId: string): boolean {
   if (!config.adminUsers.size) return false;
@@ -99,7 +100,7 @@ interface AdminActionRow {
   created_at: number;
 }
 
-function logAction(adminId: string, target: UserRow, action: 'ban' | 'unban' | 'delete' | 'mecenato_on' | 'mecenato_off', reason: string | null) {
+function logAction(adminId: string, target: UserRow, action: 'ban' | 'unban' | 'delete' | 'mecenato_on' | 'mecenato_off' | 'birth_date', reason: string | null) {
   run(
     'INSERT INTO admin_actions (admin_id, target_id, target_username, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     adminId,
@@ -112,7 +113,7 @@ function logAction(adminId: string, target: UserRow, action: 'ban' | 'unban' | '
 }
 
 /** Tira a conta do ar agora: derruba as sessões (sobe a versão do token e fecha os sockets) e tira das salas. */
-async function kickEverywhere(userId: string) {
+export async function kickEverywhere(userId: string) {
   run('UPDATE users SET token_version = token_version + 1 WHERE id = ?', userId);
   const v = getVoiceState(userId);
   dropVoice(userId, 'Sua conta foi suspensa.');
@@ -185,6 +186,27 @@ export function registerAdminRoutes(api: Router) {
     }
     console.log(`[portal] conta @${target.username} suspensa`);
     res.json({ ok: true, bots: bots.length });
+  });
+
+  /**
+   * Corrigir a data de nascimento (a pessoa só informa uma vez, ver api.ts#/me/birth-date), ou apagar para o app
+   * pedir de novo (birthDate: null). Sempre com motivo. A data não vai para o registro, só a mudança de faixa.
+   */
+  api.post('/admin/users/:id/birth-date', (req, res) => {
+    const me = uid(res);
+    const target = get<UserRow>('SELECT * FROM users WHERE id = ?', req.params.id) ?? fail(404, 'Conta não encontrada');
+    if (target!.is_bot) fail(400, 'Bots não têm idade');
+    const reason = reasonOf(req.body) ?? fail(400, 'Escreva o motivo (fica registrado)');
+    let birthDate: string | null = null;
+    if (req.body?.birthDate !== null) {
+      birthDate = parseBirthDate(req.body?.birthDate) ?? fail(400, 'Data de nascimento inválida');
+      if (ageOn(birthDate!) < MIN_AGE) fail(400, `Abaixo de ${MIN_AGE} anos a conta não pode existir: suspenda em vez de corrigir.`);
+    }
+    const label = (d: string | null | undefined) => (!d ? 'sem data' : ageOn(d) >= ADULT_AGE ? 'adulto' : 'menor');
+    run('UPDATE users SET birth_date = ? WHERE id = ?', birthDate, target!.id);
+    logAction(me, target!, 'birth_date', `${label(target!.birth_date)} → ${label(birthDate)}: ${reason}`);
+    console.log(`[portal] data de nascimento de @${target!.username} corrigida`);
+    res.json({ ok: true });
   });
 
   /** Mecenato de cortesia: libera contratos sem apoio por Pix (testers, gravação dos vídeos). Vale para a equipe também. */
@@ -319,6 +341,8 @@ export function registerAdminRoutes(api: Router) {
         : null,
       // Fator de Confiança (ver trust.ts): a nota, a faixa e o que entrou nela
       trust: trustOf(u.id),
+      // idade informada (ver shared/age.ts): a equipe vê para poder corrigir
+      age: u.is_bot ? null : { birthDate: u.birth_date ?? null, band: ageBand(u.birth_date), years: u.birth_date ? ageOn(u.birth_date) : null },
       reports: {
         against: count("SELECT COUNT(*) AS n FROM reports WHERE target_user_id = ?", u.id),
         confirmed: count("SELECT COUNT(*) AS n FROM reports WHERE target_user_id = ? AND outcome = 'actioned'", u.id),

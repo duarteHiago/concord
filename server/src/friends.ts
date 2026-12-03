@@ -6,6 +6,7 @@ import { all, get, run, tx, type UserRow } from './db.ts';
 import { fail, humansOnly, str, uid } from './http.ts';
 import { emitToUser, refreshPresence } from './realtime.ts';
 import { limiter } from './recovery.ts';
+import { isProtected, strangersMayTalk } from './age.ts';
 
 export type RelationType = 'friend' | 'outgoing' | 'incoming' | 'blocked';
 
@@ -50,6 +51,14 @@ const clearPair = (a: string, b: string) =>
 
 // 20 pedidos por hora: dá para adicionar a galera toda de uma vez, não dá para sair pedindo para todo mundo
 const requestLimit = limiter(20, 60 * 60_000, 'friend-requests');
+// pedidos para contas protegidas (menor ou sem idade) vindos de outra faixa: poucos por dia. Quem sai pedindo
+// amizade para muitos menores é exatamente o padrão do aliciamento.
+const crossBandLimit = limiter(5, 24 * 60 * 60_000, 'friend-requests-protected');
+
+/** Os dois estão num mesmo servidor ou têm um amigo em comum: não é um desconhecido completo. */
+const knowEachOther = (a: string, b: string) =>
+  !!get('SELECT 1 FROM members x JOIN members y ON x.server_id = y.server_id WHERE x.user_id = ? AND y.user_id = ? LIMIT 1', a, b) ||
+  mutualFriends(a, b).length > 0;
 
 type RelationRow = UserRow & { rel_type: RelationType; rel_since: number };
 
@@ -103,6 +112,11 @@ export function registerFriendRoutes(api: Router, userJson: (u: UserRow) => unkn
       return res.json({ type: 'friend', user: userJson(target!) });
     }
     if (!requestLimit(me)) fail(429, 'Você mandou muitos pedidos de amizade. Espere um pouco e tente de novo.');
+    // conta protegida (ver shared/age.ts) só recebe pedido de fora da faixa dela de quem não é um desconhecido completo
+    if (isProtected(other) && !strangersMayTalk(me, other)) {
+      if (!knowEachOther(me, other)) fail(403, 'Essa pessoa só aceita pedidos de amizade de quem está num servidor em comum ou tem amigos em comum.');
+      if (!crossBandLimit(me)) fail(429, 'Você mandou muitos pedidos de amizade hoje. Tente de novo amanhã.');
+    }
     tx(() => {
       setRelation(me, other, 'outgoing');
       setRelation(other, me, 'incoming');

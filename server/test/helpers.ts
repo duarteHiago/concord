@@ -94,11 +94,14 @@ export class Client {
 
 let seq = 0;
 
-/** Cria uma conta nova e devolve a pessoa já logada. */
-export async function signUp(server: TestServer, name = 'pessoa'): Promise<Client> {
+/**
+ * Cria uma conta nova e devolve a pessoa já logada. Nasce adulta (ver shared/age.ts); `birthDate: null` cria a conta
+ * sem data, como as de antes da regra de idade.
+ */
+export async function signUp(server: TestServer, name = 'pessoa', birthDate: string | null = '1990-05-10'): Promise<Client> {
   const c = new Client(server.url);
   const username = `${name}_${process.pid}_${++seq}`;
-  const res = await c.post('/auth/register', { username, password: 'senha-forte-123' });
+  const res = await c.post('/auth/register', { username, password: 'senha-forte-123', ...(birthDate ? { birthDate } : {}) });
   if (res.status !== 200) throw new Error(`cadastro falhou: ${res.status} ${JSON.stringify(res.body)}`);
   c.token = res.body.token;
   c.id = res.body.user.id;

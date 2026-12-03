@@ -10,6 +10,7 @@ import { Captcha } from './Captcha';
 import { ForgotByEmail, useEmailRecovery } from './EmailRecovery';
 import { GoogleButton, GoogleSignupForm } from './GoogleLogin';
 import { TwoFactorStep } from './TwoFactor';
+import { BirthDateInput, birthDateError } from './BirthDate';
 import { Avatar, Button, Input } from './ui';
 
 type Mode = 'login' | 'register' | 'reset' | 'forgot';
@@ -28,6 +29,7 @@ export function AuthScreen() {
   const [displayName, setDisplayName] = useState('');
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [captcha, setCaptcha] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
   // cadastro com e-mail: depois do formulário, a tela do código
@@ -63,11 +65,13 @@ export function AuthScreen() {
     setError('');
     setLoading(true);
     try {
+      const ageError = mode === 'register' ? birthDateError(birthDate) : null;
+      if (ageError) throw new Error(ageError);
       if (mode === 'login') await login(username, password);
       else if (mode === 'register' && emailRequired) {
         if (!emailDomainAllowed(email.trim())) throw new Error(`Use um e-mail do ${EMAIL_PROVIDER_NAMES}.`);
-        setSignup(await api.post<{ signupId: string; email: string }>('/auth/register/start', { username, password, displayName, email: email.trim(), captchaToken: captcha }));
-      } else if (mode === 'register') await register(username, password, displayName, captcha);
+        setSignup(await api.post<{ signupId: string; email: string }>('/auth/register/start', { username, password, displayName, email: email.trim(), captchaToken: captcha, birthDate }));
+      } else if (mode === 'register') await register(username, password, displayName, captcha, birthDate);
       else await resetPassword(username, code, password);
     } catch (err) {
       setError((err as Error).message);
@@ -173,6 +177,7 @@ export function AuthScreen() {
           {mode === 'register' && (
             <Input label="Nome de exibição" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Como os outros vão te ver" />
           )}
+          {mode === 'register' && <BirthDateInput value={birthDate} onChange={setBirthDate} />}
           {mode === 'register' && emailRequired && (
             <Input
               label="E-mail"

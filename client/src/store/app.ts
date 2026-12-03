@@ -42,6 +42,8 @@ export const HOME = '@me';
 
 /** Conta com senha de antes do e-mail obrigatório, ainda sem e-mail confirmado: o app mostra só a tela do e-mail. */
 export const needsEmail = (me: Me | null) => !!me?.emailRequired && !me.email;
+/** Conta de antes da regra de idade, ainda sem data de nascimento (ver components/BirthDate.tsx). */
+export const needsBirthDate = (me: Me | null) => !!me?.birthDateRequired;
 import { toast } from './toast';
 import { FORUM_STATUSES } from '../../../shared/forum.ts';
 import { bindPlazaSocket } from './plaza';
@@ -143,11 +145,11 @@ interface AppState {
   bootstrap: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
-  googleSignupSubmit: (username: string, displayName: string) => Promise<'done' | 'desktop'>;
+  googleSignupSubmit: (username: string, displayName: string, birthDate: string) => Promise<'done' | 'desktop'>;
   /** já tem conta no Concord: entra com usuário e senha e conecta o Google a ela */
   googleSignupLink: (username: string, password: string) => Promise<'done' | 'desktop'>;
   /** cadastro direto (instalação sem e-mail obrigatório) */
-  register: (username: string, password: string, displayName: string, captchaToken: string) => Promise<void>;
+  register: (username: string, password: string, displayName: string, captchaToken: string, birthDate: string) => Promise<void>;
   /** cadastro com e-mail: o código que chegou na caixa de entrada cria a conta */
   registerConfirm: (signupId: string, code: string) => Promise<void>;
   resetPassword: (username: string, code: string, newPassword: string) => Promise<void>;
@@ -565,11 +567,12 @@ export const useApp = create<AppState>((set, get) => {
       startSession(token, await api.get<Me>('/me'));
     },
 
-    googleSignupSubmit: async (username, displayName) => {
+    googleSignupSubmit: async (username, displayName, birthDate) => {
       const res = await api.post<LoginResponse & { desktopRedirect?: string }>('/auth/google/signup', {
         ticket: get().googleSignup,
         username,
         displayName,
+        birthDate,
       });
       set({ googleSignup: null });
       // pedido pelo app desktop: o navegador leva o resultado até o endereço local do app
@@ -632,12 +635,13 @@ export const useApp = create<AppState>((set, get) => {
       }
     },
 
-    register: async (username, password, displayName, captchaToken) => {
+    register: async (username, password, displayName, captchaToken, birthDate) => {
       const { token, user, recoveryCode } = await api.post<{ token: string; user: Me; recoveryCode: string }>('/auth/register', {
         username,
         password,
         displayName,
         captchaToken,
+        birthDate,
       });
       startSession(token, user);
       // mostra o código de recuperação primeiro; um convite pendente abre depois

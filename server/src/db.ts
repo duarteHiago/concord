@@ -671,6 +671,9 @@ addColumn('dm_messages', 'reply_to', 'TEXT');
 // Mecenato de cortesia: a equipe libera contratos para testers sem apoio por Pix (ver contracts.ts)
 addColumn('users', 'mecenato_courtesy', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('contracts', 'courtesy', 'INTEGER NOT NULL DEFAULT 0');
+// Data de nascimento informada pela pessoa ("AAAA-MM-DD", ver shared/age.ts). Só a data: nada de documento ou foto.
+addColumn('users', 'birth_date', 'TEXT');
+addColumn('pending_signups', 'birth_date', 'TEXT');
 // servidores onde os poderes do Mecenas valem (lista de ids em JSON, escolhida por quem propõe). Vazio nos
 // contratos de antes desta regra: valem em todos os servidores em comum (menos o oficial, ver contracts.ts#inScope)
 addColumn('contracts', 'servers', 'TEXT');
@@ -1006,6 +1009,8 @@ export interface UserRow {
   created_at: number;
   /** liberado pela equipe para o Mecenato sem apoio (testers) */
   mecenato_courtesy?: number;
+  /** "AAAA-MM-DD" informada pela pessoa (null = conta de antes da regra, ainda sem a data) */
+  birth_date?: string | null;
 }
 
 export interface AttachmentRow {
