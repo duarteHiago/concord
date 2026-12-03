@@ -11,6 +11,7 @@ import { systemReducesMotion } from '../../lib/motion';
 import { CardPreview, StyleTab } from '../modals/StyleTab';
 import { GoogleAccountSection } from '../GoogleLogin';
 import { BirthDateSection, GuardianSection } from '../BirthDate';
+import { AvatarGallery } from '../AvatarGallery';
 import { EmailSection } from '../EmailRecovery';
 import { TwoFactorCodeInput, TwoFactorSection } from '../TwoFactor';
 import { SessionsSection } from '../Sessions';
@@ -70,7 +71,12 @@ export function MyProfile() {
     setUploadingBanner(false);
   }
 
+  // quem tem menos de 18 escolhe a foto na galeria pronta (o servidor não aceita imagem enviada)
+  const minor = me.ageBand === 'minor';
+  const [gallery, setGallery] = useState(false);
+
   async function changeAvatar() {
+    if (minor) return setGallery((g) => !g);
     const file = await pickImage();
     if (!file) return;
     setUploading(true);
@@ -111,9 +117,16 @@ export function MyProfile() {
               <Button variant="secondary" className="h-9 px-4" onClick={changeAvatar} loading={uploading}>
                 Trocar foto
               </Button>
-              <Button variant="secondary" className="h-9 px-4" onClick={changeBanner} loading={uploadingBanner} title="Faixa larga (3:1); GIF animado vale">
-                {me.bannerUrl ? 'Trocar capa' : 'Adicionar capa'}
-              </Button>
+              {!minor && (
+                <Button variant="secondary" className="h-9 px-4" onClick={changeBanner} loading={uploadingBanner} title="Faixa larga (3:1); GIF animado vale">
+                  {me.bannerUrl ? 'Trocar capa' : 'Adicionar capa'}
+                </Button>
+              )}
+              {!minor && (
+                <Button variant="ghost" className="h-9 px-3" onClick={() => setGallery((g) => !g)}>
+                  Fotos prontas
+                </Button>
+              )}
               {me.avatarUrl && (
                 <Button variant="ghost" className="h-9 px-3" onClick={() => void api.del<Me>('/me/avatar').then(setMe, toast.error)}>
                   Tirar foto
@@ -126,6 +139,17 @@ export function MyProfile() {
               )}
             </div>
           </div>
+          {(gallery || minor) && (
+            <div className="space-y-2">
+              {minor && (
+                <p className="text-xs text-fg-muted">
+                  Para a sua segurança, quem tem menos de 18 anos escolhe a foto aqui, sem enviar imagem. A capa fica com a cor que você escolher em
+                  "Cores quando não tem foto ou capa".
+                </p>
+              )}
+              <AvatarGallery onDone={() => setGallery(false)} />
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Nome de exibição" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} />
             <Input label="Status" value={customStatus} maxLength={80} placeholder="Ex.: volto às 22h" onChange={(e) => setCustomStatus(e.target.value)} />

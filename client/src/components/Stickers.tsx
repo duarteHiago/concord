@@ -1,6 +1,6 @@
 import { Eye, EyeOff, RotateCcw, RotateCw, Sparkles, Sticker, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { PRESET_STICKERS, STICKER_FINISHES, type StickerFinish } from '../../../shared/cosmetics.ts';
+import { KIDS_STICKERS, PRESET_STICKERS, STICKER_FINISHES, type StickerFinish } from '../../../shared/cosmetics.ts';
 import { P, has } from '../../../shared/permissions.ts';
 import { api } from '../lib/api';
 import { STICKER_NAMES, presetStickerUrl } from '../lib/stickerArt';
@@ -328,7 +328,8 @@ export function StickerButton({ channel }: { channel: Channel }) {
               {(
                 [
                   ['preset', 'Coleção'],
-                  ['server', 'Do servidor'],
+                  // servidor só para adolescentes: só os stickers do Concord (ninguém envia os seus)
+                  ...(detail?.server.kids ? [] : ([['server', 'Do servidor']] as const)),
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -368,7 +369,7 @@ export function StickerButton({ channel }: { channel: Channel }) {
 
           <div className="grid max-h-[300px] grid-cols-4 gap-2 overflow-y-auto p-1 sm:grid-cols-5">
             {tab === 'preset' &&
-              PRESET_STICKERS.map((id) => (
+              (detail?.server.kids ? KIDS_STICKERS : PRESET_STICKERS).map((id) => (
                 <button
                   key={id}
                   disabled={!canPlace}

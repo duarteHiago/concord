@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#ffadad"/><g transform="translate(22 22) scale(0.78)">
+    <polygon points="100.0,24.0 117.1,44.2 142.0,35.3 146.7,61.3 172.7,66.0 163.8,90.9 184.0,108.0 163.8,125.1 172.7,150.0 146.7,154.7 142.0,180.7 117.1,171.8 100.0,192.0 82.9,171.8 58.0,180.7 53.3,154.7 27.3,150.0 36.2,125.1 16.0,108.0 36.2,90.9 27.3,66.0 53.3,61.3 58.0,35.3 82.9,44.2" fill="#ffcf3f" stroke="#1a1024" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="100" cy="108" r="56" fill="#ffb703" stroke="#1a1024" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="100" cy="108" r="44" fill="#ffd23f" stroke="#1a1024" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M70 58l12-28 18 20 18-20 12 28z" fill="#ffd23f" stroke="#1a1024" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="82" cy="30" r="5" fill="#ff3b4e" stroke="#1a1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="118" cy="30" r="5" fill="#ff3b4e" stroke="#1a1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="100" y="126" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="44" text-anchor="middle" letter-spacing="1" fill="#fff" stroke="#1a1024" stroke-width="7.9" paint-order="stroke" stroke-linejoin="round" transform="rotate(0 100 126)">MVP</text>
+    <path d="M66 92c6-16 18-24 30-26-12 8-18 16-22 30z" fill="#fff" opacity="0.6"/></g></svg>

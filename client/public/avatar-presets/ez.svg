@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#ffc6ff"/><g transform="translate(22 22) scale(0.78)">
+    <circle cx="100" cy="92" r="78" fill="#ffd23f" stroke="#1a1024" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M30 76h140v10c-4 0-6 4-8 10-4 14-12 20-28 20s-22-10-26-24h-16c-4 14-10 24-26 24s-24-6-28-20c-2-6-4-10-8-10z" fill="#1a1024"/>
+    <path d="M50 82c2-6 10-8 18-6-8 4-12 8-14 14z" fill="#fff" opacity="0.8"/><path d="M114 82c2-6 10-8 18-6-8 4-12 8-14 14z" fill="#fff" opacity="0.8"/>
+    <path d="M66 132q34 22 70-6" fill="none" stroke="#1a1024" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="100" y="194" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="50" text-anchor="middle" letter-spacing="4" fill="#fff" stroke="#1a1024" stroke-width="9.0" paint-order="stroke" stroke-linejoin="round" transform="rotate(-8 100 194)">EZ</text></g></svg>
