@@ -1,6 +1,6 @@
 // Anexos nas conversas (canais, chat da call e DMs): o arquivo sobe assim que é escolhido e só
 // aparece para alguém quando a mensagem é enviada junto com ele.
-import { Download, FileText, Paperclip, X } from 'lucide-react';
+import { Download, FileText, FileX, Paperclip, X } from 'lucide-react';
 import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { getToken } from '../lib/api';
 import type { Attachment } from '../lib/types';
@@ -170,7 +170,17 @@ export function MessageAttachments({ items }: { items: Attachment[] | undefined 
   return (
     <div className="mt-1.5 flex flex-col items-start gap-1.5">
       {items.map((a) =>
-        a.image ? (
+        a.expired ? (
+          <span key={a.id} className="flex w-72 max-w-full items-center gap-3 rounded-2xl bg-surface-3/60 p-3 text-fg-muted ring-1 ring-line">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-4">
+              <FileX size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{a.name}</span>
+              <span className="block text-xs">O arquivo expirou e saiu do servidor.</span>
+            </span>
+          </span>
+        ) : a.image ? (
           <button key={a.id} onClick={() => openModal({ type: 'image', src: a.url, alt: a.name })} className="block overflow-hidden rounded-2xl">
             <img src={a.url} alt={a.name} loading="lazy" className="max-h-72 max-w-full rounded-2xl object-contain" />
           </button>

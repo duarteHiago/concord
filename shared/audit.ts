@@ -58,6 +58,8 @@ export const AUDIT_ACTIONS = {
   forum_reply_delete: { group: 'messages', verb: 'apagou uma resposta de' },
   highlight_delete: { group: 'messages', verb: 'apagou um clipe de' },
   highlight_comment_delete: { group: 'messages', verb: 'apagou um comentário de clipe de' },
+  // espaço do servidor (ver server/src/storage.ts)
+  file_remove: { group: 'content', verb: 'liberou espaço apagando o arquivo' },
 
   invite_create: { group: 'invites', verb: 'criou o convite' },
   invite_delete: { group: 'invites', verb: 'apagou o convite' },
@@ -93,7 +95,7 @@ export interface AuditChange {
   removed?: string[];
 }
 
-export type AuditTargetType = 'server' | 'channel' | 'category' | 'role' | 'user' | 'invite' | 'sound' | 'sticker' | 'patch' | 'webhook';
+export type AuditTargetType = 'server' | 'channel' | 'category' | 'role' | 'user' | 'invite' | 'sound' | 'sticker' | 'patch' | 'webhook' | 'file';
 
 /** Uma entrada como a API devolve. */
 export interface AuditEntry {

@@ -99,6 +99,7 @@ import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relati
 import { strangersMayTalk } from './age.ts';
 import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireNoUploadsInKids } from './kids.ts';
 import { AVATAR_PRESETS, KIDS_STICKERS, avatarPresetUrl } from '../../shared/cosmetics.ts';
+import { RETENTION_CHOICES, leavingOrder, makeRoom, removeStoredFile, serverFiles, setAttachmentGoneHandler, startStorageCycle, summarize, type StoredFile } from './storage.ts';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
@@ -1722,6 +1723,7 @@ api.post('/servers/:id/icon', imageBody, (req, res) => {
   // a permissão vem antes da cota: senão quem nem é do servidor gastava as trocas de ícone dele
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_SERVER);
   if (!serverIconRate(server.id)) fail(429, 'Muitas trocas de ícone em pouco tempo. Espere um pouco.');
+  if (Buffer.isBuffer(req.body)) makeRoom(server.id, req.body.length);
   const url = saveImage('icons', server.id, req.body);
   run('UPDATE servers SET icon_url = ? WHERE id = ?', url, server.id);
   removeUpload(server.icon_url);
@@ -2705,6 +2707,8 @@ interface AttachmentJson {
   size: number;
   url: string;
   image: boolean;
+  /** saiu pelo prazo ou pela cota do servidor (ver storage.ts): a mensagem fica, sem o arquivo */
+  expired?: boolean;
 }
 const attachmentJson = (a: AttachmentRow): AttachmentJson => ({ id: a.id, name: a.name, size: a.size, url: a.url, image: !!a.image });
 /** O anexo como vai para o app: o banco guarda o link puro, quem vê a mensagem recebe o link assinado. */
@@ -2766,6 +2770,7 @@ async function deliverWebhookMessage(channel: ChannelRow, authorId: string, cont
   // servidor baixinho: o que chega de fora segue as mesmas regras do chat
   requireKidsText(channel.server_id, content);
   if (files.length) requireNoUploadsInKids(channel.server_id, 'imagens nem arquivos');
+  if (files.length) makeRoom(channel.server_id, files.reduce((n, f) => n + f.buf.length, 0));
   const id = randomUUID();
   const rows: AttachmentRow[] = files.map((f) => {
     const name = cleanFileName(f.name);
@@ -2842,6 +2847,8 @@ api.post('/channels/:id/messages', async (req, res) => {
   if (files.length) requireNoUploadsInKids(channel.server_id, 'imagens nem arquivos');
   const content = messageContent(req.body?.content, files.length > 0);
   requireKidsText(channel.server_id, content);
+  // cota do servidor: os anexos mais antigos saem para caber os novos (ver storage.ts)
+  if (files.length) makeRoom(channel.server_id, files.reduce((n, f) => n + f.size, 0));
   const replyTo = replyTarget(req.body?.replyTo, 'messages', 'channel_id', channel.id);
   // resposta numa thread: só aparece dentro dela, a não ser com "também enviar para o canal"
   const root = req.body?.threadId ? threadRoot(req.body.threadId, channel.id) : null;
@@ -3305,6 +3312,7 @@ api.post('/servers/:id/sounds', humansOnly, express.raw({ type: () => true, limi
   const me = uid(res);
   const server = requireServerPerm(req.params.id, me, P.USE_SOUNDBOARD);
   requireNoUploadsInKids(server.id, 'sons próprios');
+  if (Buffer.isBuffer(req.body)) makeRoom(server.id, req.body.length);
   const name = str(req.query.name, 'nome do som', 1, 32);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM sounds WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_SOUNDS) fail(400, `A mesa de sons já tem ${MAX_SOUNDS} sons. Apague algum antes.`);
@@ -3445,6 +3453,7 @@ api.post('/servers/:id/stickers', humansOnly, imageBody, (req, res) => {
   const me = uid(res);
   const server = requireMember(req.params.id, me);
   requireNoUploadsInKids(server.id, 'stickers próprios (só os do Concord)');
+  if (Buffer.isBuffer(req.body)) makeRoom(server.id, req.body.length);
   const name = str(req.query.name, 'nome do sticker', 1, 32);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM custom_stickers WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_CUSTOM_STICKERS) fail(400, `O servidor já tem ${MAX_CUSTOM_STICKERS} stickers. Apague algum antes.`);
@@ -4124,6 +4133,64 @@ registerThreadRoutes(api);
 registerPushRoutes(api);
 registerWebhookRoutes(api);
 registerFriendRoutes(api, userJson);
+
+// ---- Espaço do servidor (ver storage.ts)
+
+// anexo que saiu pelo prazo ou pela cota: quem está com o canal aberto vê o aviso no lugar do arquivo
+setAttachmentGoneHandler((messageId) => {
+  const row = get<MessageWithAuthor>(`${MESSAGE_SELECT} WHERE m.id = ?`, messageId);
+  if (!row) return;
+  const channel = get<ChannelRow>('SELECT * FROM channels WHERE id = ?', row.channel_id);
+  if (channel) void emitToChannel(channel, 'message:update', messageJson(row));
+});
+startStorageCycle();
+
+const storedFileJson = (f: StoredFile) => ({
+  kind: f.kind,
+  id: f.id,
+  name: f.name,
+  size: f.size,
+  createdAt: f.createdAt,
+  expiresAt: f.expiresAt,
+  channelId: f.channelId ?? null,
+  messageId: f.messageId ?? null,
+  author: f.authorId ? (get<{ display_name: string }>('SELECT display_name FROM users WHERE id = ?', f.authorId)?.display_name ?? null) : null,
+});
+
+/** O que ocupa o espaço do servidor e o que vai sair (só quem gerencia o servidor). */
+api.get('/servers/:id/storage', (req, res) => {
+  const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_SERVER);
+  const files = serverFiles(server.id);
+  res.json({
+    ...summarize(server.id, files),
+    // os próximos a sair: pelo prazo, ou primeiro se a cota encher
+    leaving: leavingOrder(files).slice(0, 30).map(storedFileJson),
+    largest: [...files].sort((a, b) => b.size - a.size).slice(0, 20).map(storedFileJson),
+  });
+});
+
+/** O dono encurta (ou volta ao padrão) o prazo dos anexos e clipes. */
+api.patch('/servers/:id/storage', (req, res) => {
+  const me = uid(res);
+  const server = requireServerPerm(req.params.id, me, P.MANAGE_SERVER);
+  const days = req.body?.retentionDays;
+  if (!(RETENTION_CHOICES as readonly number[]).includes(days) || days > config.storage.retentionDays) fail(400, 'Prazo inválido');
+  const before = server.retention_days ?? config.storage.retentionDays;
+  run('UPDATE servers SET retention_days = ? WHERE id = ?', days === config.storage.retentionDays ? null : days, server.id);
+  audit(server.id, me, 'server_update', { changes: change('Prazo dos anexos e clipes', `${before} dias`, `${days} dias`) });
+  res.json(summarize(server.id));
+});
+
+/** Tirar agora um anexo ou clipe (para liberar espaço). A mensagem fica, com o aviso de arquivo removido. */
+api.delete('/servers/:id/storage/:kind/:fileId', (req, res) => {
+  const me = uid(res);
+  const server = requireServerPerm(req.params.id, me, P.MANAGE_MESSAGES);
+  if (req.params.kind !== 'attachment' && req.params.kind !== 'clip') fail(400, 'Só anexos e clipes saem por aqui');
+  const f = serverFiles(server.id).find((x) => x.kind === req.params.kind && x.id === req.params.fileId) ?? fail(404, 'Arquivo não encontrado');
+  removeStoredFile(f!);
+  audit(server.id, me, 'file_remove', { target: { type: 'file', id: f!.id, name: f!.name } });
+  res.json(summarize(server.id));
+});
 registerKidsRoutes(api, {
   removeMember,
   meChanged: (id) => {

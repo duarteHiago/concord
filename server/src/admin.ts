@@ -18,6 +18,7 @@ import { removeUpload } from './uploads.ts';
 import { invalidateTrust, trustOf } from './trust.ts';
 import { forgetInAudit } from './audit.ts';
 import { sweepKids } from './kids.ts';
+import { summarize } from './storage.ts';
 import { ADULT_AGE, MIN_AGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 
 export function isAdmin(userId: string): boolean {
@@ -210,6 +211,16 @@ export function registerAdminRoutes(api: Router) {
     logAction(me, target!, 'birth_date', `${label(target!.birth_date)} → ${label(birthDate)}: ${reason}`);
     console.log(`[portal] data de nascimento de @${target!.username} corrigida`);
     res.json({ ok: true });
+  });
+
+  /** A equipe dá mais (ou menos) espaço a um servidor; null volta para a cota padrão. */
+  api.put('/admin/servers/:id/storage', (req, res) => {
+    const s = get<{ id: string; name: string }>('SELECT id, name FROM servers WHERE id = ?', req.params.id) ?? fail(404, 'Servidor não encontrado');
+    const mb = req.body?.quotaMb;
+    if (mb !== null && (!Number.isInteger(mb) || mb < 50 || mb > 100_000)) fail(400, 'Cota inválida (de 50 MB a 100 GB)');
+    run('UPDATE servers SET storage_quota = ? WHERE id = ?', mb === null ? null : mb * 1024 * 1024, s!.id);
+    console.log(`[portal] cota de "${s!.name}" ${mb === null ? 'voltou para a padrão' : `agora é ${mb} MB`}`);
+    res.json(summarize(s!.id));
   });
 
   /** Mecenato de cortesia: libera contratos sem apoio por Pix (testers, gravação dos vídeos). Vale para a equipe também. */
@@ -427,6 +438,8 @@ export function registerAdminRoutes(api: Router) {
       createdAt: s.created_at,
       ownerId: s.owner_id,
       messages: count('SELECT COUNT(*) AS n FROM messages m JOIN channels c ON c.id = m.channel_id WHERE c.server_id = ?', s.id),
+      // espaço (ver storage.ts): quanto usa, a cota e se ela foi dada pela equipe
+      storage: { ...summarize(s.id), custom: get<{ storage_quota: number | null }>('SELECT storage_quota FROM servers WHERE id = ?', s.id)?.storage_quota != null },
       roles: roles.map((r) => ({
         id: r.id,
         name: r.name,
