@@ -96,8 +96,8 @@ import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts'
 import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from './threads.ts';
 import { registerPublicWebhookRoutes, registerWebhookRoutes, type WebhookFile } from './webhooks.ts';
 import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relationOf } from './friends.ts';
-import { strangersMayTalk } from './age.ts';
-import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireKidsTextAlways, requireNoUploadsInKids } from './kids.ts';
+import { isProtected, strangersMayTalk } from './age.ts';
+import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireKidsTextAlways, requireMinorDmText, requireNoUploadsInKids } from './kids.ts';
 import { AVATAR_PRESETS, KIDS_STICKERS, avatarPresetUrl } from '../../shared/cosmetics.ts';
 import { RETENTION_CHOICES, bytesOf, leavingOrder, makeRoom, removeStoredFile, serverFiles, setAttachmentGoneHandler, startStorageCycle, summarize, type StoredFile } from './storage.ts';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
@@ -1436,7 +1436,8 @@ function cleanPatch(p: Record<string, unknown>, me: string): Patch {
     fg: pick(p?.fg, '#ffffff'),
     icon: typeof p?.icon === 'string' ? [...p.icon].slice(0, 4).join('') : '',
     text: typeof p?.text === 'string' ? p.text.trim().slice(0, 14) : '',
-    ...(patchImageAllowed(p?.image, me) ? { image: p.image as string } : {}),
+    // quem tem menos de 18 não põe imagem no patch (nem a de um presente ou de um servidor): fica texto e emoji
+    ...(!isProtected(me) && patchImageAllowed(p?.image, me) ? { image: p.image as string } : {}),
     ...artFields(p),
     ...(typeof p?.drop === 'string' && get('SELECT 1 FROM patch_claims WHERE drop_id = ? AND user_id = ?', p.drop, me) ? { drop: p.drop } : {}),
   };
@@ -3890,6 +3891,7 @@ function insertDmMessage(
   if (blockedBetween(me, other)) fail(403, 'Não é possível mandar mensagens para essa pessoa.');
   // conversa aberta antes da regra de idade (ou amizade desfeita depois): segue a mesma regra de abrir
   if (!areFriends(me, other) && !strangersMayTalk(me, other)) fail(403, ONLY_FRIENDS);
+  if (kind === 'text') requireMinorDmText(me, other, content);
   const id = randomUUID();
   const at = now();
   run(
@@ -3971,7 +3973,9 @@ api.patch('/dm-messages/:id', (req, res) => {
   );
   if (!row || row.author_id !== me || row.kind !== 'text') fail(404, 'Mensagem não encontrada');
   const dm = requireDm(row!.dm_id, me);
-  run('UPDATE dm_messages SET content = ?, edited_at = ? WHERE id = ?', messageContent(req.body?.content, !!row!.attachments), now(), req.params.id);
+  const content = messageContent(req.body?.content, !!row!.attachments);
+  requireMinorDmText(me, otherOf(dm, me), content);
+  run('UPDATE dm_messages SET content = ?, edited_at = ? WHERE id = ?', content, now(), req.params.id);
   const msg = messageJson(get<MessageWithAuthor>(`${DM_SELECT} WHERE m.id = ?`, req.params.id)!);
   deliverDm(dm, 'dm:update', msg);
   res.json(msg);
@@ -4119,6 +4123,7 @@ api.delete('/me/drops/:code', (req, res) => {
 api.post('/drops/:code/claim', humansOnly, (req, res) => {
   const me = uid(res);
   const drop = findDrop(req.params.code) ?? fail(404, 'Este link de presente não existe');
+  if (isProtected(me) && claimedPatch(drop).image) fail(403, 'Quem tem menos de 18 anos não recebe patches com imagem.');
   if (!get('SELECT 1 FROM patch_claims WHERE drop_id = ? AND user_id = ?', drop.id, me)) {
     if (!dropValid(drop)) fail(410, drop.max_uses && drop.uses >= drop.max_uses ? 'Os resgates deste patch acabaram' : 'Este link de presente expirou');
     tx(() => {

@@ -15,6 +15,8 @@ import { all, get, run, type UserRow } from './db.ts';
 import { fail, humansOnly, str, uid } from './http.ts';
 import { isEmail, mailEnabled, maskEmail, sendGuardianJoined, sendGuardianRequest } from './mail.ts';
 import { setCameraBlocked } from './livekit.ts';
+import { isProtected } from './age.ts';
+import { removeUpload } from './uploads.ts';
 import { clientIp, limiter } from './recovery.ts';
 
 /** Abaixo desta idade, servidor baixinho só com responsável confirmado. */
@@ -77,6 +79,50 @@ export function requireKidsTextAlways(...texts: unknown[]) {
 /** Nada enviado pelas pessoas (imagem, arquivo, som, sticker próprio): só o que é do Concord. */
 export function requireNoUploadsInKids(serverId: string, what: string) {
   if (isKidsServer(serverId)) fail(403, `Nos servidores só para adolescentes não dá para mandar ${what}.`);
+}
+
+/**
+ * Conversa privada com quem tem menos de 18 anos (entre menores, ou com um amigo adulto): o mesmo filtro do
+ * servidor baixinho, para que ninguém leve o adolescente para outro app, link ou telefone.
+ */
+export function requireMinorDmText(a: string, b: string, text: unknown) {
+  if (typeof text !== 'string' || !text || (!isProtected(a) && !isProtected(b))) return;
+  const problem = kidsTextProblem(text);
+  if (problem) fail(400, problem);
+}
+
+/**
+ * Imagens enviadas por outras pessoas (ou de antes da regra) não ficam no perfil de quem é menor: o fundo do mini
+ * perfil e a imagem dos patches saem. Roda na varredura, e por isso vale também para quem a equipe corrigiu a data.
+ */
+export function stripMinorProfileImages() {
+  const rows = all<{ id: string; birth_date: string; profile_style: string }>(
+    "SELECT id, birth_date, profile_style FROM users WHERE is_bot = 0 AND birth_date IS NOT NULL AND (profile_style LIKE '%cardBg%' OR profile_style LIKE '%\"image\"%')",
+  );
+  for (const u of rows) {
+    if (ageBand(u.birth_date) !== 'minor') continue;
+    let style: { cardBg?: string | null; patches?: { image?: string }[] };
+    try {
+      style = JSON.parse(u.profile_style || '{}');
+    } catch {
+      continue;
+    }
+    let dirty = false;
+    if (style.cardBg) {
+      removeUpload(style.cardBg);
+      style.cardBg = null;
+      dirty = true;
+    }
+    for (const p of Array.isArray(style.patches) ? style.patches : []) {
+      if (p && typeof p === 'object' && p.image) {
+        delete p.image;
+        dirty = true;
+      }
+    }
+    if (!dirty) continue;
+    run('UPDATE users SET profile_style = ? WHERE id = ?', JSON.stringify(style), u.id);
+    changed?.(u.id);
+  }
 }
 
 /** Quem tem menos de 18 anos escolhe a foto e a capa numa galeria pronta, sem enviar imagem própria. */
@@ -207,6 +253,7 @@ let changed: ((userId: string) => void) | null = null;
  * servidor deixa de ser baixinho (não tem mais adolescente nenhum dentro).
  */
 export function sweepKids() {
+  stripMinorProfileImages();
   if (!removeMember) return;
   for (const s of all<{ id: string; owner_id: string; name: string }>('SELECT id, owner_id, name FROM servers WHERE kids = 1')) {
     const members = all<{ user_id: string }>('SELECT user_id FROM members WHERE server_id = ? ORDER BY joined_at', s.id);

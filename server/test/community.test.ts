@@ -34,4 +34,15 @@ describe('conta nova entra no servidor da comunidade', () => {
       [communityId],
     );
   });
+
+  it('estar só nela não conta como servidor em comum para pedir amizade a um menor', async () => {
+    const adulto = await signUp(server, 'adulto', '1990-05-10');
+    const menor = await signUp(server, 'menor', `${new Date().getFullYear() - 15}-01-01`);
+    assert.equal((await adulto.post('/friends', { username: menor.username })).status, 403);
+    // num servidor de verdade em comum, o pedido chega
+    const sid = (await adulto.post('/servers', { name: 'Clube' })).body.id as string;
+    const invite = (await adulto.post(`/servers/${sid}/invites`, {})).body.code as string;
+    assert.equal((await menor.post(`/invites/${invite}`)).status, 200);
+    assert.equal((await adulto.post('/friends', { username: menor.username })).status, 200);
+  });
 });

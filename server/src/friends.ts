@@ -2,6 +2,7 @@
 // Cada pessoa tem a sua visão da relação, uma linha por lado: 'friend', 'outgoing' (eu pedi), 'incoming'
 // (me pediram) ou 'blocked' (eu bloqueei). O bloqueio é de um lado só: quem foi bloqueado não fica sabendo.
 import type { Router } from 'express';
+import { config } from './config.ts';
 import { all, get, run, tx, type UserRow } from './db.ts';
 import { fail, humansOnly, str, uid } from './http.ts';
 import { emitToUser, refreshPresence } from './realtime.ts';
@@ -56,9 +57,23 @@ const requestLimit = limiter(20, 60 * 60_000, 'friend-requests');
 const crossBandLimit = limiter(5, 24 * 60 * 60_000, 'friend-requests-protected');
 
 /** Os dois estão num mesmo servidor ou têm um amigo em comum: não é um desconhecido completo. */
-const knowEachOther = (a: string, b: string) =>
-  !!get('SELECT 1 FROM members x JOIN members y ON x.server_id = y.server_id WHERE x.user_id = ? AND y.user_id = ? LIMIT 1', a, b) ||
-  mutualFriends(a, b).length > 0;
+/**
+ * Um servidor em comum ou um amigo em comum. O servidor da comunidade não conta: toda conta nova entra nele sozinha
+ * (ver api.ts#joinCommunity), e aí todo adulto "conheceria" todo menor.
+ */
+const knowEachOther = (a: string, b: string) => {
+  const community = config.communityInvite
+    ? (get<{ server_id: string }>('SELECT server_id FROM invites WHERE code = ?', config.communityInvite)?.server_id ?? '')
+    : '';
+  return (
+    !!get(
+      'SELECT 1 FROM members x JOIN members y ON x.server_id = y.server_id WHERE x.user_id = ? AND y.user_id = ? AND x.server_id != ? LIMIT 1',
+      a,
+      b,
+      community,
+    ) || mutualFriends(a, b).length > 0
+  );
+};
 
 type RelationRow = UserRow & { rel_type: RelationType; rel_since: number };
 

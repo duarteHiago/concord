@@ -352,3 +352,68 @@ describe('Mecenato é só para maiores de 18', () => {
     assert.equal((await t.post('/contracts', { ...terms, username: a.username, serverIds: [own] })).status, 403);
   });
 });
+
+describe('conversa privada com menor', () => {
+  it('passa pelo filtro do baixinho, também na edição; entre adultos nada muda', async () => {
+    const t1 = await teen();
+    const t2 = await teen();
+    const sid = (await t1.post('/servers', { name: 'Escola' })).body.id as string;
+    await t2.post(`/invites/${(await t1.post(`/servers/${sid}/invites`, {})).body.code}`);
+    const dm = (await t1.post('/dms', { userId: t2.id })).body.id as string;
+    assert.equal((await t1.post(`/dms/${dm}/messages`, { content: 'me chama no zap 11 98765 4321' })).status, 400);
+    const ok = await t1.post(`/dms/${dm}/messages`, { content: 'bora jogar?' });
+    assert.equal(ok.status, 200);
+    assert.equal((await t1.patch(`/dm-messages/${ok.body.id}`, { content: 'entra em site.com' })).status, 400);
+    const [a1, a2] = [await adult(), await adult()];
+    const s2 = (await a1.post('/servers', { name: 'Trampo' })).body.id as string;
+    await a2.post(`/invites/${(await a1.post(`/servers/${s2}/invites`, {})).body.code}`);
+    const dm2 = (await a1.post('/dms', { userId: a2.id })).body.id as string;
+    assert.equal((await a1.post(`/dms/${dm2}/messages`, { content: 'olha site.com' })).status, 200);
+  });
+});
+
+describe('patch com imagem e menor', () => {
+  it('menor não resgata presente com imagem nem põe imagem de servidor no perfil', async () => {
+    const a = await adult();
+    const t = await teen();
+    const sid = (await a.post('/servers', { name: 'Guilda' })).body.id as string;
+    await t.post(`/invites/${(await a.post(`/servers/${sid}/invites`, {})).body.code}`);
+    const img = (await upload(a, '/me/patch-image')) as { status: number; body: { url?: string } | null };
+    assert.equal(img.status, 200);
+    const patch = { id: 'logo', shape: 'circle', bg: '#000000', border: '#ffffff', fg: '#ffffff', text: 'Guilda', image: img.body!.url };
+    // patch do servidor com a imagem do adulto
+    assert.equal((await a.post(`/servers/${sid}/patches`, { patch })).status, 200);
+    const saved = await t.patch('/me/style', { patches: [patch] });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.patches[0].image, undefined);
+    // presente com imagem
+    assert.equal((await a.patch('/me/style', { patches: [patch] })).status, 200);
+    const drop = await a.post('/me/drops', { serverId: sid, patchId: 'logo' });
+    assert.equal(drop.status, 200, JSON.stringify(drop.body));
+    assert.equal((await t.post(`/drops/${drop.body.code}/claim`)).status, 403);
+    assert.equal((await (await adult()).post(`/drops/${drop.body.code}/claim`)).status, 200);
+  });
+});
+
+describe('a equipe corrige a data de um adulto para menor', () => {
+  it('as imagens enviadas saem do perfil e o contrato de Mecenato acaba', async () => {
+    const [a, b] = [await adult(), await adult()];
+    for (const c of [a, b]) await equipe.post(`/admin/users/${c.id}/mecenato`, { on: true });
+    assert.equal((await upload(b, '/me/card-bg')).status, 200);
+    const img = (await upload(b, '/me/patch-image')) as { body: { url?: string } | null };
+    const patch = { id: 'p1', shape: 'circle', bg: '#000000', border: '#ffffff', fg: '#ffffff', text: 'Eu', image: img.body!.url };
+    assert.equal((await b.patch('/me/style', { patches: [patch] })).body.patches[0].image, img.body!.url);
+    const sid = (await a.post('/servers', { name: 'Contrato' })).body.id as string;
+    const terms = { durationDays: 7, cooldownHours: 1, tieClause: false, acceptTerms: true };
+    const c = await a.post('/contracts', { ...terms, username: b.username, serverIds: [sid] });
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+    assert.equal((await b.post(`/contracts/${c.body.id}/accept`, { acceptTerms: true })).status, 200);
+    assert.equal((await equipe.post(`/admin/users/${b.id}/birth-date`, { birthDate: bornYearsAgo(15), reason: 'documento' })).status, 200);
+    const me = (await b.get('/me')).body;
+    assert.equal(me.ageBand, 'minor');
+    assert.equal(me.cardBgUrl, null);
+    assert.equal(me.patches[0].image, undefined);
+    assert.equal(me.patches[0].text, 'Eu');
+    assert.equal((await a.get('/contracts/me')).body.current, null);
+  });
+});

@@ -18,6 +18,7 @@ import { removeUpload } from './uploads.ts';
 import { invalidateTrust, trustOf } from './trust.ts';
 import { forgetInAudit } from './audit.ts';
 import { sweepKids } from './kids.ts';
+import { endMinorContracts } from './contracts.ts';
 import { summarize } from './storage.ts';
 import { ADULT_AGE, MIN_AGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 
@@ -206,8 +207,10 @@ export function registerAdminRoutes(api: Router) {
     }
     const label = (d: string | null | undefined) => (!d ? 'sem data' : ageOn(d) >= ADULT_AGE ? 'adulto' : 'menor');
     run('UPDATE users SET birth_date = ? WHERE id = ?', birthDate, target!.id);
-    // virou adulto (ou ficou sem data): sai dos servidores só para adolescentes na hora
+    // virou adulto (ou ficou sem data): sai dos servidores só para adolescentes na hora. Virou menor: as imagens de
+    // fora saem do perfil (ver kids.ts) e o contrato de Mecenato acaba
     sweepKids();
+    endMinorContracts();
     logAction(me, target!, 'birth_date', `${label(target!.birth_date)} → ${label(birthDate)}: ${reason}`);
     console.log(`[portal] data de nascimento de @${target!.username} corrigida`);
     res.json({ ok: true });
