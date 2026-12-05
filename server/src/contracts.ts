@@ -1121,8 +1121,16 @@ onPayment((p: PaymentRow, status) => {
 // ------------------------------------------------------------------ varredura e contrato antigo
 
 /** Contratos e convites vencidos, e Escudos que zeraram ou já podem voltar, mesmo com todo mundo offline. */
+/** Mecenato é só entre maiores de 18: contrato (ou convite) com quem se declarou menor acaba, sem multa. */
+export function endMinorContracts() {
+  for (const c of all<ContractRow>("SELECT * FROM contracts WHERE status IN ('active', 'pending')")) {
+    if (isProtected(c.creator_id) || isProtected(c.invitee_id)) endContract(c, 'staff', null, 'Mecenato é só para maiores de 18 anos');
+  }
+}
+
 function sweep() {
   const t = now();
+  endMinorContracts();
   for (const c of all<ContractRow>(
     "SELECT * FROM contracts WHERE (status = 'active' AND ends_at <= ?) OR (status = 'pending' AND invite_expires_at <= ?)",
     t,
