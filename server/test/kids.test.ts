@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { io, type Socket } from 'socket.io-client';
 import { Client, signUp, startServer, type TestServer } from './helpers.ts';
 
 // "Brevo" de mentira: guarda os e-mails
@@ -266,10 +267,88 @@ describe('foto e capa de quem é menor', () => {
     assert.equal((await upload(t, '/me/avatar')).status, 403);
     assert.equal((await upload(t, '/me/banner')).status, 403);
     assert.equal((await upload(t, '/me/profile-bg')).status, 403);
+    // fundo do mini perfil e logo de patch também são imagem que os outros veem
+    assert.equal((await upload(t, '/me/card-bg')).status, 403);
+    assert.equal((await upload(t, '/me/patch-image')).status, 403);
     assert.equal((await t.put('/me/avatar-preset', { id: 'sniper' })).status, 400);
     const ok = await t.put('/me/avatar-preset', { id: 'dragon' });
     assert.equal(ok.status, 200);
     assert.equal(ok.body.avatarUrl, '/avatar-presets/dragon.svg');
     assert.equal((await upload(await adult(), '/me/avatar')).status, 200);
+  });
+});
+
+describe('o resto do servidor baixinho segue as mesmas regras', () => {
+  async function scene() {
+    const owner = await teen();
+    const { id, code } = await kidsServer(owner);
+    const detail = (await owner.get(`/servers/${id}`)).body;
+    const text = detail.channels.find((c: { type: string }) => c.type === 'text').id as string;
+    const voice = detail.channels.find((c: { type: string }) => c.type === 'voice').id as string;
+    return { owner, id, code, text, voice };
+  }
+  const PHONE = 'me chama 11 98765 4321';
+
+  it('nome, descrição, canais, categorias, cargos e apelidos passam pelo filtro', async () => {
+    const { owner, id, text } = await scene();
+    assert.equal((await owner.post('/servers', { name: 'site.com', kids: true })).status, 400, 'nome na criação');
+    assert.equal((await owner.patch(`/servers/${id}`, { description: PHONE })).status, 400);
+    assert.equal((await owner.patch(`/servers/${id}`, { name: 'que porra' })).status, 400);
+    assert.equal((await owner.patch(`/servers/${id}`, { description: 'turma do 9º ano' })).status, 200);
+    assert.equal((await owner.post(`/servers/${id}/channels`, { name: 'geral2', topic: 'entra em site.com' })).status, 400);
+    assert.equal((await owner.patch(`/channels/${text}`, { topic: PHONE })).status, 400);
+    assert.equal((await owner.patch(`/channels/${text}`, { topic: 'só conversa boa' })).status, 200);
+    assert.equal((await owner.post(`/servers/${id}/categories`, { name: 'passa teu insta' })).status, 400);
+    assert.equal((await owner.post(`/servers/${id}/roles`, { name: 'porra' })).status, 400);
+    assert.equal((await owner.put(`/servers/${id}/members/@me/nickname`, { nickname: '11987654321' })).status, 400);
+    assert.equal((await owner.put(`/servers/${id}/members/@me/nickname`, { nickname: 'Capitã' })).status, 200);
+    const patch = (text: string) => ({ patch: { shape: 'circle', bg: '#000000', border: '#ffffff', fg: '#ffffff', text } });
+    assert.equal((await owner.post(`/servers/${id}/patches`, patch('porra'))).status, 400);
+    assert.equal((await owner.post(`/servers/${id}/patches`, patch('Time A'))).status, 200);
+  });
+
+  it('o código compartilhado na sala de voz também', async () => {
+    const { owner, voice } = await scene();
+    const socket: Socket = io(server.url, { auth: { token: owner.token }, transports: ['websocket'], forceNew: true, reconnection: false, timeout: 5000 });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', () => resolve());
+        socket.once('connect_error', reject);
+      });
+      const joined = await new Promise<{ ok: boolean }>((r) => socket.emit('voice:join', { channelId: voice }, r));
+      assert.ok(joined.ok);
+      assert.equal((await owner.post('/voice/clip', { text: 'entra em site.com' })).status, 400);
+      assert.equal((await owner.post('/voice/clip', { text: 'ABC123' })).status, 200);
+    } finally {
+      socket.close();
+    }
+  });
+
+  it('sem webhook: ninguém de fora fala com os adolescentes por um link', async () => {
+    const { owner, text } = await scene();
+    assert.equal((await owner.post(`/channels/${text}/webhooks`, { name: 'Bot' })).status, 403);
+  });
+
+  it('sem feed de clipes, mesmo onde os clipes estão liberados', async () => {
+    const { owner, id } = await scene();
+    assert.equal((await owner.get(`/servers/${id}`)).body.highlights, false);
+    const res = await fetch(`${server.url}/api/servers/${id}/highlights`, { method: 'POST', headers: { 'content-type': 'video/mp4', authorization: `Bearer ${owner.token}` }, body: PNG });
+    assert.equal(res.status, 403);
+  });
+});
+
+describe('Mecenato é só para maiores de 18', () => {
+  const terms = { durationDays: 7, cooldownHours: 1, tieClause: false, acceptTerms: true };
+  it('adulto não convida menor, menor não convida ninguém', async () => {
+    const a = await adult();
+    const t = await teen();
+    for (const c of [a, t]) assert.equal((await equipe.post(`/admin/users/${c.id}/mecenato`, { on: true })).status, 200);
+    const sid = (await a.post('/servers', { name: 'Do adulto' })).body.id;
+    const invite = await a.post('/contracts', { ...terms, username: t.username, serverIds: [sid] });
+    assert.equal(invite.status, 409);
+    // a resposta não conta a idade de ninguém
+    assert.doesNotMatch(invite.body.error, /idade|18|menor/i);
+    const own = (await t.post('/servers', { name: 'Do menor' })).body.id;
+    assert.equal((await t.post('/contracts', { ...terms, username: a.username, serverIds: [own] })).status, 403);
   });
 });

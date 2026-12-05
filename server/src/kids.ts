@@ -66,6 +66,14 @@ export function requireKidsText(serverId: string, ...texts: unknown[]) {
   }
 }
 
+/** O mesmo filtro, para o que nasce junto com o servidor baixinho (o nome, antes de o servidor existir). */
+export function requireKidsTextAlways(...texts: unknown[]) {
+  for (const t of texts) {
+    const problem = typeof t === 'string' ? kidsTextProblem(t) : null;
+    if (problem) fail(400, problem);
+  }
+}
+
 /** Nada enviado pelas pessoas (imagem, arquivo, som, sticker próprio): só o que é do Concord. */
 export function requireNoUploadsInKids(serverId: string, what: string) {
   if (isKidsServer(serverId)) fail(403, `Nos servidores só para adolescentes não dá para mandar ${what}.`);

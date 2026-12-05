@@ -20,6 +20,7 @@ import { fail, humansOnly, optStr, str, uid } from './http.ts';
 import { clientIp, limiter } from './recovery.ts';
 import { removeUpload, saveImage } from './uploads.ts';
 import { audit, change, userName } from './audit.ts';
+import { isKidsServer } from './kids.ts';
 
 export interface WebhookFile {
   name: string;
@@ -376,6 +377,8 @@ export function registerWebhookRoutes(api: Router) {
     const me = uid(res);
     const channel = requireChannelPerm(req.params.id, me, P.MANAGE_CHANNELS);
     if (channel.type === 'forum') fail(400, 'Fóruns não recebem webhooks');
+    // servidor baixinho: quem tem o link do webhook falaria com os adolescentes sem conta e sem idade
+    if (isKidsServer(channel.server_id)) fail(403, 'Nos servidores só para adolescentes não dá para criar webhooks.');
     // o webhook escreve no canal: quem não pode escrever ali (ex.: #anúncios só leitura) não cria um para escrever por ele
     if (!has(channelPermissions(channel, me), P.SEND_MESSAGES)) fail(403, 'Você precisa poder mandar mensagens neste canal para criar um webhook');
     const name = cleanName(str(req.body?.name, 'nome', 1, 32)) ?? fail(400, 'Nome inválido');

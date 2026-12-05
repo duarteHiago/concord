@@ -97,7 +97,7 @@ import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from '
 import { registerPublicWebhookRoutes, registerWebhookRoutes, type WebhookFile } from './webhooks.ts';
 import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relationOf } from './friends.ts';
 import { strangersMayTalk } from './age.ts';
-import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireNoUploadsInKids } from './kids.ts';
+import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireKidsTextAlways, requireNoUploadsInKids } from './kids.ts';
 import { AVATAR_PRESETS, KIDS_STICKERS, avatarPresetUrl } from '../../shared/cosmetics.ts';
 import { RETENTION_CHOICES, bytesOf, leavingOrder, makeRoom, removeStoredFile, serverFiles, setAttachmentGoneHandler, startStorageCycle, summarize, type StoredFile } from './storage.ts';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
@@ -1471,6 +1471,7 @@ api.patch('/me/style', (req, res) => {
 /** Fundo do mini perfil (imagem ou GIF). */
 api.post('/me/card-bg', imageBody, (req, res) => {
   const me = uid(res);
+  requireAdultForProfileImage(me);
   requireProfileUploadQuota(me);
   const style = parseStyle(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!.profile_style);
   const old = style.cardBg;
@@ -1491,6 +1492,7 @@ api.delete('/me/card-bg', (_req, res) => {
 
 /** Imagem de um patch (logo do time etc.). Só passa a valer quando o patch é salvo. */
 api.post('/me/patch-image', imageBody, (req, res) => {
+  requireAdultForProfileImage(uid(res));
   requireProfileUploadQuota(uid(res));
   res.json({ url: saveImage('patches', uid(res), req.body) });
 });
@@ -1537,6 +1539,7 @@ api.post('/servers', humansOnly, (req, res) => {
   if (kids) {
     const problem = kidsProblem(me);
     if (problem) fail(403, problem);
+    requireKidsTextAlways(name);
   }
   const server: ServerRow = { id: randomUUID(), name, owner_id: me, kids: kids ? 1 : 0, icon_color: pickColor(), icon_url: null, verified: 0, public: 0, description: '', afk_channel_id: null, afk_timeout: 15, created_at: now() };
 
@@ -1674,6 +1677,7 @@ api.get('/servers/:id', (req, res) => {
 api.patch('/servers/:id', (req, res) => {
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_SERVER);
   const name = optStr(req.body?.name, 'nome', 2, 50);
+  requireKidsText(server.id, name, req.body?.description);
   if (name) run('UPDATE servers SET name = ? WHERE id = ?', name, server.id);
   if (req.body?.iconColor) run('UPDATE servers SET icon_color = ? WHERE id = ?', color(req.body.iconColor), server.id);
   // público: aparece em "Descobrir" e entra quem quiser, sem convite
@@ -1774,6 +1778,7 @@ api.put('/servers/:id/members/:userId/nickname', (req, res) => {
   const perms = serverPermissions(server.id, me);
   const raw = req.body?.nickname;
   const nickname = raw === null || raw === '' ? null : str(raw, 'apelido', 1, 32);
+  requireKidsText(server.id, nickname);
   const mecenas = target === me ? 'no' : mecenasPower(me, target, server.id);
   const oldNick = get<{ nickname: string | null }>('SELECT nickname FROM members WHERE server_id = ? AND user_id = ?', server.id, target)?.nickname ?? null;
   const logNick = (reason?: string) =>
@@ -1848,8 +1853,10 @@ function normalizeChannelName(name: string, type: string) {
 api.post('/servers/:id/channels', (req, res) => {
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_CHANNELS);
   const type = req.body?.type === 'voice' || req.body?.type === 'forum' ? req.body.type : 'text';
-  const name = normalizeChannelName(str(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX), type);
+  const rawName = str(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX);
   const topic = optStr(req.body?.topic, 'tópico', 0, 300) ?? '';
+  requireKidsText(server.id, rawName, topic);
+  const name = normalizeChannelName(rawName, type);
   const categoryId = categoryIn(server.id, req.body?.categoryId);
   const id = randomUUID();
   run(
@@ -1877,8 +1884,9 @@ api.patch('/channels/:id', async (req, res) => {
   const channel = requireChannelPerm(req.params.id, uid(res), P.MANAGE_CHANNELS);
   const before = { ...channel };
   const name = optStr(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX);
-  if (name) run('UPDATE channels SET name = ? WHERE id = ?', normalizeChannelName(name, channel.type), channel.id);
   const topic = optStr(req.body?.topic, 'tópico', 0, 300);
+  requireKidsText(channel.server_id, name, topic);
+  if (name) run('UPDATE channels SET name = ? WHERE id = ?', normalizeChannelName(name, channel.type), channel.id);
   if (topic !== undefined) run('UPDATE channels SET topic = ? WHERE id = ?', topic, channel.id);
   if (req.body?.userLimit !== undefined) {
     run('UPDATE channels SET user_limit = ? WHERE id = ?', Math.max(0, Math.min(99, int(req.body.userLimit, 'limite'))), channel.id);
@@ -1966,6 +1974,7 @@ function requireCategory(id: string, userId: string) {
 api.post('/servers/:id/categories', (req, res) => {
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_CHANNELS);
   const name = str(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX);
+  requireKidsText(server.id, name);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM channel_categories WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_CATEGORIES) fail(400, `O servidor já tem ${MAX_CATEGORIES} categorias`);
   const pos = get<{ p: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM channel_categories WHERE server_id = ?', server.id)!.p;
@@ -1979,6 +1988,7 @@ api.post('/servers/:id/categories', (req, res) => {
 api.patch('/categories/:id', (req, res) => {
   const cat = requireCategory(req.params.id, uid(res));
   const name = optStr(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX);
+  requireKidsText(cat.server_id, name);
   if (name) run('UPDATE channel_categories SET name = ? WHERE id = ?', name, cat.id);
   if (req.body?.move === 'up' || req.body?.move === 'down') {
     const siblings = all<CategoryRow>('SELECT * FROM channel_categories WHERE server_id = ? ORDER BY position, name', cat.server_id);
@@ -2079,6 +2089,7 @@ api.post('/servers/:id/roles', (req, res) => {
   const me = uid(res);
   const server = requireServerPerm(req.params.id, me, P.MANAGE_ROLES);
   const name = optStr(req.body?.name, 'nome', 1, 32) || 'novo cargo';
+  requireKidsText(server.id, name);
   const id = randomUUID();
   tx(() => {
     run('UPDATE roles SET position = position + 1 WHERE server_id = ? AND is_default = 0', server.id);
@@ -2103,6 +2114,7 @@ api.patch('/roles/:id', (req, res) => {
 
   if (!role.is_default) {
     const name = optStr(req.body?.name, 'nome', 1, 32);
+    requireKidsText(role.server_id, name);
     if (name) run('UPDATE roles SET name = ? WHERE id = ?', name, role.id);
     if (req.body?.color !== undefined) run('UPDATE roles SET color = ? WHERE id = ?', color(req.body.color), role.id);
     if (typeof req.body?.hoist === 'boolean') run('UPDATE roles SET hoist = ? WHERE id = ?', req.body.hoist ? 1 : 0, role.id);
@@ -2767,9 +2779,8 @@ function deleteAttachments(messageId: string) {
  * já presos à mensagem. Avisa quem foi mencionado por @usuario (o @todos não vale: a conta não é membro).
  */
 async function deliverWebhookMessage(channel: ChannelRow, authorId: string, content: string, files: WebhookFile[], data: unknown, root: MessageRow | null = null) {
-  // servidor baixinho: o que chega de fora segue as mesmas regras do chat
-  requireKidsText(channel.server_id, content);
-  if (files.length) requireNoUploadsInKids(channel.server_id, 'imagens nem arquivos');
+  // servidor baixinho não recebe webhook (quem tem o link falaria com os adolescentes sem conta e sem idade)
+  requireNoUploadsInKids(channel.server_id, 'mensagens de webhook');
   if (files.length) makeRoom(channel.server_id, files.reduce((n, f) => n + f.buf.length, 0));
   const id = randomUUID();
   const rows: AttachmentRow[] = files.map((f) => {
@@ -3396,6 +3407,8 @@ api.post('/servers/:id/patches', humansOnly, (req, res) => {
   const id = randomUUID();
   const patch = { ...cleanPatch((req.body?.patch ?? {}) as Record<string, unknown>, me), id };
   if (!patch.text && !patch.icon && !patch.image) fail(400, 'O patch precisa de texto, emoji ou imagem');
+  requireKidsText(server.id, patch.text);
+  if (patch.image) requireNoUploadsInKids(server.id, 'patches com imagem');
   const row: ServerPatchRow = { id, server_id: server.id, creator_id: me, data: JSON.stringify(patch), created_at: now() };
   run('INSERT INTO server_patches (id, server_id, creator_id, data, created_at) VALUES (?, ?, ?, ?, ?)', id, server.id, me, row.data, row.created_at);
   audit(server.id, me, 'patch_create', { target: { type: 'patch', id, name: patch.text || patch.icon || null } });
@@ -3761,6 +3774,7 @@ api.post('/voice/clip', humansOnly, async (req, res) => {
   const channel = requireChannelPerm(v.channelId, me, P.SEND_MESSAGES);
   const text = str(req.body?.text, 'código', 1, 200).trim();
   if (!text) fail(400, 'Digite o código');
+  requireKidsText(channel.server_id, text);
   const wait = (lastClip.get(me) ?? 0) + 2500 - now();
   if (wait > 0) fail(429, 'Calma, um código de cada vez');
   lastClip.set(me, now());
