@@ -933,6 +933,13 @@ export const useVoice = create<VoiceStore>((set, get) => {
     toggleCamera: async () => {
       const s = get();
       if (!s.room) return;
+      // servidor baixinho: ninguém liga câmera (o LiveKit também recusa), só transmite a tela
+      if (!s.cameraOn && s.serverId) {
+        const { useApp } = await import('./app');
+        if (useApp.getState().servers.find((x) => x.id === s.serverId)?.kids) {
+          return toast.info('Nos servidores só para adolescentes ninguém liga a câmera. Dá para transmitir a tela.');
+        }
+      }
       if (!has(s.permissions, P.STREAM)) return toast.info(await voiceBlockMessage(s.serverId, s.channelId, 'stream', 'Você não tem permissão para transmitir nesta sala.'));
       try {
         const { videoInputId, cameraQuality } = s.audioSettings;

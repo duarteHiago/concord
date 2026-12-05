@@ -5,7 +5,7 @@ import { AlertTriangle } from 'lucide-react';
 import { cx } from '../ui';
 import { BarDays, Loading, Page, Stat, fmtNumber, useAdminData } from './parts';
 
-type Kind = 'signup' | 'verify' | 'reset' | 'password' | 'email-changed';
+type Kind = 'signup' | 'verify' | 'reset' | 'password' | 'email-changed' | 'guardian';
 interface Day {
   day: string;
   sent: number;
@@ -26,6 +26,7 @@ const KIND_LABEL: Record<Kind, string> = {
   reset: 'Esqueci a senha',
   password: 'Senha trocada',
   'email-changed': 'E-mail trocado',
+  guardian: 'Responsável',
 };
 
 export function EmailsPage() {

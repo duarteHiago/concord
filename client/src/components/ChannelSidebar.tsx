@@ -129,6 +129,11 @@ function ServerHeader({ detail }: { detail: ServerDetail }) {
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <div className="truncate font-display text-[22px] leading-tight font-bold">{detail.server.name}</div>
           {detail.server.verified && <VerifiedBadge size={17} className="shrink-0" />}
+          {detail.server.kids && (
+            <span title="Só adolescentes de 13 a 17 anos, sem câmera" className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
+              13–17
+            </span>
+          )}
         </div>
         <ChevronDown size={20} className={cx('shrink-0 text-fg-muted transition-transform group-hover:text-fg', open && 'rotate-180')} />
       </button>

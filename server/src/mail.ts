@@ -46,7 +46,7 @@ ${btn}
 const text = ({ lines, button, footer }: Mail) => [...lines, ...(button ? [`${button.label}: ${button.url}`] : []), '', footer].join('\n\n');
 
 /** Tipo de cada e-mail, para a contagem por dia (o painel mostra o que mais gasta o limite). */
-export type MailKind = 'signup' | 'verify' | 'reset' | 'password' | 'email-changed';
+export type MailKind = 'signup' | 'verify' | 'reset' | 'password' | 'email-changed' | 'guardian';
 
 const utcDay = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 
@@ -172,3 +172,34 @@ export const sendEmailChanged = (to: string, username: string, newEmail: string 
     ],
     footer: 'Se não foi você, entre na conta, troque a senha e cadastre o e-mail de novo em Configurações > Conta.',
   }, 'email-changed');
+
+// ---- Responsável de quem tem menos de 16 (ver kids.ts). Quem recebe não tem conta no Concord: os links abrem uma
+// página com o botão (nada muda só por abrir o link, que antivírus de e-mail costumam abrir sozinhos).
+
+const GUARDIAN_FOOTER = 'Se você não conhece essa conta, ignore este e-mail: nada muda.';
+
+/** Pedido do adolescente: confirmar que é o responsável. */
+export const sendGuardianRequest = (to: string, username: string, confirmUrl: string, revokeUrl: string) =>
+  send(to, {
+    subject: `@${username} pediu a sua autorização no Concord`,
+    lines: [
+      `A conta @${username} do Concord, um app de chat de texto e voz, informou ter menos de 16 anos e indicou você como responsável.`,
+      'Com a sua autorização, ela pode entrar em servidores só para adolescentes de 13 a 17 anos: adultos não entram, ninguém liga câmera (só transmite a tela) e as denúncias vão para a equipe do Concord.',
+      'Você recebe um e-mail toda vez que ela entrar num desses servidores, e pode retirar a autorização quando quiser.',
+      `Para retirar depois: ${revokeUrl}`,
+    ],
+    button: { label: 'Autorizar', url: confirmUrl },
+    footer: GUARDIAN_FOOTER,
+  }, 'guardian');
+
+/** Aviso ao responsável: o adolescente entrou num servidor baixinho. */
+export const sendGuardianJoined = (to: string, username: string, serverName: string, revokeUrl: string) =>
+  send(to, {
+    subject: `@${username} entrou no servidor "${serverName}" do Concord`,
+    lines: [
+      `A conta @${username}, que você autorizou, entrou no servidor "${serverName}", só para adolescentes de 13 a 17 anos.`,
+      'Se não quiser mais que ela entre nesses servidores, retire a autorização pelo botão abaixo. Ela sai de todos na hora.',
+    ],
+    button: { label: 'Retirar a autorização', url: revokeUrl },
+    footer: GUARDIAN_FOOTER,
+  }, 'guardian');

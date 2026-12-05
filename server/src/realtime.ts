@@ -8,6 +8,7 @@ import { all, get, type ChannelRow } from './db.ts';
 import { botUserId, touchSession, verifySession } from './http.ts';
 import { TrackSource, muteTracks, removeFromRoom, updateVoicePermission, voiceParticipants } from './livekit.ts';
 import { socketEvents, timedSocket } from './metrics.ts';
+import { recordingBlocked } from './kids.ts';
 import { inPlaza, isPeeking, lobbyServerOf, plazaLeaveServer, plazaMembersChanged, registerPlaza, setupPlaza } from './plaza.ts';
 
 export interface VoiceState {
@@ -759,7 +760,7 @@ export function setupRealtime(httpServer: HttpServer) {
       recordToggles = recordToggles.filter((t) => now - t < 60_000);
       if (recordToggles.length >= 10) return ack?.({ ok: false, error: 'Calma: muitas gravações em pouco tempo.' });
       recordToggles.push(now);
-      if (data.recording && config.recordingServers && !config.recordingServers.has(v.serverId)) {
+      if (data.recording && ((config.recordingServers && !config.recordingServers.has(v.serverId)) || recordingBlocked(v.serverId))) {
         return ack?.({ ok: false, error: 'A gravação ainda não está liberada neste servidor.' });
       }
       if (data.recording && !has(channelPermissions(getChannel(v.channelId), userId), P.RECORD_CALLS)) {
@@ -780,7 +781,7 @@ export function setupRealtime(httpServer: HttpServer) {
       replayToggles = replayToggles.filter((t) => now - t < 60_000);
       if (replayToggles.length >= 10) return ack?.({ ok: false, error: 'Calma: liga e desliga demais em pouco tempo.' });
       replayToggles.push(now);
-      if (data.on && config.recordingServers && !config.recordingServers.has(v.serverId)) {
+      if (data.on && ((config.recordingServers && !config.recordingServers.has(v.serverId)) || recordingBlocked(v.serverId))) {
         return ack?.({ ok: false, error: 'Os clipes ainda não estão liberados neste servidor.' });
       }
       if (data.on && !has(channelPermissions(getChannel(v.channelId), userId), P.RECORD_CALLS)) {

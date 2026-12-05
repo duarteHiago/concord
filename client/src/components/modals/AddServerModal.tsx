@@ -41,6 +41,8 @@ function CreateForm() {
   const me = useApp((s) => s.me)!;
   const [name, setName] = useState(`Servidor de ${me.displayName}`);
   const [template, setTemplate] = useState<'friends' | 'community'>('friends');
+  // servidor baixinho: só adolescentes criam (o servidor confere idade e responsável)
+  const [kids, setKids] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -49,7 +51,7 @@ function CreateForm() {
     setLoading(true);
     setError('');
     try {
-      const server = await api.post<ServerSummary>('/servers', { name, template });
+      const server = await api.post<ServerSummary>('/servers', { name, template, ...(kids ? { kids: true } : {}) });
       const st = useApp.getState();
       useApp.setState({ servers: [...st.servers, server] });
       st.openServer(server.id);
@@ -99,6 +101,18 @@ function CreateForm() {
           </>
         )}
       </p>
+      {me.ageBand === 'minor' && (
+        <label className="flex cursor-pointer gap-3 rounded-xl border border-line bg-surface-0 p-3 text-sm">
+          <input type="checkbox" checked={kids} onChange={(e) => setKids(e.target.checked)} className="mt-0.5 accent-[var(--color-accent)]" />
+          <span>
+            <b>Só para adolescentes</b>
+            <span className="block text-xs text-fg-muted">
+              Só entra quem tem de 13 a 17 anos, nenhum adulto. Ninguém liga câmera (dá para transmitir a tela). Quem tem menos de 16 precisa da
+              autorização de um responsável, em Configurações → Conta.
+            </span>
+          </span>
+        </label>
+      )}
       {error && <p className="text-sm text-red-300">{error}</p>}
       <Button type="submit" loading={loading} className="w-full">
         Criar servidor
