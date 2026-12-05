@@ -124,6 +124,7 @@ interface UserDetailData extends Omit<UserSummary, 'servers'> {
   emailPending: string | null;
   ban: { at: number; reason: string | null; by: string | null } | null;
   trust: (TrustBrief & { items: TrustItem[] }) | null;
+  age: { birthDate: string | null; band: 'adult' | 'minor' | null; years: number | null } | null;
   reports: { against: number; confirmed: number; made: number; madeConfirmed: number };
   actions: { id: number; action: string; reason: string | null; at: number; by: string | null }[];
 }
@@ -134,10 +135,66 @@ const ACTION_LABEL: Record<string, string> = {
   delete: 'Apagou',
   mecenato_on: 'Liberou o Mecenato de cortesia',
   mecenato_off: 'Tirou o Mecenato de cortesia',
+  birth_date: 'Corrigiu a data de nascimento',
   director_fx: 'Efeito de voz (modo gravação)',
   director_fx_off: 'Tirou o efeito de voz (modo gravação)',
   director_shake: 'Tremeu a tela (modo gravação)',
 };
+
+/** Idade informada pela pessoa (ECA Digital): a equipe corrige a data ou apaga para o app pedir de novo. */
+function AgeControl({ u, reload }: { u: UserDetailData; reload: () => void }) {
+  const [date, setDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!u.age) return null;
+  const { birthDate, band, years } = u.age;
+  const save = async (value: string | null) => {
+    setBusy(true);
+    try {
+      await api.post(`/admin/users/${u.id}/birth-date`, { birthDate: value, reason });
+      toast.success(value ? 'Data corrigida.' : 'Data apagada: o app pede de novo na próxima entrada.');
+      setDate('');
+      setReason('');
+      reload();
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-3 rounded-2xl bg-surface-3/60 p-4 ring-1 ring-line">
+      <div className="text-sm">
+        <b>Idade</b>{' '}
+        {birthDate ? (
+          <span className="text-fg-muted">
+            {band === 'minor' ? <Badge tone="warn">menor</Badge> : <Badge>adulto</Badge>} {years} anos · nasceu em {birthDate.split('-').reverse().join('/')}
+          </span>
+        ) : (
+          <span className="text-fg-muted">ainda não informada (conta protegida até informar)</span>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-9 rounded-xl bg-surface-1 px-3 text-sm outline-none" />
+        <input
+          value={reason}
+          maxLength={500}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Motivo (fica registrado)"
+          className="h-9 min-w-0 flex-1 rounded-xl bg-surface-1 px-3 text-sm outline-none"
+        />
+        <Button variant="secondary" disabled={!date || !reason.trim()} loading={busy} onClick={() => void save(date)}>
+          Corrigir
+        </Button>
+        {birthDate && (
+          <Button variant="ghost" disabled={!reason.trim()} loading={busy} onClick={() => void save(null)}>
+            Pedir de novo
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Mecenato de cortesia: contratos sem apoio por Pix, para testers e para gravar os vídeos. */
 function CourtesyToggle({ u, reload }: { u: UserDetailData; reload: () => void }) {
@@ -291,6 +348,7 @@ export function UserDetail({ id }: { id: string }) {
               <h2 className="mb-2 text-sm font-bold">Ações da equipe</h2>
               <div className="space-y-3">
                 <AccountActions u={u} reload={reload} />
+                <AgeControl u={u} reload={reload} />
                 <CourtesyToggle u={u} reload={reload} />
               </div>
             </section>

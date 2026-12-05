@@ -186,6 +186,12 @@ export interface Me extends User {
   integrations?: { steam: boolean };
   /** é o Mecenas de um contrato agora: o cargo e sobre quem tem os poderes (o selo público é `mecenas`) */
   mecenasPowers?: { title: string; contractId: string; target: { id: string; username: string; displayName: string } } | null;
+  /** data de nascimento informada ("AAAA-MM-DD"); só a própria pessoa recebe */
+  birthDate?: string | null;
+  /** faixa de idade (ver shared/age.ts); null = ainda não informou */
+  ageBand?: 'adult' | 'minor' | null;
+  /** conta de antes da regra de idade: o app pede a data toda vez que abre */
+  birthDateRequired?: boolean;
   /** total já apoiado (centavos): decide os acabamentos liberados */
   supportTotal?: number;
   /** acabamento escolhido para o perfil (null = escondido ou ainda não apoiou) */

@@ -33,6 +33,7 @@ import { DropClaimModal, DropPage, useClaimAfterLogin, useDrop } from './compone
 import { VoiceView } from './components/VoiceView';
 import { WelcomeView } from './components/WelcomeView';
 import { HOME, needsEmail, useActiveDetail, useApp } from './store/app';
+import { useBirthDatePrompt } from './components/BirthDate';
 import { DmView } from './components/DirectMessages';
 import { MobileBottomNav } from './components/MobileNav';
 import { useMobile } from './lib/mobile';
@@ -216,6 +217,7 @@ function MainApp() {
 
 function Shell() {
   useEmailPrompt();
+  useBirthDatePrompt();
   useWhatsNewPrompt();
   useMecenasReveal();
   useContractRenewal();

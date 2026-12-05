@@ -8,6 +8,7 @@ import { desktop } from '../lib/desktop';
 import type { Me } from '../lib/types';
 import { useApp } from '../store/app';
 import { toast } from '../store/toast';
+import { BirthDateInput, birthDateError } from './BirthDate';
 import { Button, Input } from './ui';
 
 // só o "sim" fica guardado: se o Google for ligado com o app aberto, a próxima tela já pergunta de novo
@@ -126,6 +127,7 @@ export function GoogleSignupForm() {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [error, setError] = useState('');
   const [nameTaken, setNameTaken] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -144,7 +146,9 @@ export function GoogleSignupForm() {
     setNameTaken(false);
     setLoading(true);
     try {
-      const r = step === 'link' ? await link(username, password) : await submit(username, displayName);
+      const ageError = step === 'create' ? birthDateError(birthDate) : null;
+      if (ageError) throw new Error(ageError);
+      const r = step === 'link' ? await link(username, password) : await submit(username, displayName, birthDate);
       if (r === 'desktop') setDesktopDone(step === 'link' ? 'linked' : 'created');
     } catch (err) {
       const msg = (err as Error).message;
@@ -211,7 +215,10 @@ export function GoogleSignupForm() {
       {step === 'link' ? (
         <Input label="Senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
       ) : (
-        <Input label="Nome de exibição" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Como os outros vão te ver" />
+        <>
+          <Input label="Nome de exibição" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Como os outros vão te ver" />
+          <BirthDateInput value={birthDate} onChange={setBirthDate} />
+        </>
       )}
       {error && (
         <div className="rounded-2xl bg-danger/10 px-4 py-2.5 text-sm text-red-300">

@@ -68,7 +68,7 @@ import { isEmail, mailEnabled, maskEmail, sendEmailChanged, sendPasswordChanged,
 import { EMAIL_PROVIDER_NAMES, emailDomainAllowed, emailKey } from '../../shared/email.ts';
 import { SIGNUP_LIMITED, SIGNUP_TRIES, captchaSiteKey, emailRequired, requireCaptcha, signupAllowed, signupCreated, signupTryAllowed } from './signupGuard.ts';
 import { playGame } from './games.ts';
-import { isAdmin, registerAdminRoutes } from './admin.ts';
+import { isAdmin, kickEverywhere, registerAdminRoutes } from './admin.ts';
 import { recordingOf, registerDirectorRoutes } from './director.ts';
 import { integrationsStatus, registerIntegrationRoutes, registerPublicIntegrationRoutes } from './integrations.ts';
 import {
@@ -96,6 +96,8 @@ import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts'
 import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from './threads.ts';
 import { registerPublicWebhookRoutes, registerWebhookRoutes, type WebhookFile } from './webhooks.ts';
 import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relationOf } from './friends.ts';
+import { strangersMayTalk } from './age.ts';
+import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
 import * as google from './google.ts';
@@ -262,6 +264,10 @@ const meJson = (u: UserRow) => {
     ...userJson(u),
     settings,
     hasRecoveryCode: !!u.recovery_hash,
+    // idade (ver shared/age.ts): a data só a própria pessoa vê; sem ela, o app pede toda vez que abre
+    birthDate: u.birth_date ?? null,
+    ageBand: u.is_bot ? null : ageBand(u.birth_date),
+    birthDateRequired: !u.is_bot && !u.birth_date,
     googleLinked: !!u.google_sub,
     hasPassword: !!u.password_hash,
     twoFactor: !!u.totp_enabled,
@@ -525,7 +531,18 @@ function signupFields(body: Record<string, unknown> | undefined) {
   const displayName = optStr((typeof dn === 'string' ? dn.trim() : '') || undefined, 'nome', 1, 32) || username;
   if (get('SELECT 1 FROM users WHERE username = ?', username)) fail(409, 'Esse nome de usuário já está em uso');
   requireUnreservedName(username);
-  return { username, password, displayName };
+  return { username, password, displayName, birthDate: signupBirthDate(body?.birthDate) };
+}
+
+/**
+ * Data de nascimento do cadastro. Abaixo de 13 anos a conta não nasce. Sem a data (app antigo em cache), a conta
+ * nasce e o app pede a data toda vez que abre (BirthDatePrompt).
+ */
+function signupBirthDate(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const birthDate = parseBirthDate(raw) ?? fail(400, 'Data de nascimento inválida');
+  if (ageOn(birthDate) < MIN_AGE) fail(400, UNDERAGE_MESSAGE);
+  return birthDate;
 }
 
 /** E-mail da conta: formato, provedor aceito e um por conta (contando os apelidos da mesma caixa, ver shared/email.ts). */
@@ -539,10 +556,10 @@ function accountEmail(raw: unknown, exceptUserId = '') {
   return { email, key };
 }
 
-function createPasswordUser(f: { username: string; displayName: string; passwordHash: string; email?: string; emailKey?: string }) {
+function createPasswordUser(f: { username: string; displayName: string; passwordHash: string; email?: string; emailKey?: string; birthDate: string | null }) {
   const id = randomUUID();
   run(
-    'INSERT INTO users (id, username, display_name, password_hash, avatar_color, email, email_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO users (id, username, display_name, password_hash, avatar_color, email, email_key, birth_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     f.username,
     f.displayName,
@@ -550,6 +567,7 @@ function createPasswordUser(f: { username: string; displayName: string; password
     pickColor(),
     f.email ?? null,
     f.emailKey ?? null,
+    f.birthDate,
     now(),
   );
   return id;
@@ -585,7 +603,7 @@ api.post('/auth/register', async (req, res) => {
   if (!stagingAllows(f.username)) fail(403, STAGING_BLOCKED);
   await requireCaptcha(req, req.body?.captchaToken);
   if (!signupAllowed(req)) fail(429, SIGNUP_LIMITED);
-  const id = createPasswordUser({ username: f.username, displayName: f.displayName, passwordHash: await bcrypt.hash(f.password, 10) });
+  const id = createPasswordUser({ username: f.username, displayName: f.displayName, passwordHash: await bcrypt.hash(f.password, 10), birthDate: f.birthDate });
   signupCreated(req);
   await sendNewAccount(res, id);
 });
@@ -609,6 +627,7 @@ interface PendingSignupRow {
   email: string;
   email_key: string;
   code_hash: string;
+  birth_date: string | null;
   attempts: number;
   sends: number;
   last_sent_at: number;
@@ -637,8 +656,8 @@ api.post('/auth/register/start', async (req, res) => {
   const code = newSignupCode();
   const t = now();
   run(
-    `INSERT INTO pending_signups (id, username, display_name, password_hash, email, email_key, code_hash, last_sent_at, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO pending_signups (id, username, display_name, password_hash, email, email_key, code_hash, birth_date, last_sent_at, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     f.username,
     f.displayName,
@@ -646,6 +665,7 @@ api.post('/auth/register/start', async (req, res) => {
     email,
     key,
     signupCodeHash(id, code),
+    f.birthDate,
     t,
     t + SIGNUP_CODE_TTL,
     t,
@@ -688,7 +708,14 @@ api.post('/auth/register/confirm', async (req, res) => {
     run('DELETE FROM pending_signups WHERE id = ?', p.id);
     if (get('SELECT 1 FROM users WHERE username = ?', p.username)) fail(409, 'Esse nome de usuário acabou de ser usado. Comece de novo com outro nome.');
     if (get('SELECT 1 FROM users WHERE email_key = ?', p.email_key)) fail(409, 'Esse e-mail já está em uma conta do Concord.');
-    return createPasswordUser({ username: p.username, displayName: p.display_name, passwordHash: p.password_hash, email: p.email, emailKey: p.email_key });
+    return createPasswordUser({
+      username: p.username,
+      displayName: p.display_name,
+      passwordHash: p.password_hash,
+      email: p.email,
+      emailKey: p.email_key,
+      birthDate: p.birth_date,
+    });
   });
   signupCreated(req);
   await sendNewAccount(res, id);
@@ -763,12 +790,16 @@ async function checkPassword(login: string, password: string, ip: string): Promi
     );
   }
   // só depois da senha certa: quem chuta senha não descobre que a conta existe e está suspensa
-  if (user!.banned_at) fail(403, BANNED);
+  if (user!.banned_at) fail(403, bannedMessage(user!));
   if (!stagingAllows(user!.username)) fail(403, STAGING_BLOCKED);
   return user!;
 }
 
 const BANNED = 'Esta conta foi suspensa pela equipe do Concord.';
+/** Motivo gravado quando a própria pessoa informa menos de 13 anos (a equipe pode desfazer no /admin). */
+const UNDERAGE_REASON = `Idade informada abaixo de ${MIN_AGE} anos`;
+const bannedMessage = (u: UserRow) =>
+  u.ban_reason === UNDERAGE_REASON ? `${UNDERAGE_MESSAGE} Se a data foi informada errado, fale com a equipe do Concord.` : BANNED;
 
 api.post('/auth/login', async (req, res) => {
   // o campo continua se chamando "username" (apps antigos), mas aceita o e-mail também
@@ -893,7 +924,7 @@ api.get('/auth/google/callback', googleLimit, async (req, res) => {
     if (!target) return deliverGoogle(res, { error: 'Conta não encontrada.' }, pending.desktop);
     return res.type('html').send(linkConfirmPage(target, google.newLinkConfirm(sub, target.id, pending.desktop)));
   }
-  if (owner?.banned_at) return deliverGoogle(res, { error: BANNED }, pending.desktop);
+  if (owner?.banned_at) return deliverGoogle(res, { error: bannedMessage(owner) }, pending.desktop);
   if (owner && !stagingAllows(owner.username)) return deliverGoogle(res, { error: STAGING_BLOCKED }, pending.desktop);
   if (owner) return deliverGoogle(res, twoFactor.loginResult(owner), pending.desktop);
   if (!config.allowRegistration) return deliverGoogle(res, { error: 'Cadastro desativado neste servidor.' }, pending.desktop);
@@ -928,6 +959,7 @@ api.post('/auth/google/signup', googleLimit, async (req, res) => {
     fail(409, 'Esse nome de usuário já está em uso. Se essa conta é sua, use "Já tenho conta" para conectar o Google a ela.');
   }
   requireUnreservedName(username);
+  const birthDate = signupBirthDate(req.body?.birthDate);
   const ticket = google.takeSignup(String(req.body?.ticket ?? '')) ?? fail(400, 'Esse cadastro expirou. Entre com o Google de novo.');
   const existing = get<UserRow>('SELECT * FROM users WHERE google_sub = ?', ticket.sub);
   const id = existing?.id ?? randomUUID();
@@ -935,12 +967,13 @@ api.post('/auth/google/signup', googleLimit, async (req, res) => {
     if (!signupAllowed(req)) fail(429, SIGNUP_LIMITED);
     signupCreated(req);
     run(
-      "INSERT INTO users (id, username, display_name, password_hash, avatar_color, google_sub, created_at) VALUES (?, ?, ?, '', ?, ?, ?)",
+      "INSERT INTO users (id, username, display_name, password_hash, avatar_color, google_sub, birth_date, created_at) VALUES (?, ?, ?, '', ?, ?, ?, ?)",
       id,
       username,
       displayName,
       pickColor(),
       ticket.sub,
+      birthDate,
       now(),
     );
     joinCommunity(id);
@@ -1079,6 +1112,32 @@ api.get('/me', (_req, res) => {
   // (essa sessão nasce de um token antigo, não de um login: não vale como "acabou de entrar")
   const sessionToken = !res.locals.sessionId && !res.locals.isBot ? signToken(user.id, false) : undefined;
   res.json(sessionToken ? { ...meJson(user), sessionToken } : meJson(user));
+});
+
+/**
+ * Conta de antes da regra de idade informa a data de nascimento (uma vez só: trocar depois, só com a equipe, para
+ * ninguém virar adulto de uma hora para outra). Abaixo de 13 anos a conta fica suspensa (a equipe pode desfazer).
+ */
+const birthDatePerUser = limiter(10, 60 * 60_000, 'birth-date');
+api.post('/me/birth-date', humansOnly, async (req, res) => {
+  const me = uid(res);
+  if (!birthDatePerUser(me)) fail(429, 'Muitas tentativas. Espere um pouco.');
+  const user = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
+  if (user.birth_date) fail(409, 'A data de nascimento já foi informada. Para corrigir, fale com a equipe do Concord.');
+  const birthDate = parseBirthDate(req.body?.birthDate) ?? fail(400, 'Data de nascimento inválida');
+  if (ageOn(birthDate) < MIN_AGE) {
+    // a data não fica guardada: só o motivo da suspensão
+    run('UPDATE users SET banned_at = ?, ban_reason = ?, banned_by = NULL WHERE id = ?', now(), UNDERAGE_REASON, me);
+    invalidateTrust(me);
+    console.log(`[idade] conta @${user.username} suspensa: idade informada abaixo de ${MIN_AGE}`);
+    res.status(403).json({ error: `${UNDERAGE_MESSAGE} Sua conta foi suspensa. Se a data foi informada errado, fale com a equipe do Concord.` });
+    await kickEverywhere(me);
+    return;
+  }
+  run('UPDATE users SET birth_date = ? WHERE id = ?', birthDate, me);
+  const fresh = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
+  emitToUser(me, 'me:updated', meJson(fresh));
+  res.json(meJson(fresh));
 });
 
 /** Avisa os servidores do usuário que o perfil dele mudou (nome, foto...). */
@@ -2277,6 +2336,8 @@ api.post('/servers/:id/members/:userId/nudge', (req, res) => {
   }
   if (prefs.status === 'dnd') fail(409, `${name} está em "Não perturbe"`);
   if (prefs.notifications?.nudges === false) fail(409, `${name} não está recebendo chamadas de atenção`);
+  // a chamada leva uma mensagem: entre faixas de idade diferentes, só entre amigos (como a DM, ver shared/age.ts)
+  if (!areFriends(me, target) && !strangersMayTalk(me, target)) fail(409, `${name} só recebe chamadas de atenção de amigos`);
 
   const key = `${me}:${target}`;
   const wait = (lastNudge.get(key) ?? 0) + NUDGE_COOLDOWN_MS - now();
@@ -3694,6 +3755,12 @@ function requireDm(dmId: string, me: string): DmChannelRow {
   return dm!;
 }
 
+/**
+ * Conversa privada entre quem não é amigo só na mesma faixa de idade (ver shared/age.ts). A mensagem não diz a
+ * idade de ninguém: só o caminho que funciona.
+ */
+const ONLY_FRIENDS = 'Essa pessoa só recebe mensagens privadas de amigos. Mande um pedido de amizade primeiro.';
+
 const sharesServer = (a: string, b: string) =>
   !!get('SELECT 1 FROM members x JOIN members y ON x.server_id = y.server_id WHERE x.user_id = ? AND y.user_id = ? LIMIT 1', a, b);
 
@@ -3719,6 +3786,7 @@ api.post('/dms', (req, res) => {
   if (blockedBetween(me, other)) fail(403, 'Não é possível conversar com essa pessoa.');
   if (!dm) {
     if (!sharesServer(me, other) && !areFriends(me, other)) fail(403, 'Vocês precisam ser amigos ou estar em algum servidor em comum');
+    if (!areFriends(me, other) && !strangersMayTalk(me, other)) fail(403, ONLY_FRIENDS);
     dm = { id: randomUUID(), user_a: a, user_b: b, created_at: now(), last_message_at: now() };
     run('INSERT INTO dm_channels (id, user_a, user_b, created_at, last_message_at) VALUES (?, ?, ?, ?, ?)', dm.id, a, b, dm.created_at, dm.last_message_at);
   }
@@ -3742,7 +3810,10 @@ function insertDmMessage(
   files: AttachmentRow[] = [],
   replyTo: string | null = null,
 ) {
-  if (blockedBetween(me, otherOf(dm, me))) fail(403, 'Não é possível mandar mensagens para essa pessoa.');
+  const other = otherOf(dm, me);
+  if (blockedBetween(me, other)) fail(403, 'Não é possível mandar mensagens para essa pessoa.');
+  // conversa aberta antes da regra de idade (ou amizade desfeita depois): segue a mesma regra de abrir
+  if (!areFriends(me, other) && !strangersMayTalk(me, other)) fail(403, ONLY_FRIENDS);
   const id = randomUUID();
   const at = now();
   run(
