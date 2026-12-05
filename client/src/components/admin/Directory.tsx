@@ -547,6 +547,7 @@ export function ServersList() {
 }
 
 interface ServerDetailData {
+  storage: { quota: number; used: number; retentionDays: number; custom: boolean };
   id: string;
   name: string;
   iconUrl: string | null;
@@ -562,8 +563,64 @@ interface ServerDetailData {
 
 const CHANNEL_ICON = { text: Hash, voice: Volume2, forum: MessagesSquare };
 
+/** Espaço do servidor (ver server/src/storage.ts): quanto usa e a cota, que a equipe pode aumentar. */
+function StorageCard({ id, storage, reload }: { id: string; storage: ServerDetailData['storage']; reload: () => void }) {
+  const MB = 1024 * 1024;
+  const [mb, setMb] = useState(String(Math.round(storage.quota / MB)));
+  const [busy, setBusy] = useState(false);
+  const save = async (quotaMb: number | null) => {
+    setBusy(true);
+    try {
+      await api.put(`/admin/servers/${id}/storage`, { quotaMb });
+      toast.success(quotaMb === null ? 'Cota voltou para a padrão.' : `Cota agora é ${quotaMb} MB.`);
+      reload();
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pct = Math.min(100, Math.round((storage.used / storage.quota) * 100));
+  return (
+    <section>
+      <h2 className="mb-2 text-sm font-bold">Armazenamento</h2>
+      <div className="space-y-2 rounded-2xl bg-surface-3/60 p-3 text-sm ring-1 ring-line">
+        <div className="flex justify-between tabular-nums">
+          <span>
+            {fmtNumber(Math.round(storage.used / MB))} MB de {fmtNumber(Math.round(storage.quota / MB))} MB
+          </span>
+          <span className={cx(pct >= 90 ? 'text-danger' : 'text-fg-muted')}>{pct}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-surface-1">
+          <div className={cx('h-full rounded-full', pct >= 90 ? 'bg-danger' : 'bg-accent')} style={{ width: `${pct}%` }} />
+        </div>
+        <p className="text-xs text-fg-muted">
+          Anexos e clipes ficam {storage.retentionDays} dias. {storage.custom ? 'Cota dada pela equipe.' : 'Cota padrão.'}
+        </p>
+        <div className="flex gap-2">
+          <input
+            value={mb}
+            onChange={(e) => setMb(e.target.value.replace(/\D/g, ''))}
+            inputMode="numeric"
+            aria-label="Cota em MB"
+            className="h-9 w-24 rounded-xl bg-surface-1 px-3 text-sm outline-none"
+          />
+          <Button variant="secondary" className="h-9 px-3" loading={busy} disabled={!mb} onClick={() => void save(Number(mb))}>
+            Salvar MB
+          </Button>
+          {storage.custom && (
+            <Button variant="ghost" className="h-9 px-3" disabled={busy} onClick={() => void save(null)}>
+              Padrão
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ServerDetail({ id }: { id: string }) {
-  const { data, error } = useAdminData<ServerDetailData>(`/admin/servers/${id}`);
+  const { data, error, reload } = useAdminData<ServerDetailData>(`/admin/servers/${id}`);
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
   return (
     <Loading data={data} error={error}>
@@ -610,6 +667,7 @@ export function ServerDetail({ id }: { id: string }) {
                 </ul>
               </section>
               <aside className="space-y-6">
+                <StorageCard id={s.id} storage={s.storage} reload={reload} />
                 <section>
                   <h2 className="mb-2 text-sm font-bold">Cargos</h2>
                   <ul className="space-y-1">

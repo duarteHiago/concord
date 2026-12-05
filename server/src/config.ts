@@ -85,6 +85,13 @@ export const config = {
   diagnosticsDir: env.DIAGNOSTICS_DIR ?? '',
   // provas das denúncias (imagens da transmissão, cópia dos anexos): ao lado do banco, fora de /uploads (público)
   reportsDir: env.REPORTS_DIR ?? '',
+  // espaço de cada servidor (ver storage.ts): cota padrão e por quanto tempo anexos e clipes ficam guardados
+  storage: {
+    quotaMb: Math.max(1, Number(env.STORAGE_QUOTA_MB ?? 1024)),
+    retentionDays: Math.max(7, Number(env.STORAGE_RETENTION_DAYS ?? 90)),
+    // de quanto em quanto tempo o ciclo passa (os testes usam pouco)
+    sweepMs: Math.max(200, Number(env.STORAGE_SWEEP_MS ?? 60 * 60_000)),
+  },
   // backup diário do banco (ver backup.ts): quantos dias guardar (0 desliga) e a partir de que hora (UTC)
   backup: {
     dir: env.BACKUP_DIR ?? '',

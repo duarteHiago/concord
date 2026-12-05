@@ -486,6 +486,8 @@ export interface Attachment {
   size: number;
   url: string;
   image: boolean;
+  /** saiu pelo prazo ou pela cota do servidor: a mensagem fica, sem o arquivo */
+  expired?: boolean;
 }
 
 export interface Message {

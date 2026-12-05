@@ -680,6 +680,9 @@ addColumn('servers', 'kids', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'guardian_email', 'TEXT');
 addColumn('users', 'guardian_requested_at', 'INTEGER');
 addColumn('users', 'guardian_confirmed_at', 'INTEGER');
+// Espaço do servidor (ver storage.ts): cota dada pela equipe (null = a padrão) e prazo escolhido pelo dono (null = o padrão)
+addColumn('servers', 'storage_quota', 'INTEGER');
+addColumn('servers', 'retention_days', 'INTEGER');
 // servidores onde os poderes do Mecenas valem (lista de ids em JSON, escolhida por quem propõe). Vazio nos
 // contratos de antes desta regra: valem em todos os servidores em comum (menos o oficial, ver contracts.ts#inScope)
 addColumn('contracts', 'servers', 'TEXT');
@@ -1113,6 +1116,9 @@ export interface ServerRow {
   afk_timeout: number;
   /** servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver kids.ts) */
   kids?: number;
+  /** cota de espaço em bytes dada pela equipe (null = a padrão) e prazo dos anexos e clipes (ver storage.ts) */
+  storage_quota?: number | null;
+  retention_days?: number | null;
   created_at: number;
 }
 

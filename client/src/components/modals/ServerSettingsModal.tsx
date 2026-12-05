@@ -1,8 +1,9 @@
 import { memberName } from '../../lib/types';
-import { ArrowDown, ArrowUp, Ban, Crown, ImagePlus, Link2, Plus, ScrollText, Search, Shield, ShieldAlert, ShieldCheck, Shirt, Trash2, UserX, Users, Wrench, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Crown, HardDrive, ImagePlus, Link2, Plus, ScrollText, Search, Shield, ShieldAlert, ShieldCheck, Shirt, Trash2, UserX, Users, Wrench, X } from 'lucide-react';
 import { ServerPatchesPanel } from '../ServerPatches';
 import { TrustRulesEditor } from '../TrustRules';
 import { AuditLog } from '../AuditLog';
+import { StoragePanel } from '../StoragePanel';
 import { AntispamPanel, canModerateQuarantine } from '../Antispam';
 import { pickImage, prepareImage, uploadImage } from '../../lib/upload';
 import { useEffect, useState } from 'react';
@@ -38,6 +39,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
     { id: 'trust', label: 'Segurança', icon: <ShieldCheck size={16} />, show: has(perms, P.MANAGE_SERVER) },
     { id: 'antispam', label: 'Antispam', icon: <ShieldAlert size={16} />, show: has(perms, P.MANAGE_SERVER) || canModerateQuarantine(perms) },
     { id: 'audit', label: 'Auditoria', icon: <ScrollText size={16} />, show: has(perms, P.VIEW_AUDIT_LOG) },
+    { id: 'storage', label: 'Armazenamento', icon: <HardDrive size={16} />, show: has(perms, P.MANAGE_SERVER) },
     { id: 'patches', label: 'Patches', icon: <Shirt size={16} />, show: true },
   ].filter((t) => t.show);
   const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
@@ -80,6 +82,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
           {current === 'invites' && <Invites detail={detail} />}
           {current === 'bans' && <Bans detail={detail} />}
           {current === 'audit' && <AuditLog serverId={detail.server.id} />}
+          {current === 'storage' && <StoragePanel detail={detail} />}
           {current === 'antispam' && <AntispamPanel detail={detail} />}
           {current === 'trust' && (
             <section>
