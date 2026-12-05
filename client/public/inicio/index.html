@@ -286,6 +286,32 @@ code { font-family: var(--mono); font-size: 15px; color: var(--navy); }
 body.shaking > :not(.ios-note) { animation: shake .62s cubic-bezier(.36, .07, .19, .97); }
 @keyframes shake { 10%, 90% { transform: translate(-2px, 1px); } 20%, 80% { transform: translate(5px, -2px); } 30%, 50%, 70% { transform: translate(-9px, 3px) rotate(-.4deg); } 40%, 60% { transform: translate(9px, -3px) rotate(.4deg); } }
 
+/* ------------------------------------------------ adolescentes: o #geral de um servidor 13–17, com o filtro de verdade */
+.split.flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.split.flip > :first-child { order: 2; }
+@media (max-width: 920px) { .split.flip { grid-template-columns: minmax(0, 1fr); } }
+.age-pill { margin-left: 4px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--cobalt) 12%, var(--white)); color: var(--cobalt); font-size: 13px; font-weight: 800; letter-spacing: .02em; }
+/* altura fixa: a página não pula a cada resposta; as mensagens antigas somem por cima, como num chat */
+.teen-log { display: flex; flex-direction: column; justify-content: flex-end; height: 232px; overflow: hidden; padding-top: 4px; -webkit-mask-image: linear-gradient(transparent, #000 48px); mask-image: linear-gradient(transparent, #000 48px); }
+.teen-log > * { flex: none; }
+.teen-log .msg p { color: var(--text); overflow-wrap: anywhere; }
+.teen-log .msg.mine .av { background: var(--navy); color: #fff; }
+@media (prefers-reduced-motion: no-preference) { .teen-log > .new { animation: pop .35s cubic-bezier(.2, 1.4, .4, 1) both; } }
+/* a mensagem que não foi: fica só para quem tentou, com o motivo que o app mostra */
+.blocked { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 2px 10px; margin: 0 12px 16px; padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--coral) 12%, var(--white)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--coral) 45%, transparent); }
+.blocked svg { grid-row: span 2; width: 22px; height: 22px; color: #d94c3d; margin-top: 1px; }
+.blocked s { color: var(--muted); text-decoration-color: color-mix(in srgb, var(--coral) 70%, transparent); text-decoration-thickness: 2px; overflow-wrap: anywhere; }
+.blocked span { font-size: 15px; font-weight: 500; color: var(--navy); line-height: 1.4; }
+.teen-compose { display: grid; gap: 10px; padding: 16px 12px 8px; border-top: 1px solid var(--line-soft); }
+.teen-compose .label { font-size: 15px; font-weight: 700; color: var(--navy); }
+.teen-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.teen-chips button { max-width: 100%; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); font: 500 15px var(--type); color: var(--text); cursor: pointer; text-align: left; transition: box-shadow .15s, background .15s, transform .15s; }
+.teen-chips button:hover { background: var(--white); box-shadow: inset 0 0 0 2px var(--navy); }
+.teen-chips button:active { transform: scale(.97); }
+.teen-chips button[disabled] { opacity: .45; cursor: default; box-shadow: inset 0 0 0 1px var(--line); background: var(--paper); }
+.teen-note { font-size: 15px; }
+.teen-rules { margin-top: clamp(56px, 7vw, 80px); }
+
 /* ------------------------------------------------ open source + apoio */
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 56px; }
 .duo > div { display: grid; gap: 16px; align-content: start; }
@@ -319,6 +345,7 @@ footer small { flex-basis: 100%; font-size: 13px; }
     <a class="brand" href="#topo"><img src="/brand/concord-simbolo.svg" alt="" width="32" height="32">Concord</a>
     <nav class="nav-links" aria-label="Seções">
       <a href="#recursos">Recursos</a>
+      <a href="#adolescentes">Adolescentes</a>
       <a href="#seu-servidor">Open source</a>
       <a href="#apoiar" id="nav-apoiar" hidden>Apoiar</a>
     </nav>
@@ -458,6 +485,48 @@ footer small { flex-basis: 100%; font-size: 13px; }
     </div>
   </section>
 
+  <!-- ADOLESCENTES: o #geral de um servidor só para 13 a 17, com o filtro do chat -->
+  <section class="sec sec-alt" id="adolescentes">
+    <div class="wrap">
+      <div class="split flip">
+        <div class="chat-demo soft">
+          <div class="chat-top"><span class="hash">#</span>geral<span class="age-pill">13–17</span><small><i></i>sem adultos</small></div>
+          <div class="teen-log" id="teen-log" aria-live="polite">
+            <div class="msg"><span class="av" aria-hidden="true">B</span><span class="who">bia<time>20:02</time></span><p>alguém pra um 5v5 depois da janta?</p></div>
+            <div class="msg"><span class="av" aria-hidden="true">C</span><span class="who">carol<time>20:02</time></span><p>tô dentro, mas só até as 22h</p></div>
+            <div class="msg"><span class="av" aria-hidden="true">L</span><span class="who">leo<time>20:03</time></span><p>eu também. falta um</p></div>
+          </div>
+          <div class="teen-compose">
+            <span class="label">Responde pra bia:</span>
+            <div class="teen-chips" id="teen-chips" role="group" aria-label="Respostas"></div>
+          </div>
+        </div>
+        <div class="copy">
+          <h2>Um canto só da galera de 13 a 17.</h2>
+          <p>Quem tem de 13 a 17 anos pode criar um servidor só para adolescentes. Adulto não entra, nem com convite. E o chat não deixa passar link, telefone, convite para outro app nem palavrão.</p>
+          <p class="teen-note">No cadastro a gente pede só a data de nascimento, nunca documento ou foto. Abaixo de 13 anos não dá para ter conta, e quem tem menos de 18 escolhe a foto do perfil numa galeria pronta.</p>
+        </div>
+      </div>
+      <div class="features teen-rules">
+        <div>
+          <svg class="feat-icon" viewBox="0 0 44 40" width="44" height="40" aria-hidden="true"><rect x="2" y="6" width="32" height="23" rx="4" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M4 9l14 10 14-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="34" cy="29" r="8.5" fill="currentColor"/><path d="M30.2 29.2l2.7 2.7 5-5.2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <h3>O responsável autoriza</h3>
+          <p>Abaixo de 16 anos, um responsável autoriza pelo e-mail, sem precisar de conta. Ele recebe um aviso a cada servidor novo e pode tirar a autorização quando quiser.</p>
+        </div>
+        <div>
+          <svg class="feat-icon" viewBox="0 0 44 40" width="44" height="40" aria-hidden="true"><rect x="3" y="11" width="26" height="19" rx="4" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M29 17.5l10-5.5v17l-10-5.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M5 4l32 32" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>
+          <h3>Sem câmera, sem gravação</h3>
+          <p>Nesses servidores ninguém liga câmera e nada é gravado: nem replay, nem clipe. Transmitir a tela do jogo continua valendo.</p>
+        </div>
+        <div>
+          <svg class="feat-icon" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M20 3l14 5v10c0 9.5-6 15.5-14 19-8-3.5-14-9.5-14-19V8z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M14 19.5l4.2 4.2 8-8.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <h3>Desconhecido não chama</h3>
+          <p>Mensagem privada entre adulto e quem tem menos de 18 só entre amigos. E o pedido de amizade só chega de quem está num servidor em comum.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
 <!-- OPEN SOURCE + APOIO -->
   <section class="sec" id="seu-servidor">
     <div class="wrap duo">
@@ -474,7 +543,7 @@ footer small { flex-basis: 100%; font-size: 13px; }
       </div>
       <div id="mecenato" hidden>
         <h2>Quem apoia mais, manda.</h2>
-        <p>Duas pessoas que apoiam fecham um contrato de Mecenato. Quem apoiar mais durante ele pode aprontar com a outra: silenciar, trocar o apelido ou a foto. Os dois precisam aceitar, e dá pra se proteger.</p>
+        <p>Duas pessoas que apoiam fecham um contrato de Mecenato. Quem apoiar mais durante ele pode aprontar com a outra: silenciar, trocar o apelido ou a foto. Os dois precisam aceitar e ter 18 anos ou mais, e dá pra se proteger.</p>
         <div class="links"><a class="link" id="mecenato-link" href="/?entrar&amp;mecenato">Ver meus contratos</a></div>
       </div>
     </div>
@@ -791,6 +860,44 @@ footer small { flex-basis: 100%; font-size: 13px; }
     document.body.classList.add('shaking');
     setTimeout(() => document.body.classList.remove('shaking'), 650);
   });
+
+  // ---------------------------------------------------------- adolescentes: responder no #geral de um servidor 13–17
+  // os motivos são os mesmos que o app mostra (shared/kidsFilter.ts); a escolha não sai da página
+  {
+    const log = $('teen-log');
+    const chips = $('teen-chips');
+    const ALERT = '<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 6.2v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="15.6" r="1.3" fill="currentColor"/></svg>';
+    const REPLIES = [
+      { text: 'eu vou! guarda a vaga', ok: true },
+      { text: 'me chama no zap: 11 98765-4321', why: 'Nos servidores só para adolescentes não dá para mandar números de telefone.' },
+      { text: 'entra no meu canal youtube.com/bia', why: 'Nos servidores só para adolescentes não dá para mandar links.' },
+      { text: 'me add no insta que eu te passo', why: 'Nos servidores só para adolescentes não dá para combinar conversa em outros apps. Fique por aqui.' },
+    ];
+    const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const time = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    function push(html) {
+      const el = document.createElement('div');
+      el.innerHTML = html;
+      const node = el.firstElementChild;
+      node.classList.add('new');
+      log.append(node);
+      // o que já saiu de vista por cima não precisa ficar na página
+      while (log.children.length > 8) log.firstElementChild.remove();
+    }
+    REPLIES.forEach((r) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = r.text;
+      b.addEventListener('click', () => {
+        if (r.ok) push(`<div class="msg mine"><span class="av" aria-hidden="true">V</span><span class="who">você<time>${time()}</time></span><p>${esc(r.text)}</p></div>`);
+        else push(`<div class="blocked">${ALERT}<s>${esc(r.text)}</s><span>${esc(r.why)}</span></div>`);
+        b.disabled = true;
+        // depois de tentar tudo, a conversa volta ao começo
+        if ([...chips.children].every((x) => x.disabled)) setTimeout(() => [...chips.children].forEach((x) => (x.disabled = false)), 1800);
+      });
+      chips.append(b);
+    });
+  }
 
   // ---------------------------------------------------------- o que depende do servidor (/api/config)
   fetch('/api/config').then((r) => r.json()).then((c) => {
