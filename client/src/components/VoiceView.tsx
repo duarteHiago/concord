@@ -1014,6 +1014,8 @@ function ControlDock({ channel }: { channel: Channel }) {
   const { micOn, deafened, cameraOn, sharing, serverMuted, toggleMic, toggleDeafen, toggleCamera, stopShare, leave } = useVoice();
   const openModal = useApp((s) => s.openModal);
   const highlights = useApp((s) => !!(s.activeServerId && s.details[s.activeServerId]?.highlights));
+  // servidor só para adolescentes: sem mesa de sons (só se envia som próprio, e lá não dá)
+  const kids = useApp((s) => !!(s.activeServerId && s.details[s.activeServerId]?.server.kids));
   // replay (clipes): a mesma permissão da gravação, onde os clipes estão liberados, no caminho leve do vídeo
   const mobile = useMobile();
   const canClip = highlights && canReplay() && has(channel.permissions, P.RECORD_CALLS) && !mobile;
@@ -1041,7 +1043,7 @@ function ControlDock({ channel }: { channel: Channel }) {
         {round(deafened ? 'Ativar áudio' : 'Ensurdecer', () => void toggleDeafen(), deafened ? <HeadphoneOff size={20} /> : <Headphones size={20} />, deafened ? 'off' : 'default')}
         {round(cameraOn ? 'Desligar câmera' : 'Ligar câmera', () => void toggleCamera(), cameraOn ? <Video size={20} /> : <VideoOff size={20} />)}
         <VoiceEffectsButton />
-        <SoundboardButton />
+        {!kids && <SoundboardButton />}
         <ReactionsButton />
         <StickerButton channel={channel} />
         <ClipButton />

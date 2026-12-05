@@ -69,6 +69,17 @@ export const PRESET_STICKERS = [
 ] as const;
 export type PresetSticker = (typeof PRESET_STICKERS)[number];
 
+/**
+ * Galeria de fotos de perfil prontas (a arte de alguns stickers sobre um fundo colorido), servida em
+ * /avatar-presets/<id>.svg. É o que quem tem menos de 18 anos usa no lugar de enviar uma foto (ver server/src/kids.ts).
+ * Gerada por client/scripts/avatar-presets.ts. Fora os stickers de arma e o energético.
+ */
+export const AVATAR_PRESETS = ['gg', 'ace', 'clutch', 'mvp', 'trophy', 'dragon', 'controller', 'ez', 'onfire', 'pentakill', 'noob'] as const satisfies readonly PresetSticker[];
+export const avatarPresetUrl = (id: string) => `/avatar-presets/${id}.svg`;
+
+/** Figurinhas e stickers do Concord que valem nos servidores só para adolescentes: os mesmos da galeria (sem armas). */
+export const KIDS_STICKERS: readonly PresetSticker[] = AVATAR_PRESETS;
+
 /** Acabamento do sticker, como no CS. */
 export const STICKER_FINISHES = ['gloss', 'holo', 'gold', 'glitter'] as const;
 export type StickerFinish = (typeof STICKER_FINISHES)[number];

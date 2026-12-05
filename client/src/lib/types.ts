@@ -461,10 +461,12 @@ export type GameData =
 
 /** Figurinha mandada no chat: guarda o endereço, então continua aparecendo mesmo se o pack for apagado. */
 export interface StickerMessageData {
-  stickerId: string;
-  packId: string;
+  /** figurinha do Concord (a arte dos stickers prontos): sem pack nem arquivo */
+  preset?: string;
+  stickerId?: string;
+  packId?: string;
   packName: string;
-  url: string;
+  url?: string;
 }
 
 /** Pack de figurinhas do chat, na biblioteca da pessoa. */

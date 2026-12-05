@@ -8,6 +8,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { type Router } from 'express';
 import { ageBand, ageOn } from '../../shared/age.ts';
+import { kidsTextProblem } from '../../shared/kidsFilter.ts';
 import { emailKey } from '../../shared/email.ts';
 import { config } from './config.ts';
 import { all, get, run, type UserRow } from './db.ts';
@@ -53,6 +54,30 @@ setCameraBlocked((room) => {
   const serverId = room.startsWith('plaza_') ? room.slice(6) : get<{ server_id: string }>('SELECT server_id FROM channels WHERE id = ?', room)?.server_id;
   return !!serverId && isKidsServer(serverId);
 });
+
+// ---- o que muda dentro de um servidor baixinho
+
+/** Texto livre, mas sem links, telefone, e-mail, contato de outro app e palavrão (ver shared/kidsFilter.ts). */
+export function requireKidsText(serverId: string, ...texts: unknown[]) {
+  if (!isKidsServer(serverId)) return;
+  for (const t of texts) {
+    const problem = typeof t === 'string' ? kidsTextProblem(t) : null;
+    if (problem) fail(400, problem);
+  }
+}
+
+/** Nada enviado pelas pessoas (imagem, arquivo, som, sticker próprio): só o que é do Concord. */
+export function requireNoUploadsInKids(serverId: string, what: string) {
+  if (isKidsServer(serverId)) fail(403, `Nos servidores só para adolescentes não dá para mandar ${what}.`);
+}
+
+/** Quem tem menos de 18 anos escolhe a foto e a capa numa galeria pronta, sem enviar imagem própria. */
+export function requireAdultForProfileImage(userId: string) {
+  const u = get<{ birth_date: string | null; is_bot: number }>('SELECT birth_date, is_bot FROM users WHERE id = ?', userId);
+  if (u && !u.is_bot && ageBand(u.birth_date) === 'minor') {
+    fail(403, 'Para a sua segurança, quem tem menos de 18 anos escolhe a foto numa galeria pronta, sem enviar imagem.');
+  }
+}
 
 /** Servidor baixinho não grava nem guarda replay (vozes e telas de adolescentes não saem da sala). */
 export const recordingBlocked = (serverId: string) => isKidsServer(serverId);

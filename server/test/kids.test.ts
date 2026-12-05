@@ -202,3 +202,74 @@ describe('quem deixa de poder sai sozinho', () => {
     assert.equal(detail.server?.kids ?? detail.kids, undefined);
   });
 });
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+async function upload(c: Client, path: string, type = 'image/png') {
+  const res = await fetch(`${c.base}/api${path}`, { method: 'POST', headers: { 'content-type': type, authorization: `Bearer ${c.token}` }, body: PNG });
+  return { status: res.status, body: (await res.json().catch(() => null)) as { id?: string; error?: string } | null };
+}
+
+describe('dentro do servidor baixinho', () => {
+  async function scene() {
+    const owner = await teen();
+    const res = await owner.post('/servers', { name: 'Turma', kids: true, template: 'community' });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const detail = (await owner.get(`/servers/${res.body.id}`)).body;
+    const geral = detail.channels.find((c: { name: string }) => c.name === 'geral').id as string;
+    const forum = detail.channels.find((c: { type: string }) => c.type === 'forum').id as string;
+    return { owner, serverId: res.body.id as string, geral, forum };
+  }
+
+  it('texto livre, mas sem link, telefone, contato de fora e palavrão (também na edição)', async () => {
+    const { owner, geral } = await scene();
+    assert.equal((await owner.post(`/channels/${geral}/messages`, { content: 'bora jogar mais tarde?' })).status, 200);
+    for (const bad of ['olha esse site.com', 'me chama no zap', '11 98765 4321', 'que porra']) {
+      const res = await owner.post(`/channels/${geral}/messages`, { content: bad });
+      assert.equal(res.status, 400, bad);
+    }
+    const msg = (await owner.post(`/channels/${geral}/messages`, { content: 'oi' })).body;
+    assert.equal((await owner.patch(`/messages/${msg.id}`, { content: 'passa teu insta' })).status, 400);
+  });
+
+  it('o fórum passa pelo mesmo filtro', async () => {
+    const { owner, forum } = await scene();
+    assert.equal((await owner.post(`/channels/${forum}/posts`, { title: 'Ideia legal', content: 'vamos fazer um torneio' })).status, 200);
+    assert.equal((await owner.post(`/channels/${forum}/posts`, { title: 'Meu canal', content: 'entra em youtube.com/x' })).status, 400);
+  });
+
+  it('sem imagens, sons, stickers e figurinhas próprias; as figurinhas do Concord passam', async () => {
+    const { owner, serverId, geral } = await scene();
+    const file = await upload(owner, '/attachments?name=a.png');
+    assert.equal(file.status, 200);
+    assert.equal((await owner.post(`/channels/${geral}/messages`, { content: '', attachments: [file.body!.id] })).status, 403);
+    assert.equal((await upload(owner, `/servers/${serverId}/stickers?name=meu`)).status, 403);
+    assert.equal((await upload(owner, `/servers/${serverId}/sounds?name=som`, 'audio/mpeg')).status, 403);
+    assert.equal((await owner.post(`/channels/${geral}/sticker-messages`, { stickerId: 'qualquer-pack' })).status, 403);
+    const gg = await owner.post(`/channels/${geral}/sticker-messages`, { stickerId: 'preset:gg' });
+    assert.equal(gg.status, 200, JSON.stringify(gg.body));
+    assert.equal(gg.body.data.preset, 'gg');
+    // as de arma ficam de fora aqui
+    assert.equal((await owner.post(`/channels/${geral}/sticker-messages`, { stickerId: 'preset:sniper' })).status, 403);
+  });
+
+  it('fora do servidor baixinho nada disso muda', async () => {
+    const a = await adult();
+    const s = (await a.post('/servers', { name: 'Normal' })).body.id as string;
+    const geral = (await a.get(`/servers/${s}`)).body.channels.find((c: { name: string }) => c.name === 'geral').id as string;
+    assert.equal((await a.post(`/channels/${geral}/messages`, { content: 'olha esse site.com' })).status, 200);
+  });
+});
+
+describe('foto e capa de quem é menor', () => {
+  it('não envia imagem, escolhe da galeria; adulto continua enviando', async () => {
+    const t = await teen();
+    assert.equal((await upload(t, '/me/avatar')).status, 403);
+    assert.equal((await upload(t, '/me/banner')).status, 403);
+    assert.equal((await upload(t, '/me/profile-bg')).status, 403);
+    assert.equal((await t.put('/me/avatar-preset', { id: 'sniper' })).status, 400);
+    const ok = await t.put('/me/avatar-preset', { id: 'dragon' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.avatarUrl, '/avatar-presets/dragon.svg');
+    assert.equal((await upload(await adult(), '/me/avatar')).status, 200);
+  });
+});

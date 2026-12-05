@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#ffd166"/><g transform="translate(22 22) scale(0.78)">
+    <path d="M30 30h140q16 0 16 16v78q0 16-16 16H92l-34 34 4-34H30q-16 0-16-16V46q0-16 16-16z" fill="#3ddc84" stroke="#1a1024" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M30 42h70q-50 6-60 40-4-6-10-12V50q0-8 0-8z" fill="#fff" opacity="0.45"/>
+    <text x="100" y="116" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="86" text-anchor="middle" letter-spacing="4" fill="#fff" stroke="#1a1024" stroke-width="15.5" paint-order="stroke" stroke-linejoin="round" transform="rotate(-4 100 116)">GG</text>
+    <path d="M176 8 Q178.52 19.48 190 22 Q178.52 24.52 176 36 Q173.48 24.52 162 22 Q173.48 19.48 176 8Z" fill="#ffd23f" stroke="#1a1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M24 140 Q25.8 148.2 34 150 Q25.8 151.8 24 160 Q22.2 151.8 14 150 Q22.2 148.2 24 140Z" fill="#fff" stroke="#1a1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g></svg>

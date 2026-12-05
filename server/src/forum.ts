@@ -9,6 +9,7 @@ import { fail, str, uid } from './http.ts';
 import { emitToChannel, emitToUser } from './realtime.ts';
 import { limiter } from './recovery.ts';
 import { audit, change, userTarget } from './audit.ts';
+import { requireKidsText } from './kids.ts';
 
 type AuthorFields = Pick<
   UserRow,
@@ -109,6 +110,7 @@ export function registerForumRoutes(api: Router, authorJson: AuthorJson) {
     const channel = requireForum(req.params.id, me, P.SEND_MESSAGES);
     const title = str(req.body?.title, 'título', 3, FORUM_TITLE_MAX);
     const content = str(req.body?.content, 'texto', 1, FORUM_CONTENT_MAX);
+    requireKidsText(channel.server_id, title, content);
     const tag = TAG_IDS.includes(req.body?.tag) ? (req.body.tag as string) : 'outro';
     if (!postRate(me)) fail(429, 'Muitos posts em pouco tempo. Espere um pouco.');
     const id = randomUUID();
@@ -150,6 +152,7 @@ export function registerForumRoutes(api: Router, authorJson: AuthorJson) {
     if (editsText && !mine) fail(403, 'Só quem escreveu pode editar o post');
     if ((b.status !== undefined || b.pinned !== undefined || b.locked !== undefined) && !mod) fail(403, 'Só a moderação muda status, fixa ou tranca posts');
     if (b.tag !== undefined && !mine && !mod) fail(403, 'Sem permissão');
+    requireKidsText(channel.server_id, b.title, b.content);
 
     if (b.title !== undefined) run('UPDATE forum_posts SET title = ?, edited_at = ? WHERE id = ?', str(b.title, 'título', 3, FORUM_TITLE_MAX), now(), post.id);
     if (b.content !== undefined) run('UPDATE forum_posts SET content = ?, edited_at = ? WHERE id = ?', str(b.content, 'texto', 1, FORUM_CONTENT_MAX), now(), post.id);
@@ -206,6 +209,7 @@ export function registerForumRoutes(api: Router, authorJson: AuthorJson) {
     const channel = requireForum(post.channel_id, me, P.SEND_MESSAGES);
     if (post.locked && !has(channelPermissions(channel, me), P.MANAGE_MESSAGES)) fail(403, 'Este post foi trancado pela moderação');
     const content = str(req.body?.content, 'resposta', 1, FORUM_REPLY_MAX);
+    requireKidsText(channel.server_id, content);
     if (!replyRate(me)) fail(429, 'Muitas respostas em pouco tempo. Espere um pouco.');
     const id = randomUUID();
     const t = now();
@@ -229,7 +233,9 @@ export function registerForumRoutes(api: Router, authorJson: AuthorJson) {
     if (reply.author_id !== me) fail(403, 'Você só pode editar suas respostas');
     const post = getPost(reply.post_id);
     const channel = requireForum(post.channel_id, me, P.SEND_MESSAGES);
-    run('UPDATE forum_replies SET content = ?, edited_at = ? WHERE id = ?', str(req.body?.content, 'resposta', 1, FORUM_REPLY_MAX), now(), reply.id);
+    const content = str(req.body?.content, 'resposta', 1, FORUM_REPLY_MAX);
+    requireKidsText(channel.server_id, content);
+    run('UPDATE forum_replies SET content = ?, edited_at = ? WHERE id = ?', content, now(), reply.id);
     changed(channel, post.id);
     res.json(replyJson(get<ReplyWithAuthor>(`${REPLY_SELECT} WHERE r.id = ?`, reply.id)!));
   });

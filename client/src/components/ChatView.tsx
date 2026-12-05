@@ -498,6 +498,8 @@ export function Composer({
   const typing = useApp((s) => s.typing[channel.id]);
   const [, force] = useState(0);
   const canSend = has(channel.permissions, P.SEND_MESSAGES);
+  // servidor só para adolescentes: sem anexos e só as figurinhas do Concord (o servidor também recusa)
+  const kids = !!detail.server.kids;
   // celular: botões menores, o anexo vai para o menu do "+" e aparece o botão de enviar (sem Shift+Enter por lá)
   const mobile = useMobile();
   const tight = compact || mobile;
@@ -696,10 +698,10 @@ export function Composer({
       )}
       {!thread && <ReplyBar conversationId={channel.id} name={replyName} />}
       <PendingAttachments items={files.items} onRemove={files.remove} />
-      <div className="flex items-end gap-2" onDragOver={(e) => canSend && e.preventDefault()} onDrop={(e) => canSend && files.onDrop(e)}>
-        {canSend && !thread && <GameMenuButton target={{ kind: 'channel', id: channel.id }} compact={tight} onAttach={tight ? () => void pickAttachments().then((f) => f && files.add(f)) : undefined} />}
-        {canSend && !thread && <StickerButton target={{ kind: 'channel', id: channel.id }} compact={tight} />}
-        {canSend && (thread || !tight) && <AttachButton onFiles={files.add} />}
+      <div className="flex items-end gap-2" onDragOver={(e) => canSend && !kids && e.preventDefault()} onDrop={(e) => canSend && !kids && files.onDrop(e)}>
+        {canSend && !thread && <GameMenuButton target={{ kind: 'channel', id: channel.id }} compact={tight} onAttach={tight && !kids ? () => void pickAttachments().then((f) => f && files.add(f)) : undefined} />}
+        {canSend && !thread && <StickerButton target={{ kind: 'channel', id: channel.id, kidsOnly: kids }} compact={tight} />}
+        {canSend && !kids && (thread || !tight) && <AttachButton onFiles={files.add} />}
         <label className="sr-only" htmlFor={thread ? `composer-thread-${thread.rootId}` : `composer-${channel.id}`}>
           Mensagem
         </label>
@@ -709,7 +711,7 @@ export function Composer({
           disabled={!canSend}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          onPaste={(e) => canSend && files.onPaste(e)}
+          onPaste={(e) => canSend && !kids && files.onPaste(e)}
           rows={Math.min(6, text.split('\n').length)}
           placeholder={placeholder}
           aria-autocomplete="list"

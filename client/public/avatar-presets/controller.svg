@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#a0c4ff"/><g transform="translate(22 22) scale(0.78)">
+    <path d="M52 56h96c26 0 40 30 44 70 3 30-24 42-38 22l-16-22H62l-16 22c-14 20-41 8-38-22 4-40 18-70 44-70z" fill="#7c5cff" stroke="#1a1024" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M56 90h28M70 76v28" stroke="#1a1024" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="134" cy="80" r="9" fill="#3ddc84" stroke="#1a1024" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="152" cy="98" r="9" fill="#ff3b4e" stroke="#1a1024" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="116" cy="98" r="9" fill="#5ad1ff" stroke="#1a1024" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="134" cy="116" r="9" fill="#ffd23f" stroke="#1a1024" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M58 64h60q-50 4-62 22z" fill="#fff" opacity="0.45"/>
+    <text x="100" y="186" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="30" text-anchor="middle" letter-spacing="2" fill="#fff" stroke="#1a1024" stroke-width="5.4" paint-order="stroke" stroke-linejoin="round" transform="rotate(-3 100 186)">GAMER</text></g></svg>

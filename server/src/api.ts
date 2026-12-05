@@ -97,7 +97,8 @@ import { onReply, recount, registerThreadRoutes, threadJson, threadRoot } from '
 import { registerPublicWebhookRoutes, registerWebhookRoutes, type WebhookFile } from './webhooks.ts';
 import { areFriends, blockedBetween, mutualFriends, registerFriendRoutes, relationOf } from './friends.ts';
 import { strangersMayTalk } from './age.ts';
-import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireKidsJoin } from './kids.ts';
+import { guardianJson, isKidsServer, kidsProblem, notifyGuardianJoin, recordingBlocked, registerGuardianPublicRoutes, registerKidsRoutes, requireAdultForProfileImage, requireKidsJoin, requireKidsText, requireNoUploadsInKids } from './kids.ts';
+import { AVATAR_PRESETS, KIDS_STICKERS, avatarPresetUrl } from '../../shared/cosmetics.ts';
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
@@ -1329,11 +1330,23 @@ function requireProfileUploadQuota(me: string) {
 
 api.post('/me/avatar', imageBody, (req, res) => {
   const me = uid(res);
+  requireAdultForProfileImage(me);
   requireProfileUploadQuota(me);
   const old = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!.avatar_url;
   const url = saveImage('avatars', me, req.body);
   run('UPDATE users SET avatar_url = ? WHERE id = ?', url, me);
   removeUpload(old);
+  profileChanged(me);
+  res.json(meJson(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!));
+});
+
+/** Foto da galeria pronta (ver shared/cosmetics.ts#AVATAR_PRESETS): qualquer um usa; quem é menor só usa estas. */
+api.put('/me/avatar-preset', (req, res) => {
+  const me = uid(res);
+  const id = String(req.body?.id ?? '');
+  if (!(AVATAR_PRESETS as readonly string[]).includes(id)) fail(400, 'Foto inválida');
+  removeUpload(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!.avatar_url);
+  run('UPDATE users SET avatar_url = ? WHERE id = ?', avatarPresetUrl(id), me);
   profileChanged(me);
   res.json(meJson(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!));
 });
@@ -1349,6 +1362,7 @@ api.delete('/me/avatar', (_req, res) => {
 /** Capa do perfil (aceita GIF animado). */
 api.post('/me/banner', imageBody, (req, res) => {
   const me = uid(res);
+  requireAdultForProfileImage(me);
   requireProfileUploadQuota(me);
   const old = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!.banner_url;
   const url = saveImage('banners', me, req.body);
@@ -2749,6 +2763,9 @@ function deleteAttachments(messageId: string) {
  * já presos à mensagem. Avisa quem foi mencionado por @usuario (o @todos não vale: a conta não é membro).
  */
 async function deliverWebhookMessage(channel: ChannelRow, authorId: string, content: string, files: WebhookFile[], data: unknown, root: MessageRow | null = null) {
+  // servidor baixinho: o que chega de fora segue as mesmas regras do chat
+  requireKidsText(channel.server_id, content);
+  if (files.length) requireNoUploadsInKids(channel.server_id, 'imagens nem arquivos');
   const id = randomUUID();
   const rows: AttachmentRow[] = files.map((f) => {
     const name = cleanFileName(f.name);
@@ -2822,7 +2839,9 @@ api.post('/channels/:id/messages', async (req, res) => {
   requireMessageQuota(me);
   if (channel.type === 'forum') fail(400, 'Num fórum, crie um post');
   const files = pendingAttachments(req.body?.attachments, me);
+  if (files.length) requireNoUploadsInKids(channel.server_id, 'imagens nem arquivos');
   const content = messageContent(req.body?.content, files.length > 0);
+  requireKidsText(channel.server_id, content);
   const replyTo = replyTarget(req.body?.replyTo, 'messages', 'channel_id', channel.id);
   // resposta numa thread: só aparece dentro dela, a não ser com "também enviar para o canal"
   const root = req.body?.threadId ? threadRoot(req.body.threadId, channel.id) : null;
@@ -3150,7 +3169,9 @@ api.patch('/messages/:id', async (req, res) => {
   if (msg.author_id !== me) fail(403, 'Você só pode editar suas mensagens');
   if (msg.kind !== 'text') fail(400, 'Mensagens de jogo não podem ser editadas');
   const channel = requireChannelPerm(msg.channel_id, me, P.SEND_MESSAGES);
-  run('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?', messageContent(req.body?.content, !!msg.attachments), now(), msg.id);
+  const content = messageContent(req.body?.content, !!msg.attachments);
+  requireKidsText(channel.server_id, content);
+  run('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?', content, now(), msg.id);
   const updated = messageJson(get<MessageWithAuthor>(`${MESSAGE_SELECT} WHERE m.id = ?`, msg.id)!);
   await emitToChannel(channel, 'message:update', updated);
   res.json(updated);
@@ -3283,6 +3304,7 @@ api.get('/servers/:id/sounds', (req, res) => {
 api.post('/servers/:id/sounds', humansOnly, express.raw({ type: () => true, limit: '1200kb' }), (req, res) => {
   const me = uid(res);
   const server = requireServerPerm(req.params.id, me, P.USE_SOUNDBOARD);
+  requireNoUploadsInKids(server.id, 'sons próprios');
   const name = str(req.query.name, 'nome do som', 1, 32);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM sounds WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_SOUNDS) fail(400, `A mesa de sons já tem ${MAX_SOUNDS} sons. Apague algum antes.`);
@@ -3422,6 +3444,7 @@ api.get('/servers/:id/stickers', (req, res) => {
 api.post('/servers/:id/stickers', humansOnly, imageBody, (req, res) => {
   const me = uid(res);
   const server = requireMember(req.params.id, me);
+  requireNoUploadsInKids(server.id, 'stickers próprios (só os do Concord)');
   const name = str(req.query.name, 'nome do sticker', 1, 32);
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM custom_stickers WHERE server_id = ?', server.id)!.n;
   if (count >= MAX_CUSTOM_STICKERS) fail(400, `O servidor já tem ${MAX_CUSTOM_STICKERS} stickers. Apague algum antes.`);
@@ -3480,9 +3503,12 @@ api.post('/channels/:id/stickers', humansOnly, (req, res) => {
   if (channel.type !== 'voice') fail(400, 'Stickers só podem ser colados em salas de voz');
   const sticker = String(req.body?.sticker ?? '');
   if (sticker.startsWith('custom:')) {
+    requireNoUploadsInKids(channel.server_id, 'stickers próprios (só os do Concord)');
     if (!get('SELECT 1 FROM custom_stickers WHERE id = ? AND server_id = ?', sticker.slice(7), channel.server_id)) fail(404, 'Sticker não encontrado');
   } else if (!sticker.startsWith('preset:') || !(PRESET_STICKERS as readonly string[]).includes(sticker.slice(7))) {
     fail(400, 'Sticker inválido');
+  } else if (!(KIDS_STICKERS as readonly string[]).includes(sticker.slice(7))) {
+    requireNoUploadsInKids(channel.server_id, 'esse sticker');
   }
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM placed_stickers WHERE channel_id = ?', channel.id)!.n;
   if (count >= MAX_PLACED_STICKERS) fail(400, `A sala já tem ${MAX_PLACED_STICKERS} stickers. Tire algum antes.`);
@@ -3694,6 +3720,10 @@ api.post('/channels/:id/sticker-messages', async (req, res) => {
   requireMessageQuota(me);
   const channel = requireChannelPerm(req.params.id, me, P.SEND_MESSAGES);
   if (channel.type === 'forum') fail(400, 'Num fórum, crie um post');
+  // servidor baixinho: só as figurinhas do Concord (as dos packs são enviadas pelas pessoas)
+  const stickerId = String(req.body?.stickerId ?? '');
+  if (!stickerId.startsWith('preset:')) requireNoUploadsInKids(channel.server_id, 'figurinhas de packs (só as do Concord)');
+  else if (!(KIDS_STICKERS as readonly string[]).includes(stickerId.slice(7))) requireNoUploadsInKids(channel.server_id, 'essa figurinha');
   const data = stickerMessageData(req.body?.stickerId, me);
   const id = randomUUID();
   run(
@@ -4208,6 +4238,7 @@ api.put('/me/profile-page', (req, res) => {
 /** Fundo da página do perfil (imagem ou GIF). */
 api.post('/me/profile-bg', imageBody, (req, res) => {
   const me = uid(res);
+  requireAdultForProfileImage(me);
   requireProfileUploadQuota(me);
   const style = parseStyle(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!.profile_style);
   const old = style.page?.bg;

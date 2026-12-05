@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#b8f2a6"/><g transform="translate(22 22) scale(0.78)">
+    <path d="M100 6c10 30 46 44 46 92 0 22-10 38-22 46 6-14 2-30-10-38 2 22-8 32-14 36 2-14-6-24-14-30 0 18-14 22-14 40-14-10-26-28-26-52 0-34 22-46 28-70 6 14 10 24 8 38 10-10 20-28 18-62z" fill="#ff7a1a" stroke="#1a1024" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M100 56c6 18 26 28 26 54 0 14-8 24-16 28 2-12-2-20-10-26 0 14-8 20-12 24 0-10-4-16-10-20-2 12-10 16-10 26-8-8-12-18-12-30 0-20 14-28 18-42 4 8 6 14 6 22 8-8 12-20 10-36z" fill="#ffd23f"/>
+    <rect x="16" y="132" width="168" height="50" rx="14" fill="#ff3b4e" stroke="#1a1024" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" transform="rotate(4 100 157)"/>
+    <text x="100" y="170" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="38" text-anchor="middle" letter-spacing="2" fill="#fff" stroke="#1a1024" stroke-width="6.8" paint-order="stroke" stroke-linejoin="round" transform="rotate(4 100 170)">CLUTCH</text></g></svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#8ecae6"/><g transform="translate(22 22) scale(0.78)">
+    <g transform="rotate(-10 100 100)">
+      <rect x="44" y="16" width="112" height="156" rx="14" fill="#fff" stroke="#1a1024" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M100 52c-30 26-42 38-42 56 0 14 12 22 24 22 8 0 13-4 16-8l-6 24h16l-6-24c3 4 8 8 16 8 12 0 24-8 24-22 0-18-12-30-42-56z" fill="#1a1024"/>
+      <text x="64" y="50" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="26" text-anchor="middle" letter-spacing="0" fill="#ff3b4e" stroke="#1a1024" stroke-width="4.7" paint-order="stroke" stroke-linejoin="round" transform="rotate(0 64 50)">A</text><text x="136" y="160" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="26" text-anchor="middle" letter-spacing="0" fill="#ff3b4e" stroke="#1a1024" stroke-width="4.7" paint-order="stroke" stroke-linejoin="round" transform="rotate(180 136 160)">A</text>
+      <path d="M56 30h40q-30 8-34 40h-6z" fill="#fff" opacity="0.35"/>
+    </g>
+    <path d="M18 150h164l-12 18 12 18H18l12-18z" fill="#ffd23f" stroke="#1a1024" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="100" y="181" font-family="Arial Black, Impact, Haettenschweiler, sans-serif" font-weight="900" font-size="30" text-anchor="middle" letter-spacing="3" fill="#fff" stroke="#1a1024" stroke-width="5.4" paint-order="stroke" stroke-linejoin="round" transform="rotate(0 100 181)">ACE</text></g></svg>

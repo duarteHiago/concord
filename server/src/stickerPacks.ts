@@ -3,7 +3,7 @@
 // a partir de uma figurinha que receberam. O pack some quando ninguém mais o tem.
 import { randomUUID } from 'node:crypto';
 import express, { type Router } from 'express';
-import { MAX_PACK_STICKERS, MAX_STICKER_PACKS } from '../../shared/cosmetics.ts';
+import { MAX_PACK_STICKERS, MAX_STICKER_PACKS, PRESET_STICKERS } from '../../shared/cosmetics.ts';
 import { all, get, run, tx, type PackStickerRow, type StickerPackRow } from './db.ts';
 import { fail, humansOnly, str, uid } from './http.ts';
 import { emitToUser } from './realtime.ts';
@@ -50,9 +50,17 @@ function sweepOrphanPacks() {
 // contas apagadas levam a biblioteca junto, mas não os packs
 setInterval(sweepOrphanPacks, 60 * 60_000).unref();
 
-/** Figurinha que a pessoa pode mandar (está num pack da biblioteca dela); marca como usada. */
+/**
+ * Figurinha que a pessoa pode mandar: uma do Concord ("preset:gg", a mesma arte dos stickers do palco, que todo
+ * mundo tem) ou de um pack da biblioteca dela (marca como usada).
+ */
 export function stickerMessageData(rawId: unknown, me: string) {
   const id = str(rawId, 'figurinha', 1, 64);
+  if (id.startsWith('preset:')) {
+    const preset = id.slice(7);
+    if (!(PRESET_STICKERS as readonly string[]).includes(preset)) fail(404, 'Figurinha não encontrada');
+    return { preset, packName: 'Concord' };
+  }
   const row = get<{ id: string; url: string; pack_id: string; name: string }>(
     `SELECT s.id, s.url, s.pack_id, p.name FROM pack_stickers s
        JOIN sticker_packs p ON p.id = s.pack_id

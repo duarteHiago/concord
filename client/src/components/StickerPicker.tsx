@@ -2,15 +2,17 @@
 // WhatsApp ou imagens soltas) e a figurinha que aparece na conversa (com "adicionar este pack").
 import { Check, CircleMinus, Pencil, Plus, Sticker, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { MAX_PACK_STICKERS } from '../../../shared/cosmetics.ts';
+import { KIDS_STICKERS, MAX_PACK_STICKERS, PRESET_STICKERS } from '../../../shared/cosmetics.ts';
 import { api } from '../lib/api';
 import { importPack, readStickerFiles, uploadStickers, type PackDraft } from '../lib/stickerImport';
+import { STICKER_NAMES, presetStickerUrl } from '../lib/stickerArt';
 import type { StickerMessageData, StickerPack } from '../lib/types';
 import { useStickerPacks } from '../store/stickerPacks';
 import { toast } from '../store/toast';
 import { Button, IconButton, Spinner, cx } from './ui';
 
-export type StickerTarget = { kind: 'channel' | 'dm'; id: string };
+/** Onde a figurinha vai; `kidsOnly` (servidor só para adolescentes): só as figurinhas do Concord. */
+export type StickerTarget = { kind: 'channel' | 'dm'; id: string; kidsOnly?: boolean };
 
 const TAB_KEY = 'concord.stickerTab';
 const ACCEPT = '.wastickers,.zip,image/webp,image/png,image/gif,image/jpeg';
@@ -92,7 +94,40 @@ export function StickerButton({ target, compact = false }: { target: StickerTarg
   );
 }
 
+const CONCORD_TAB = 'concord';
+
+async function sendSticker(target: StickerTarget, stickerId: string) {
+  const path = target.kind === 'channel' ? `/channels/${target.id}/sticker-messages` : `/dms/${target.id}/sticker-messages`;
+  await api.post(path, { stickerId }).catch(toast.error);
+}
+
+/** As figurinhas do Concord: a arte dos stickers prontos, que todo mundo tem. */
+function ConcordView({ target }: { target: StickerTarget }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      {target.kidsOnly && <p className="px-2 pb-2 text-xs text-fg-muted">Nos servidores só para adolescentes vão só as figurinhas do Concord.</p>}
+      <div className="grid grid-cols-4 gap-1">
+        {(target.kidsOnly ? KIDS_STICKERS : PRESET_STICKERS).map((id) => (
+          <button
+            key={id}
+            title={STICKER_NAMES[id]}
+            onClick={() => void sendSticker(target, `preset:${id}`)}
+            className="flex aspect-square w-full items-center justify-center rounded-2xl p-1 transition-transform hover:bg-surface-3 active:scale-95"
+          >
+            <img src={presetStickerUrl(id)!} alt={STICKER_NAMES[id]} draggable={false} className="max-h-full max-w-full object-contain" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function StickerPanel({ target }: { target: StickerTarget }) {
+  if (target.kidsOnly) return <ConcordView target={target} />;
+  return <PacksPanel target={target} />;
+}
+
+function PacksPanel({ target }: { target: StickerTarget }) {
   const packs = useStickerPacks((s) => s.packs);
   const loaded = useStickerPacks((s) => s.loaded);
   const load = useStickerPacks((s) => s.load);
@@ -110,7 +145,8 @@ function StickerPanel({ target }: { target: StickerTarget }) {
     );
   }
 
-  const active = tab === 'import' ? null : (packs.find((p) => p.id === tab) ?? packs[0] ?? null);
+  const concord = tab === CONCORD_TAB || (!packs.length && tab !== 'import');
+  const active = tab === 'import' || concord ? null : (packs.find((p) => p.id === tab) ?? packs[0] ?? null);
   const select = (id: string) => {
     setTab(id);
     saveTab(id);
@@ -119,6 +155,15 @@ function StickerPanel({ target }: { target: StickerTarget }) {
   return (
     <>
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2 py-2" role="tablist" aria-label="Packs de figurinhas">
+        <button
+          role="tab"
+          aria-selected={concord}
+          title="Figurinhas do Concord"
+          onClick={() => select(CONCORD_TAB)}
+          className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', concord ? 'bg-surface-4' : 'hover:bg-surface-3')}
+        >
+          <img src={presetStickerUrl('gg')!} alt="" className="h-8 w-8 object-contain" draggable={false} />
+        </button>
         {packs.map((p) => (
           <button
             key={p.id}
@@ -133,15 +178,15 @@ function StickerPanel({ target }: { target: StickerTarget }) {
         ))}
         <button
           role="tab"
-          aria-selected={!active}
+          aria-selected={!active && !concord}
           title="Importar pack"
           onClick={() => setTab('import')}
-          className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-fg-muted', !active ? 'bg-surface-4 text-fg' : 'hover:bg-surface-3 hover:text-fg')}
+          className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-fg-muted', !active && !concord ? 'bg-surface-4 text-fg' : 'hover:bg-surface-3 hover:text-fg')}
         >
           <Plus size={20} />
         </button>
       </div>
-      {active ? <PackView key={active.id} pack={active} target={target} /> : <ImportView onDone={select} />}
+      {concord ? <ConcordView target={target} /> : active ? <PackView key={active.id} pack={active} target={target} /> : <ImportView onDone={select} />}
     </>
   );
 }
@@ -153,10 +198,7 @@ function PackView({ pack, target }: { pack: StickerPack; target: StickerTarget }
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
 
-  async function send(stickerId: string) {
-    const path = target.kind === 'channel' ? `/channels/${target.id}/sticker-messages` : `/dms/${target.id}/sticker-messages`;
-    await api.post(path, { stickerId }).catch(toast.error);
-  }
+  const send = (stickerId: string) => sendSticker(target, stickerId);
 
   async function rename() {
     setRenaming(false);
@@ -405,6 +447,14 @@ function ImportView({ onDone }: { onDone: (packId: string) => void }) {
 
 /** Figurinha numa conversa: grande e sem balão. Clicar mostra o pack e deixa salvar nas suas figurinhas. */
 export function StickerMessage({ data }: { data: StickerMessageData }) {
+  if (data.preset) {
+    const url = presetStickerUrl(data.preset);
+    return url ? <img src={url} alt="Figurinha do Concord" draggable={false} className="h-36 w-36 object-contain" /> : null;
+  }
+  return <PackStickerMessage data={data} />;
+}
+
+function PackStickerMessage({ data }: { data: StickerMessageData }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const loaded = useStickerPacks((s) => s.loaded);
