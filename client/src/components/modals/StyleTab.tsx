@@ -88,9 +88,12 @@ export function StyleTab({ embedded = false }: { embedded?: boolean }) {
         <div>
           <Title hint="Imagem ou GIF no cartão que abre quando passam o mouse em você.">Fundo do mini perfil</Title>
           <div className="flex gap-2">
-            <Button variant="secondary" loading={uploadingBg} onClick={changeCardBg}>
-              <ImagePlus size={15} /> {me.cardBgUrl ? 'Trocar fundo' : 'Escolher imagem ou GIF'}
-            </Button>
+            {/* quem tem menos de 18 não envia imagem (o servidor recusa) */}
+            {me.ageBand !== 'minor' && (
+              <Button variant="secondary" loading={uploadingBg} onClick={changeCardBg}>
+                <ImagePlus size={15} /> {me.cardBgUrl ? 'Trocar fundo' : 'Escolher imagem ou GIF'}
+              </Button>
+            )}
             {me.cardBgUrl && (
               <Button variant="ghost" title="Remover fundo" onClick={() => void api.del<Me>('/me/card-bg').then(setMe, toast.error)}>
                 <Trash2 size={15} />

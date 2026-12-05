@@ -18,6 +18,7 @@ import { limiter } from './recovery.ts';
 import { trustMask } from './trust.ts';
 import { removeUpload, saveHighlightVideo } from './uploads.ts';
 import { bytesOf, makeRoom } from './storage.ts';
+import { isKidsServer } from './kids.ts';
 
 type AuthorFields = Pick<
   UserRow,
@@ -38,7 +39,8 @@ const likeRate = limiter(90, 60_000);
 const commentRate = limiter(20, 5 * 60_000);
 
 /** Os clipes estão liberados neste servidor? (os mesmos da gravação) */
-export const highlightsEnabled = (serverId: string) => !config.recordingServers || config.recordingServers.has(serverId);
+// servidor baixinho não tem clipes: vozes e telas de adolescentes não saem da sala (ver kids.ts)
+export const highlightsEnabled = (serverId: string) => (!config.recordingServers || config.recordingServers.has(serverId)) && !isKidsServer(serverId);
 
 function requireFeed(serverId: string, userId: string) {
   const server = requireMember(serverId, userId);

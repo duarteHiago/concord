@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ART_OFFSET, ART_SCALE, PATCH_SHAPES } from '../../../shared/cosmetics.ts';
 import type { Patch } from '../lib/types';
 import { pickImage, prepareImage, uploadImage } from '../lib/upload';
+import { useApp } from '../store/app';
 import { toast } from '../store/toast';
 import { PatchBadge } from './PatchBadge';
 import { Button, ImageHint, Input, cx } from './ui';
@@ -32,6 +33,8 @@ export function PatchForm({
   extra?: React.ReactNode;
 }) {
   const [p, setP] = useState<Patch>(initial);
+  // quem tem menos de 18 não envia imagem (o servidor recusa): o patch fica com texto e emoji
+  const minor = useApp((s) => s.me?.ageBand === 'minor');
   const [busy, setBusy] = useState(false);
   // aceita um pedaço do patch ou uma função (para eventos rápidos, como a rolagem do mouse)
   const set = (part: Partial<Patch> | ((cur: Patch) => Partial<Patch>)) => setP((cur) => ({ ...cur, ...(typeof part === 'function' ? part(cur) : part) }));
@@ -82,10 +85,14 @@ export function PatchForm({
         </div>
         {extra}
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" className="h-9 text-xs" loading={busy} onClick={uploadLogo}>
-            <ImagePlus size={14} /> {p.image ? 'Trocar logo' : 'Usar logo/imagem'}
-          </Button>
-          <ImageHint spec="patchLogo" className="w-full" />
+          {!minor && (
+            <>
+              <Button variant="secondary" className="h-9 text-xs" loading={busy} onClick={uploadLogo}>
+                <ImagePlus size={14} /> {p.image ? 'Trocar logo' : 'Usar logo/imagem'}
+              </Button>
+              <ImageHint spec="patchLogo" className="w-full" />
+            </>
+          )}
           {p.image && (
             <Button variant="ghost" className="h-9 text-xs" onClick={() => set({ image: undefined })}>
               Tirar logo

@@ -36,6 +36,7 @@ import { isMember } from './access.ts';
 import { config } from './config.ts';
 import { all, get, run, tx, type ContractFineRow, type ContractRow, type PaymentRow, type UserRow } from './db.ts';
 import { blockedBetween } from './friends.ts';
+import { isProtected } from './age.ts';
 import { fail, humansOnly, int, str, uid } from './http.ts';
 import { TrackSource, muteTracks, removeFromRoom } from './livekit.ts';
 import { dropVoice, emitToUser, getVoiceState, serverChanged, setServerDeafen, setServerMute } from './realtime.ts';
@@ -49,6 +50,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** Quantos convites alguém pode mandar por dia (convite trava as duas pessoas até ser respondido). */
 const MAX_INVITES_PER_DAY = 5;
+const MINORS_OUT = 'O Mecenato é só para quem tem 18 anos ou mais.';
 
 type EndReason = 'expired' | 'rescinded' | 'safety' | 'staff' | 'declined' | 'cancelled' | 'invite_expired';
 
@@ -379,6 +381,9 @@ export type MecenasPower = 'yes' | 'no' | 'shielded';
 export function mecenasPower(me: string, target: string, serverId?: string): MecenasPower {
   const c = live(currentOf(me));
   if (!c || c.status !== 'active' || otherOf(c, me) !== target) return 'no';
+  // Mecenato é só entre maiores de 18 (envolve dinheiro e poder sobre a foto, o apelido e a voz do outro): contrato
+  // que já existia com alguém que se declarou menor perde os poderes
+  if (isProtected(me) || isProtected(target)) return 'no';
   if (serverId && !inScope(c, serverId)) return 'no';
   if (!leadership(c).holders.includes(me)) return 'no';
   return settled(target, c).activeSince !== null ? 'shielded' : 'yes';
@@ -779,10 +784,13 @@ export function registerContractRoutes(api: Router) {
       get<UserRow>('SELECT * FROM users WHERE username = ? COLLATE NOCASE AND is_bot = 0', username(req.body?.username)) ??
       fail(404, 'Ninguém com esse @');
     if (target!.id === me) fail(400, 'O contrato é entre duas pessoas');
+    if (isProtected(me)) fail(403, MINORS_OUT);
     // bloqueio vale aqui também: o convite avisa a pessoa e ocupa a vaga de contrato dela até expirar. A resposta
     // é a de um @ que não existe, para não contar a ninguém que foi bloqueado.
     if (blockedBetween(me, target!.id)) fail(404, 'Ninguém com esse @');
     if (!mayContract(me)) fail(403, 'Só quem já apoiou o Concord pode propor um contrato');
+    // a resposta não diz a idade de ninguém: é a mesma de quem está com multa em aberto
+    if (isProtected(target!.id)) fail(409, `@${target!.username} não pode entrar em contratos agora`);
     // com alguém liberado pela equipe, os dois começam (e podem ficar) no 0 a 0: o empate dá poder aos dois
     const courtesy = courtesyOf(me) || courtesyOf(target!.id);
     if (courtesy) tieClause = true;
@@ -838,6 +846,7 @@ export function registerContractRoutes(api: Router) {
     const c = requireParticipant(req.params.id, me);
     if (c.status !== 'pending') fail(409, c.status === 'active' ? 'O contrato já está em vigor' : 'Esse convite não vale mais');
     const mine = c.creator_id === me ? 'creator_accepted_at' : 'invitee_accepted_at';
+    if (isProtected(me)) fail(403, MINORS_OUT);
     if (!mayContract(me)) fail(402, 'Para aceitar, apoie o Concord primeiro: qualquer valor confirmado vale.');
     if (openFine(me)) fail(409, 'Você tem uma multa de rescisão em aberto. Pague antes de entrar em outro contrato.');
     const t = now();
