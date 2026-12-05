@@ -139,8 +139,8 @@ export function scheduleBackups() {
     if (syncing || !offsiteEnabled()) return;
     syncing = true;
     try {
-      const { sent, deleted } = await syncUploads();
-      if (sent || deleted) console.log(`[backup] uploads no bucket: ${sent} enviado(s), ${deleted} apagado(s)`);
+      const { sent, deleted, lost } = await syncUploads();
+      if (sent || deleted) console.log(`[backup] uploads no bucket: ${sent} enviado(s), ${deleted} apagado(s)${lost ? `, ${lost} tinham sumido` : ''}`);
     } catch (err) {
       console.error('[backup] espelho dos uploads falhou:', err);
     } finally {
