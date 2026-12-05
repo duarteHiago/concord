@@ -148,6 +148,13 @@ jobs:
               && echo 'Grafana: ok' || echo 'Grafana: não respondeu') \
             && docker ps --filter label=com.docker.compose.project=concord --format '{{.Names}}: {{.Status}}'"
 
+      # Cada deploy constrói a imagem na VPS e o Docker guarda o cache de build para sempre: em dez/2026 eram 45 GB
+      # de 100. Fica só o dos últimos 3 dias (deixa o próximo build rápido). Não segura o deploy se falhar.
+      - name: Limpar cache de build antigo
+        run: |
+          ssh "$TARGET" "docker builder prune -f --filter until=72h >/dev/null && docker image prune -f >/dev/null && docker system df && df -h / | tail -1" \
+            || echo "::warning title=Limpeza do Docker::Não deu para limpar o cache de build; o deploy está no ar."
+
   # Concord de testes (homologação): push na branch staging, numa VPS separada (deploy/STAGING.md).
   # Variáveis próprias (STAGING_*): se faltarem, o job não roda. Nunca cai na VPS de produção por engano.
   # Os secrets ficam no environment "staging" (só a branch staging) e a chave SSH é outra, que não abre a produção.

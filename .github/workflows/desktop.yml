@@ -206,4 +206,5 @@ jobs:
           ssh "$TARGET" "cd $D && mv latest-mac.yml.tmp latest-mac.yml \
             && cp '$DMG' Concord.dmg.tmp && mv Concord.dmg.tmp Concord.dmg \
             && ls -t Concord-[0-9]*.dmg | tail -n +4 | while read f; do rm -f \"\$f\" \"\$f.blockmap\" \"\$f.sig\"; done \
+            && ls -t Concord-[0-9]*.zip | tail -n +4 | while read f; do rm -f \"\$f\" \"\$f.blockmap\" \"\$f.sig\"; done \
             && ls -la"
