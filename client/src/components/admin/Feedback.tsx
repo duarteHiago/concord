@@ -82,7 +82,63 @@ export function FeedbackList() {
           )
         }
       </Loading>
+      <AgentLog />
     </Page>
+  );
+}
+
+const AGENT_ACTIONS: Record<string, string> = {
+  'feedback:listar': 'Listou feedbacks',
+  'feedback:ler': 'Leu um feedback',
+  'feedback:situacao': 'Mudou a situação',
+  painel: 'Viu o painel',
+  vps: 'Viu a VPS',
+};
+
+/** O que o agente de IA fez com a chave de serviço (ver tools/concord-mcp): o registro de cada chamada. */
+function AgentLog() {
+  const [open, setOpen] = useState(false);
+  const { data, error } = useAdminData<{ enabled: boolean; keepDays: number; items: { id: number; at: number; action: string; target: string | null; detail: string }[] }>(
+    open ? '/admin/service-api/log' : null,
+  );
+  return (
+    <details className="mt-8 rounded-3xl bg-surface-3/60 p-4 ring-1 ring-line" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-display font-bold">Uso pelo agente</summary>
+      <p className="mt-1 text-sm text-fg-muted">
+        Cada chamada da chave de serviço (feedbacks, painel e VPS), das mais novas às mais antigas. O agente não vê quem mandou o feedback nem os prints.
+      </p>
+      {open && (
+        <div className="mt-3">
+          <Loading data={data} error={error}>
+            {(d) =>
+              !d.enabled && d.items.length === 0 ? (
+                <p className="text-sm text-fg-muted">A chave de serviço não está configurada (SERVICE_API_TOKEN_SHA256): o agente não tem acesso.</p>
+              ) : d.items.length === 0 ? (
+                <p className="text-sm text-fg-muted">Nenhum uso nos últimos {d.keepDays} dias.</p>
+              ) : (
+                <Table head={['Quando', 'O que fez', 'Detalhe']}>
+                  {d.items.map((x) => (
+                    <tr key={x.id}>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{fmtDate(x.at)}</td>
+                      <td className="px-4 py-2.5 font-semibold">{AGENT_ACTIONS[x.action] ?? x.action}</td>
+                      <td className="px-4 py-2.5 text-fg-muted">
+                        {x.target ? (
+                          <a className="text-accent hover:underline" href={`#feedback/${x.target}`}>
+                            {x.detail || 'abrir'}
+                          </a>
+                        ) : (
+                          x.detail
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </Table>
+              )
+            }
+          </Loading>
+        </div>
+      )}
+    </details>
   );
 }
 

@@ -832,6 +832,17 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS feedback_user ON feedback(user_id);
 `);
+// Cada uso da chave de serviço (ver serviceApi.ts), para a equipe ver no portal o que o agente fez
+db.exec(`
+  CREATE TABLE IF NOT EXISTS service_api_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    detail TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS service_api_log_at ON service_api_log(at);
+`);
 // Quarto de cada pessoa na Praça (ver plaza.ts): chão, paredes e móveis, montados só pelo dono. É da pessoa, não do
 // E-mails enviados por dia (em UTC, o dia do Brevo) e por tipo, para a equipe acompanhar o limite diário do plano
 // de envio (ver mail.ts e /admin, aba E-mails). Só contagens: nenhum endereço fica guardado aqui.

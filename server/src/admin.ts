@@ -171,6 +171,27 @@ const diagnosticJson = (d: DiagnosticRow) => ({
 
 const DIAG_SELECT = 'SELECT d.*, u.username, u.display_name FROM diagnostics d LEFT JOIN users u ON u.id = d.user_id';
 
+/** Os números da Visão geral do portal (também lidos pelo agente, em serviceApi.ts). Só contagens. */
+export function overviewStats() {
+  const live = liveStats();
+  return {
+    users: count('SELECT COUNT(*) AS n FROM users WHERE is_bot = 0'),
+    bots: count('SELECT COUNT(*) AS n FROM users WHERE is_bot = 1'),
+    servers: count('SELECT COUNT(*) AS n FROM servers'),
+    messages: count('SELECT COUNT(*) AS n FROM messages') + count('SELECT COUNT(*) AS n FROM dm_messages'),
+    supporters: count('SELECT COUNT(*) AS n FROM users WHERE support_total_cents > 0'),
+    diagnostics: count('SELECT COUNT(*) AS n FROM diagnostics'),
+    online: live.online,
+    voice: live.voice,
+    signups: perDay('users', 'AND is_bot = 0'),
+    messagesPerDay: perDay('messages'),
+    retentionDays: DIAGNOSTIC_RETENTION_DAYS,
+  };
+}
+
+/** Quantos dias o registro de uso da chave de serviço fica guardado (ver serviceApi.ts). */
+export const SERVICE_LOG_DAYS = 90;
+
 export function registerAdminRoutes(api: Router) {
   api.use('/admin', requireAdmin);
   registerCostRoutes(api);
@@ -293,20 +314,7 @@ export function registerAdminRoutes(api: Router) {
   });
 
   api.get('/admin/overview', (_req, res) => {
-    const live = liveStats();
-    res.json({
-      users: count('SELECT COUNT(*) AS n FROM users WHERE is_bot = 0'),
-      bots: count('SELECT COUNT(*) AS n FROM users WHERE is_bot = 1'),
-      servers: count('SELECT COUNT(*) AS n FROM servers'),
-      messages: count('SELECT COUNT(*) AS n FROM messages') + count('SELECT COUNT(*) AS n FROM dm_messages'),
-      supporters: count('SELECT COUNT(*) AS n FROM users WHERE support_total_cents > 0'),
-      diagnostics: count('SELECT COUNT(*) AS n FROM diagnostics'),
-      online: live.online,
-      voice: live.voice,
-      signups: perDay('users', 'AND is_bot = 0'),
-      messagesPerDay: perDay('messages'),
-      retentionDays: DIAGNOSTIC_RETENTION_DAYS,
-    });
+    res.json(overviewStats());
   });
 
   // ---- contas
@@ -470,6 +478,15 @@ export function registerAdminRoutes(api: Router) {
 
   // ---- feedback das pessoas (bug, sugestão, melhoria)
   registerFeedbackAdminRoutes(api, page, PAGE);
+  // o que o agente fez com a chave de serviço (ver serviceApi.ts)
+  api.get('/admin/service-api/log', (_req, res) => {
+    const rows = all<{ id: number; at: number; action: string; target: string | null; detail: string }>('SELECT * FROM service_api_log ORDER BY id DESC LIMIT 100');
+    res.json({
+      enabled: !!config.serviceApiTokenSha256,
+      keepDays: SERVICE_LOG_DAYS,
+      items: rows.map((r) => ({ id: r.id, at: r.at, action: r.action, target: r.target, detail: r.detail })),
+    });
+  });
 
   // ---- diagnósticos
   api.get('/admin/diagnostics', (req, res) => {

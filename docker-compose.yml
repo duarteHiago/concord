@@ -43,6 +43,8 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       STEAM_API_KEY: ${STEAM_API_KEY:-}
+      # chave de serviço do agente de IA da equipe (tools/concord-mcp): o SHA-256 dela. Vazio: a API não existe
+      SERVICE_API_TOKEN_SHA256: ${SERVICE_API_TOKEN_SHA256:-}
       # captcha do cadastro (Cloudflare Turnstile). Vazio: sem captcha
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}

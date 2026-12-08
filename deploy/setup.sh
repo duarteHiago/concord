@@ -124,6 +124,16 @@ if [ -n "${ADMIN_USERS:-}" ]; then
   fi
 fi
 
+# Chave de serviço da equipe (o agente de IA, ver tools/concord-mcp): só o SHA-256 dela, de um secret.
+# Vazio desliga a API (a chave antiga para de valer).
+if [ -n "${SERVICE_API_TOKEN_SHA256+x}" ]; then
+  if printf '%s' "$SERVICE_API_TOKEN_SHA256" | grep -qE '^([0-9a-fA-F]{64})?$'; then
+    upsert_env SERVICE_API_TOKEN_SHA256 "$SERVICE_API_TOKEN_SHA256"
+  else
+    echo "!! SERVICE_API_TOKEN_SHA256 com formato inesperado (64 caracteres hex, de nova-chave.mjs); ignorado." >&2
+  fi
+fi
+
 # Mecenato de cortesia (testers, gravação dos vídeos): nomes de usuário separados por vírgula, sem apoio por Pix.
 # Vazio apaga a lista. O portal /admin também libera conta por conta.
 if [ -n "${MECENATO_COURTESY+x}" ]; then

@@ -58,6 +58,9 @@ export const config = {
       .map((u) => u.trim().replace(/^@/, '').toLowerCase())
       .filter(Boolean),
   ),
+  // Chave de serviço da equipe (ver serviceApi.ts): um agente de IA lê feedbacks, números do painel e da VPS sem
+  // ser uma pessoa logada. Aqui vai só o SHA-256 (hex) da chave; a chave mesmo fica com o agente. Vazio: a API não existe.
+  serviceApiTokenSha256: (env.SERVICE_API_TOKEN_SHA256 ?? '').trim().toLowerCase(),
   adminUsers: new Set(
     (env.ADMIN_USERS ?? '')
       .split(',')

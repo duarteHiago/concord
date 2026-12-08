@@ -135,6 +135,14 @@ function cleanContext(raw: unknown) {
   };
 }
 
+/** Grava a situação e a anotação; quem mandou recebe um aviso quando a situação muda. */
+export function updateFeedback(f: FeedbackRow, status: string, note: string) {
+  run('UPDATE feedback SET status = ?, team_note = ?, updated_at = ? WHERE id = ?', status, note, Date.now(), f.id);
+  if (status !== f.status && f.user_id) {
+    emitToUser(f.user_id, 'feedback:updated', { id: f.id, status, statusLabel: statusLabel(status), teamNote: note, excerpt: f.body.slice(0, 80) });
+  }
+}
+
 export const statusLabel = (s: string) => FEEDBACK_STATUSES.find((x) => x.id === s)?.label ?? s;
 
 const mineJson = (f: FeedbackRow) => ({
@@ -253,10 +261,7 @@ export function registerFeedbackAdminRoutes(api: Router, page: (req: express.Req
     const f = get<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', req.params.id) ?? fail(404, 'Feedback não encontrado');
     const status = isFeedbackStatus(req.body?.status) ? req.body.status : f.status;
     const note = typeof req.body?.teamNote === 'string' ? text(req.body.teamNote, 1000) : f.team_note;
-    run('UPDATE feedback SET status = ?, team_note = ?, updated_at = ? WHERE id = ?', status, note, Date.now(), f.id);
-    if (status !== f.status && f.user_id) {
-      emitToUser(f.user_id, 'feedback:updated', { id: f.id, status, statusLabel: statusLabel(status), teamNote: note, excerpt: f.body.slice(0, 80) });
-    }
+    updateFeedback(f, status, note);
     res.json({ ok: true });
   });
 
