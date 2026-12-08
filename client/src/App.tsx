@@ -58,6 +58,9 @@ const CompatibilityPage = lazy(() => import('./components/CompatibilityPage'));
 /** /admin: portal da equipe (só quem está em ADMIN_USERS no servidor) — ver components/admin/. */
 const IS_ADMIN = PATH === '/admin';
 const AdminPortal = lazy(() => import('./components/admin/AdminPortal'));
+/** /oauth/authorize: "Conectar o Claude", o login do conector remoto da equipe (ver components/OAuthConsent.tsx). */
+const IS_OAUTH = PATH === '/oauth/authorize';
+const OAuthConsent = lazy(() => import('./components/OAuthConsent'));
 /** Praça do servidor (components/plaza/): só carrega quando alguém abre */
 const PlazaView = lazy(() => import('./components/plaza/PlazaView'));
 /** Clipes do servidor (components/clips/): o feed e o editor só carregam quando abrem (o editor traz o mediabunny) */
@@ -70,6 +73,13 @@ export default function App() {
     return (
       <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner size={36} /></div>}>
         <AdminPortal />
+      </Suspense>
+    );
+  }
+  if (IS_OAUTH) {
+    return (
+      <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner size={36} /></div>}>
+        <OAuthConsent />
       </Suspense>
     );
   }
@@ -107,6 +117,20 @@ function MainApp() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // saiu da página "Conectar o Claude" para entrar: volta para ela (até 15 min depois)
+  useEffect(() => {
+    if (!me) return;
+    try {
+      const raw = localStorage.getItem('concord.oauthReturn');
+      if (!raw) return;
+      localStorage.removeItem('concord.oauthReturn');
+      const { url, at } = JSON.parse(raw) as { url?: unknown; at?: unknown };
+      if (typeof url === 'string' && url.startsWith('/oauth/authorize?') && typeof at === 'number' && Date.now() - at < 15 * 60_000) location.assign(url);
+    } catch {
+      // ignorado
+    }
+  }, [me]);
 
   // veio do botão "Apoiar" da landing: abre a janela do Pix assim que a pessoa estiver logada
   // (a marca fica também no localStorage, porque o login com Google volta sem a query)

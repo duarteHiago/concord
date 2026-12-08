@@ -18,9 +18,32 @@ De propósito, o agente vê e faz **menos** que o portal:
 - não escreve a anotação do feedback (a pessoa lê em "Meus envios") e não apaga nada;
 - o painel e a VPS só em números, nada de conta nenhuma.
 
-Cada chamada fica registrada e aparece no portal, em Feedback → "Uso pelo agente" (90 dias).
+Cada chamada fica registrada, com quem fez (a chave ou o acesso do conector remoto), e aparece no portal em
+Feedback → "Uso pelo agente" (90 dias).
 
-## Ligar
+## Conector remoto (recomendado): `https://concord-community.com/mcp`
+
+O servidor do Concord já é o conector, na VPS, ligado o tempo todo. O login é OAuth: o app manda você para a página
+"Conectar o Claude" do Concord, você entra com a sua conta e aprova. **Só quem está em `ADMIN_USERS` aprova**, e o
+acesso cai se a pessoa sair da lista ou for suspensa. Os acessos aparecem no portal (Feedback → Uso pelo agente),
+com o botão de revogar. Não precisa de chave nem de nada instalado.
+
+- **claude.ai** (e o app do celular): Configurações → Conectores → Adicionar conector personalizado, com o endereço
+  `https://concord-community.com/mcp`. Deixe os campos de OAuth (client ID/secret) vazios: o registro é automático.
+- **Claude Code**: `claude mcp add --transport http concord-equipe https://concord-community.com/mcp` e depois
+  `/mcp` para entrar.
+- **Claude Desktop**: pelo mesmo caminho do claude.ai (Conectores).
+
+Como funciona, para quem for mexer: `server/src/oauth.ts` (OAuth 2.1 com registro automático, PKCE S256, refresh
+token que troca a cada uso), `server/src/mcp.ts` (Streamable HTTP, sem sessão, respostas em JSON) e a página
+`client/src/components/OAuthConsent.tsx`. O login só volta para `claude.ai`, `claude.com` e `localhost`.
+
+## Conector local, com chave (stdio)
+
+Para quando não dá para usar o remoto (um script, um agente sem OAuth). Roda na sua máquina, só enquanto o app que
+o chama está aberto, e fala com a API pela chave de serviço.
+
+### Ligar
 
 1. Gere uma chave:
 
@@ -58,7 +81,7 @@ Cada chamada fica registrada e aparece no portal, em Feedback → "Uso pelo agen
    `CONCORD_URL` vazio usa a produção (`https://concord-community.com`). Precisa de Node 18 ou mais novo e não tem
    dependências (nada de `npm install`).
 
-## Trocar ou revogar a chave
+### Trocar ou revogar a chave
 
 Gere outra com `nova-chave.mjs`, troque o hash no secret e faça o deploy: a chave antiga para de valer na hora.
 Para desligar de vez, apague o secret e faça o deploy.

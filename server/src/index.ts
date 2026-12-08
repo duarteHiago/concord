@@ -9,6 +9,8 @@ import { config } from './config.ts';
 import { HttpError } from './http.ts';
 import { httpMetrics, registerLiveGauges, startMetricsServer } from './metrics.ts';
 import { liveStats, setupRealtime } from './realtime.ts';
+import { mcpRoutes } from './mcp.ts';
+import { oauthPublicRoutes } from './oauth.ts';
 import { securityHeaders } from './security.ts';
 import { requireFileSignature } from './fileLinks.ts';
 
@@ -59,6 +61,9 @@ app.use(
 );
 // instalador do app desktop (enviado pelo CI)
 app.use('/downloads', express.static(config.downloadsDir, { maxAge: 0, index: false, fallthrough: false }));
+// conector remoto da equipe (MCP) e o login OAuth dele: endereços na raiz do domínio, como o protocolo pede
+app.use(oauthPublicRoutes());
+app.use(mcpRoutes());
 app.use('/api', api);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });

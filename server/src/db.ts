@@ -843,6 +843,41 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS service_api_log_at ON service_api_log(at);
 `);
+addColumn('service_api_log', 'actor', "TEXT NOT NULL DEFAULT 'chave'");
+// Conector remoto (MCP) da equipe, com login OAuth (ver oauth.ts): os apps que se registraram (o claude.ai, o Claude
+// Code...), os acessos que alguém da equipe aprovou e os códigos e tokens deles. Tokens e códigos só com hash.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS oauth_clients (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS oauth_grants (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS oauth_codes (
+    hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    redirect_uri TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS oauth_tokens (
+    hash TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens(grant_id);
+`);
 // Quarto de cada pessoa na Praça (ver plaza.ts): chão, paredes e móveis, montados só pelo dono. É da pessoa, não do
 // E-mails enviados por dia (em UTC, o dia do Brevo) e por tipo, para a equipe acompanhar o limite diário do plano
 // de envio (ver mail.ts e /admin, aba E-mails). Só contagens: nenhum endereço fica guardado aqui.

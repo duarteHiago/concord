@@ -95,47 +95,88 @@ const AGENT_ACTIONS: Record<string, string> = {
   vps: 'Viu a VPS',
 };
 
-/** O que o agente de IA fez com a chave de serviço (ver tools/concord-mcp): o registro de cada chamada. */
+/** O agente de IA da equipe: os acessos conectados pelo conector remoto (com revogar) e o registro de cada chamada. */
 function AgentLog() {
   const [open, setOpen] = useState(false);
-  const { data, error } = useAdminData<{ enabled: boolean; keepDays: number; items: { id: number; at: number; action: string; target: string | null; detail: string }[] }>(
+  const log = useAdminData<{ enabled: boolean; keepDays: number; items: { id: number; at: number; action: string; target: string | null; detail: string; actor: string }[] }>(
     open ? '/admin/service-api/log' : null,
   );
+  const grants = useAdminData<{ id: string; clientName: string; username: string; createdAt: number; lastUsedAt: number | null }[]>(open ? '/admin/oauth/grants' : null);
+  const revoke = async (id: string) => {
+    try {
+      await api.del(`/admin/oauth/grants/${id}`);
+      toast.success('Acesso revogado: o app precisa conectar de novo.');
+      grants.reload();
+    } catch (err) {
+      toast.error(err);
+    }
+  };
   return (
     <details className="mt-8 rounded-3xl bg-surface-3/60 p-4 ring-1 ring-line" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer font-display font-bold">Uso pelo agente</summary>
       <p className="mt-1 text-sm text-fg-muted">
-        Cada chamada da chave de serviço (feedbacks, painel e VPS), das mais novas às mais antigas. O agente não vê quem mandou o feedback nem os prints.
+        O Claude acessa feedbacks, painel e VPS pelo conector remoto (<code>{location.origin}/mcp</code>, com login de alguém da equipe) ou pela chave de serviço. Não vê quem
+        mandou o feedback nem os prints.
       </p>
       {open && (
-        <div className="mt-3">
-          <Loading data={data} error={error}>
-            {(d) =>
-              !d.enabled && d.items.length === 0 ? (
-                <p className="text-sm text-fg-muted">A chave de serviço não está configurada (SERVICE_API_TOKEN_SHA256): o agente não tem acesso.</p>
-              ) : d.items.length === 0 ? (
-                <p className="text-sm text-fg-muted">Nenhum uso nos últimos {d.keepDays} dias.</p>
-              ) : (
-                <Table head={['Quando', 'O que fez', 'Detalhe']}>
-                  {d.items.map((x) => (
-                    <tr key={x.id}>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{fmtDate(x.at)}</td>
-                      <td className="px-4 py-2.5 font-semibold">{AGENT_ACTIONS[x.action] ?? x.action}</td>
-                      <td className="px-4 py-2.5 text-fg-muted">
-                        {x.target ? (
-                          <a className="text-accent hover:underline" href={`#feedback/${x.target}`}>
-                            {x.detail || 'abrir'}
-                          </a>
-                        ) : (
-                          x.detail
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </Table>
-              )
-            }
-          </Loading>
+        <div className="mt-4 space-y-5">
+          <section>
+            <h3 className="mb-2 text-sm font-bold">Acessos conectados</h3>
+            <Loading data={grants.data} error={grants.error}>
+              {(d) =>
+                d.length === 0 ? (
+                  <p className="text-sm text-fg-muted">Nenhum app conectado pelo conector remoto.</p>
+                ) : (
+                  <Table head={['App', 'Aprovado por', 'Desde', 'Último uso', '']}>
+                    {d.map((g) => (
+                      <tr key={g.id}>
+                        <td className="px-4 py-2.5 font-semibold">{g.clientName}</td>
+                        <td className="px-4 py-2.5">@{g.username}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{fmtDate(g.createdAt)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{g.lastUsedAt ? fmtDate(g.lastUsedAt) : 'nunca'}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          <Button variant="danger" className="h-8 px-3 text-xs" onClick={() => void revoke(g.id)}>
+                            Revogar
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                )
+              }
+            </Loading>
+          </section>
+          <section>
+            <h3 className="mb-2 text-sm font-bold">Chamadas</h3>
+            <Loading data={log.data} error={log.error}>
+              {(d) =>
+                d.items.length === 0 ? (
+                  <p className="text-sm text-fg-muted">
+                    Nenhum uso nos últimos {d.keepDays} dias.{!d.enabled && ' A chave de serviço (SERVICE_API_TOKEN_SHA256) não está configurada; o conector remoto funciona sem ela.'}
+                  </p>
+                ) : (
+                  <Table head={['Quando', 'Quem', 'O que fez', 'Detalhe']}>
+                    {d.items.map((x) => (
+                      <tr key={x.id}>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-fg-muted">{fmtDate(x.at)}</td>
+                        <td className="px-4 py-2.5 text-fg-muted">{x.actor === 'chave' ? 'Chave de serviço' : x.actor}</td>
+                        <td className="px-4 py-2.5 font-semibold">{AGENT_ACTIONS[x.action] ?? x.action}</td>
+                        <td className="px-4 py-2.5 text-fg-muted">
+                          {x.target ? (
+                            <a className="text-accent hover:underline" href={`#feedback/${x.target}`}>
+                              {x.detail || 'abrir'}
+                            </a>
+                          ) : (
+                            x.detail
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                )
+              }
+            </Loading>
+          </section>
         </div>
       )}
     </details>
