@@ -133,12 +133,13 @@ jobs:
       - name: Instalar e reiniciar
         env:
           MECENATO_COURTESY: ${{ secrets.MECENATO_COURTESY }}
+          SERVICE_API_TOKEN_SHA256: ${{ secrets.SERVICE_API_TOKEN_SHA256 }}
         run: |
           ssh "$TARGET" "mkdir -p /opt/concord \
             && cd /opt/concord && rm -rf client server shared desktop tests examples docs \
             && tar -xzf /tmp/concord-deploy.tgz -C /opt/concord \
             && cd /opt/concord && chmod +x deploy/setup.sh \
-            && MODE=${{ vars.DEPLOY_MODE }} DOMAIN=${{ vars.DEPLOY_DOMAIN }} COMMUNITY_INVITE=${{ vars.COMMUNITY_INVITE }} ADMIN_USERS='${{ vars.ADMIN_USERS }}' MECENATO_COURTESY='$MECENATO_COURTESY' MECENAS='${{ vars.MECENAS }}' RECORDING_SERVERS='${{ vars.RECORDING_SERVERS }}' PLAZA_SERVERS='${{ vars.PLAZA_SERVERS }}' MAIL_DAILY_LIMIT='${{ vars.MAIL_DAILY_LIMIT }}' GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }} MAIL_FROM=${{ vars.MAIL_FROM }} TURNSTILE_SITE_KEY=${{ vars.TURNSTILE_SITE_KEY }} BACKUP_S3_ENDPOINT=${{ vars.BACKUP_S3_ENDPOINT }} BACKUP_S3_BUCKET=${{ vars.BACKUP_S3_BUCKET }} ./deploy/setup.sh"
+            && MODE=${{ vars.DEPLOY_MODE }} DOMAIN=${{ vars.DEPLOY_DOMAIN }} COMMUNITY_INVITE=${{ vars.COMMUNITY_INVITE }} ADMIN_USERS='${{ vars.ADMIN_USERS }}' MECENATO_COURTESY='$MECENATO_COURTESY' SERVICE_API_TOKEN_SHA256='$SERVICE_API_TOKEN_SHA256' MECENAS='${{ vars.MECENAS }}' RECORDING_SERVERS='${{ vars.RECORDING_SERVERS }}' PLAZA_SERVERS='${{ vars.PLAZA_SERVERS }}' MAIL_DAILY_LIMIT='${{ vars.MAIL_DAILY_LIMIT }}' GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }} MAIL_FROM=${{ vars.MAIL_FROM }} TURNSTILE_SITE_KEY=${{ vars.TURNSTILE_SITE_KEY }} BACKUP_S3_ENDPOINT=${{ vars.BACKUP_S3_ENDPOINT }} BACKUP_S3_BUCKET=${{ vars.BACKUP_S3_BUCKET }} ./deploy/setup.sh"
 
       # Verifica de dentro da VPS: a Cloudflare costuma bloquear (403) os runners do GitHub.
       - name: Verificar saúde
@@ -211,6 +212,7 @@ jobs:
           STAGING_USERS: ${{ secrets.STAGING_USERS }}
           STAGING_ADMIN_USERS: ${{ secrets.STAGING_ADMIN_USERS }}
           STAGING_MECENATO_COURTESY: ${{ secrets.STAGING_MECENATO_COURTESY }}
+          STAGING_SERVICE_API_TOKEN_SHA256: ${{ secrets.STAGING_SERVICE_API_TOKEN_SHA256 }}
         run: |
           ssh "$TARGET" "mkdir -p $DIR \
             && cd $DIR && rm -rf client server shared desktop tests examples docs \
@@ -218,7 +220,7 @@ jobs:
             && cd $DIR && chmod +x deploy/setup.sh \
             && MODE=${{ vars.STAGING_DEPLOY_MODE || 'tunnel' }} DOMAIN=${{ vars.STAGING_DOMAIN }} TUNNEL_NAME=concord-teste \
                FIREWALL=${{ vars.STAGING_FIREWALL || 'on' }} STAGING=true STAGING_USERS='$STAGING_USERS' \
-               ADMIN_USERS='$STAGING_ADMIN_USERS' MECENATO_COURTESY='$STAGING_MECENATO_COURTESY' GOOGLE_CLIENT_ID=${{ vars.STAGING_GOOGLE_CLIENT_ID || 'off' }} MAIL_FROM=${{ vars.MAIL_FROM }} \
+               ADMIN_USERS='$STAGING_ADMIN_USERS' MECENATO_COURTESY='$STAGING_MECENATO_COURTESY' SERVICE_API_TOKEN_SHA256='$STAGING_SERVICE_API_TOKEN_SHA256' GOOGLE_CLIENT_ID=${{ vars.STAGING_GOOGLE_CLIENT_ID || 'off' }} MAIL_FROM=${{ vars.MAIL_FROM }} \
                ./deploy/setup.sh"
 
       - name: Verificar saúde

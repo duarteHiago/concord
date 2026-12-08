@@ -88,6 +88,7 @@ import { registerClientErrorRoutes } from './clientErrors.ts';
 import { registerCspReportRoutes } from './security.ts';
 import { registerDiagnosticRoutes } from './diagnostics.ts';
 import { registerFeedbackRoutes } from './feedback.ts';
+import { registerServiceApiRoutes } from './serviceApi.ts';
 import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
 import { highlightsEnabled, registerHighlightRoutes, removeClipComment } from './highlights.ts';
@@ -1070,6 +1071,8 @@ registerClientErrorRoutes(api);
 // páginas do responsável (o link do e-mail, sem login; ver kids.ts)
 registerGuardianPublicRoutes(api);
 registerCspReportRoutes(api);
+// API do agente de IA da equipe: chave de serviço, sem login de pessoa (ver serviceApi.ts)
+registerServiceApiRoutes(api);
 
 api.use(requireAuth);
 

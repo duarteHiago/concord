@@ -103,6 +103,7 @@ Secrets (no environment `staging`):
 | `STAGING_ADMIN_USERS` | Quem entra no portal `/admin` do teste |
 | `STAGING_VPS_SSH_KEY`, `STAGING_VPS_KNOWN_HOSTS` | Chave do deploy e identificação da VPS |
 | `STAGING_BREVO_API_KEY` | Chave da Brevo só do teste (sem ela, usa a da produção) |
+| `STAGING_SERVICE_API_TOKEN_SHA256` | Opcional: hash da chave de serviço do agente de IA (ver `tools/concord-mcp`) |
 
 ## Mecenato de cortesia
 
