@@ -26,9 +26,11 @@ const allowCall = limiter(120, 60_000);
 // chave errada: no máximo 10 por hora de cada rede (no banco, sobrevive a um reinício)
 const allowWrongKey = limiter(10, 3_600_000, 'service-api-wrong-key');
 
-function log(action: string, target: string | null = null, detail = '') {
-  run('INSERT INTO service_api_log (at, action, target, detail) VALUES (?, ?, ?, ?)', Date.now(), action, target, detail);
+/** Quem chamou: 'chave' (a chave de serviço) ou o acesso do conector remoto ('claude.ai · @fulano', ver mcp.ts). */
+export function serviceLog(actor: string, action: string, target: string | null = null, detail = '') {
+  run('INSERT INTO service_api_log (at, action, target, detail, actor) VALUES (?, ?, ?, ?, ?)', Date.now(), action, target, detail, actor);
 }
+const log = (action: string, target: string | null = null, detail = '') => serviceLog('chave', action, target, detail);
 
 function cleanup() {
   run('DELETE FROM service_api_log WHERE at < ?', Date.now() - SERVICE_LOG_DAYS * 86_400_000);
@@ -114,7 +116,7 @@ const size = (file: string) => {
  * A máquina vista de dentro do contêiner: CPU, carga e RAM do Linux são as da VPS inteira (o contêiner não tem
  * limite próprio); o disco é o da pasta de dados (o volume, na VPS).
  */
-function systemStats() {
+export function systemStats() {
   const disk = (() => {
     try {
       const s = statfsSync(dirname(config.dbPath));
@@ -147,42 +149,56 @@ function systemStats() {
   };
 }
 
+/** A fila, do mais novo ao mais antigo. Filtros: status (ou "abertos"), kind, since (ms) e page. */
+export function feedbackList(q: { status?: unknown; kind?: unknown; since?: unknown; page?: unknown }) {
+  const where = ['1 = 1'];
+  const args: (string | number)[] = [];
+  if (isFeedbackStatus(q.status)) where.push('status = ?'), args.push(q.status);
+  else if (q.status === 'abertos') where.push("status IN ('novo', 'vendo', 'planejado')");
+  if (isFeedbackKind(q.kind)) where.push('kind = ?'), args.push(q.kind);
+  const since = Number(q.since);
+  if (Number.isFinite(since) && since > 0) where.push('updated_at > ?'), args.push(since);
+  const page = Math.max(0, Math.floor(Number(q.page) || 0));
+  const rows = all<FeedbackRow>(`SELECT * FROM feedback WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ? OFFSET ?`, ...args, PAGE, page * PAGE);
+  const total = get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback WHERE ${where.join(' AND ')}`, ...args)!.n;
+  const counts = Object.fromEntries(all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM feedback GROUP BY status').map((r) => [r.status, r.n]));
+  return { items: rows.map(feedbackJson), total, page, pageSize: PAGE, counts };
+}
+
+export function feedbackGet(id: string) {
+  const f = get<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', id);
+  return f ? feedbackJson(f) : null;
+}
+
+/** Muda só a situação (quem mandou recebe o aviso de sempre) e registra quem mudou. */
+export function feedbackSetStatus(id: string, status: unknown, actor: string) {
+  const f = get<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', id) ?? fail(404, 'Feedback não encontrado');
+  if (!isFeedbackStatus(status)) fail(400, 'Situação inválida: novo, vendo, planejado, feito ou fechado.');
+  if (status !== f.status) {
+    updateFeedback(f, status as string, f.team_note);
+    serviceLog(actor, 'feedback:situacao', f.id, `${f.status} → ${status}`);
+  }
+  return { ok: true, status: status as string };
+}
+
 export function registerServiceApiRoutes(api: Router) {
   api.use('/service', requireServiceKey);
 
-  /** A fila, do mais novo ao mais antigo. Filtros: status (ou "abertos"), kind, since (ms) e page. */
   api.get('/service/feedback', (req, res) => {
-    const where = ['1 = 1'];
-    const args: (string | number)[] = [];
-    if (isFeedbackStatus(req.query.status)) where.push('status = ?'), args.push(req.query.status);
-    else if (req.query.status === 'abertos') where.push("status IN ('novo', 'vendo', 'planejado')");
-    if (isFeedbackKind(req.query.kind)) where.push('kind = ?'), args.push(req.query.kind);
-    const since = Number(req.query.since);
-    if (Number.isFinite(since) && since > 0) where.push('updated_at > ?'), args.push(since);
-    const page = Math.max(0, Math.floor(Number(req.query.page) || 0));
-    const rows = all<FeedbackRow>(`SELECT * FROM feedback WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ? OFFSET ?`, ...args, PAGE, page * PAGE);
-    const total = get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback WHERE ${where.join(' AND ')}`, ...args)!.n;
-    const counts = Object.fromEntries(all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM feedback GROUP BY status').map((r) => [r.status, r.n]));
-    log('feedback:listar', null, `${rows.length} de ${total}`);
-    res.json({ items: rows.map(feedbackJson), total, page, pageSize: PAGE, counts });
+    const r = feedbackList(req.query);
+    log('feedback:listar', null, `${r.items.length} de ${r.total}`);
+    res.json(r);
   });
 
   api.get('/service/feedback/:id', (req, res) => {
-    const f = get<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', req.params.id) ?? fail(404, 'Feedback não encontrado');
+    const f = feedbackGet(req.params.id) ?? fail(404, 'Feedback não encontrado');
     log('feedback:ler', f.id);
-    res.json(feedbackJson(f));
+    res.json(f);
   });
 
   /** Só a situação. Quem mandou recebe o aviso de sempre ("Seu feedback agora está: Feito"). */
   api.patch('/service/feedback/:id', (req, res) => {
-    const f = get<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', req.params.id) ?? fail(404, 'Feedback não encontrado');
-    if (!isFeedbackStatus(req.body?.status)) fail(400, 'Situação inválida: novo, vendo, planejado, feito ou fechado.');
-    const status = req.body.status as string;
-    if (status !== f.status) {
-      updateFeedback(f, status, f.team_note);
-      log('feedback:situacao', f.id, `${f.status} → ${status}`);
-    }
-    res.json({ ok: true, status });
+    res.json(feedbackSetStatus(req.params.id, req.body?.status, 'chave'));
   });
 
   /** Os números da Visão geral do portal: contas, servidores, mensagens, online, em voz, séries de 30 dias. */

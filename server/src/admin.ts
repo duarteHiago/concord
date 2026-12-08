@@ -9,6 +9,7 @@ import { registerCostRoutes } from './costs.ts';
 import { all, get, run, tx, type UserRow } from './db.ts';
 import { DIAGNOSTIC_RETENTION_DAYS, deleteDiagnostic, readDiagnostic } from './diagnostics.ts';
 import { registerFeedbackAdminRoutes } from './feedback.ts';
+import { registerOAuthAdminRoutes } from './oauth.ts';
 import { fail, uid } from './http.ts';
 import { removeFromRoom } from './livekit.ts';
 import { brevoPlan, mailEnabled, mailStats } from './mail.ts';
@@ -478,13 +479,15 @@ export function registerAdminRoutes(api: Router) {
 
   // ---- feedback das pessoas (bug, sugestão, melhoria)
   registerFeedbackAdminRoutes(api, page, PAGE);
+  // acessos do conector remoto (OAuth, ver oauth.ts): quem aprovou, para qual app, e revogar
+  registerOAuthAdminRoutes(api);
   // o que o agente fez com a chave de serviço (ver serviceApi.ts)
   api.get('/admin/service-api/log', (_req, res) => {
-    const rows = all<{ id: number; at: number; action: string; target: string | null; detail: string }>('SELECT * FROM service_api_log ORDER BY id DESC LIMIT 100');
+    const rows = all<{ id: number; at: number; action: string; target: string | null; detail: string; actor: string }>('SELECT * FROM service_api_log ORDER BY id DESC LIMIT 100');
     res.json({
       enabled: !!config.serviceApiTokenSha256,
       keepDays: SERVICE_LOG_DAYS,
-      items: rows.map((r) => ({ id: r.id, at: r.at, action: r.action, target: r.target, detail: r.detail })),
+      items: rows.map((r) => ({ id: r.id, at: r.at, action: r.action, target: r.target, detail: r.detail, actor: r.actor })),
     });
   });
 

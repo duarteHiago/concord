@@ -89,6 +89,7 @@ import { registerCspReportRoutes } from './security.ts';
 import { registerDiagnosticRoutes } from './diagnostics.ts';
 import { registerFeedbackRoutes } from './feedback.ts';
 import { registerServiceApiRoutes } from './serviceApi.ts';
+import { registerOAuthAppRoutes } from './oauth.ts';
 import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
 import { highlightsEnabled, registerHighlightRoutes, removeClipComment } from './highlights.ts';
@@ -1085,6 +1086,9 @@ api.use((req, res, next) => {
   if (!u || u.email || u.google_sub) return next();
   res.status(403).json({ error: 'Confirme um e-mail para continuar usando o Concord.', code: 'email_required' });
 });
+
+// página "Conectar o Claude" (login OAuth do conector remoto da equipe, ver oauth.ts)
+registerOAuthAppRoutes(api);
 
 /** Em qual sala de voz a conta está agora (em qualquer aparelho): o deck do celular usa para achar a call do PC. */
 api.get('/me/voice', (_req, res) => {
