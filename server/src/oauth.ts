@@ -281,8 +281,11 @@ export function registerOAuthAppRoutes(api: Router) {
 }
 
 /** Para o portal (depois do requireAdmin): os acessos aprovados, e revogar. */
+const allowAdmin = limiter(60, 60_000);
+
 export function registerOAuthAdminRoutes(api: Router) {
   api.get('/admin/oauth/grants', (_req, res) => {
+    if (!allowAdmin(uid(res))) fail(429, 'Muitos pedidos. Espere um minuto.');
     const rows = all<{ id: string; created_at: number; last_used_at: number | null; name: string; username: string }>(
       `SELECT g.id, g.created_at, g.last_used_at, c.name, u.username FROM oauth_grants g
        JOIN oauth_clients c ON c.id = g.client_id JOIN users u ON u.id = g.user_id
@@ -292,6 +295,7 @@ export function registerOAuthAdminRoutes(api: Router) {
   });
 
   api.delete('/admin/oauth/grants/:id', (req, res) => {
+    if (!allowAdmin(uid(res))) fail(429, 'Muitos pedidos. Espere um minuto.');
     revokeGrant(req.params.id);
     res.json({ ok: true });
   });

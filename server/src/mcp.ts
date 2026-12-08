@@ -8,7 +8,7 @@ import { overviewStats } from './admin.ts';
 import { HttpError } from './http.ts';
 import { baseUrl, verifyAccessToken, type McpCaller } from './oauth.ts';
 import { feedbackGet, feedbackList, feedbackSetStatus, serviceLog, systemStats } from './serviceApi.ts';
-import { limiter } from './recovery.ts';
+import { clientIp, limiter } from './recovery.ts';
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const STATUSES = ['novo', 'vendo', 'planejado', 'feito', 'fechado'];
@@ -182,6 +182,8 @@ function handle(msg: Rpc, caller: McpCaller): object | null {
 
 // por acesso aprovado: um agente em loop não derruba o servidor
 const allowCall = limiter(120, 60_000);
+// por rede, antes de conferir o token: pedido com token falso também conta
+const allowNetwork = limiter(300, 60_000);
 
 /** O navegador só pode chamar daqui mesmo ou do claude.ai (proteção contra DNS rebinding); servidor não manda Origin. */
 function originOk(req: Request) {
@@ -198,6 +200,7 @@ export function mcpRoutes() {
       .json({ error: 'invalid_token', error_description: 'Conecte com a sua conta da equipe do Concord.' });
 
   r.post('/mcp', (req, res) => {
+    if (!allowNetwork(clientIp(req) || 'local')) return res.status(429).json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Muitas chamadas. Espere um minuto.' } });
     if (!originOk(req)) return res.status(403).json({ error: 'Origem não permitida' });
     const caller = verifyAccessToken(req.get('authorization'));
     if (!caller) return unauthorized(req, res);
