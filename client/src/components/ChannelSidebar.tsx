@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Bell,
   Hand,
   Presentation,
@@ -50,6 +51,8 @@ import { useRecording } from '../store/recording';
 import { SourcePicker } from './RecordSources';
 import { Avatar, IconButton, LivePill, VerifiedBadge, cx } from './ui';
 import { RoomChatButton } from './RoomChatDock';
+import { studyIdOf, useStudy, voiceChannelOf } from '../store/study';
+import { isTableId } from '../../../shared/study.ts';
 
 export function ChannelSidebar() {
   const detail = useActiveDetail();
@@ -70,6 +73,7 @@ export function ChannelSidebar() {
             {/* clipes do servidor (replay + feed), onde estão liberados: abre no meio, como um canal */}
             {detail.highlights && <ClipsRow serverId={detail.server.id} />}
             <ChannelGroup detail={detail} kind="voice" />
+            <ChannelGroup detail={detail} kind="study" />
             <ChannelGroup detail={detail} kind="forum" />
             <ChannelGroup detail={detail} kind="text" />
             {[...(detail.categories ?? [])]
@@ -204,21 +208,21 @@ function ServerHeader({ detail }: { detail: ServerDetail }) {
 
 // ------------------------------------------------------------------ salas e canais
 
-const GROUP_LABEL = { voice: 'Salas', forum: 'Fóruns', text: 'Conversas' } as const;
-const CREATE_LABEL = { voice: 'Criar sala', forum: 'Criar fórum', text: 'Criar canal de texto' } as const;
+const GROUP_LABEL = { voice: 'Salas', study: 'Estudo', forum: 'Fóruns', text: 'Conversas' } as const;
+const CREATE_LABEL = { voice: 'Criar sala', study: 'Criar sala de estudo', forum: 'Criar fórum', text: 'Criar canal de texto' } as const;
 
-const KIND_ORDER = { voice: 0, forum: 1, text: 2 } as const;
+const KIND_ORDER = { voice: 0, study: 1, forum: 2, text: 3 } as const;
 
 /** Canal fora de categoria (ou numa que a pessoa não recebeu: aí ele fica no topo, em vez de sumir). */
 const uncategorized = (detail: ServerDetail, c: Channel) => !c.categoryId || !detail.categories?.some((cat) => cat.id === c.categoryId);
 
-function ChannelGroup({ detail, kind }: { detail: ServerDetail; kind: 'text' | 'voice' | 'forum' }) {
+function ChannelGroup({ detail, kind }: { detail: ServerDetail; kind: Channel['type'] }) {
   const channels = detail.channels.filter((c) => c.type === kind && uncategorized(detail, c)).sort((a, b) => a.position - b.position);
   const openModal = useApp((s) => s.openModal);
   const canManage = has(detail.permissions, P.MANAGE_CHANNELS);
   // servidor sem fóruns não mostra o grupo vazio; com categorias, nenhum grupo vazio aparece
   // (o "+" de criar fica no cabeçalho de cada categoria e no menu do servidor)
-  if (channels.length === 0 && (kind === 'forum' || detail.categories?.length)) return null;
+  if (channels.length === 0 && (kind === 'forum' || kind === 'study' || detail.categories?.length)) return null;
 
   return (
     <section>
@@ -379,8 +383,15 @@ function TextChannelRow({ detail, channel }: { detail: ServerDetail; channel: Ch
         muted && !active && 'opacity-60',
       )}
     >
-      {channel.type === 'forum' ? <MessagesSquare size={17} className="shrink-0 opacity-70" /> : <Hash size={17} className="shrink-0 opacity-70" />}
+      {channel.type === 'forum' ? (
+        <MessagesSquare size={17} className="shrink-0 opacity-70" />
+      ) : channel.type === 'study' ? (
+        <BookOpen size={17} className="shrink-0 opacity-70" />
+      ) : (
+        <Hash size={17} className="shrink-0 opacity-70" />
+      )}
       <span className={cx('flex-1 truncate', bold ? 'font-extrabold' : 'font-semibold')}>{channel.name}</span>
+      {channel.type === 'study' && <StudyCount channelId={channel.id} />}
       {muted && <BellOff size={13} aria-label="Silenciado" className="shrink-0 opacity-60" />}
       {isPrivate && <Lock size={13} className="shrink-0 opacity-60" />}
       {mentions > 0 && !active && (
@@ -393,6 +404,21 @@ function TextChannelRow({ detail, channel }: { detail: ServerDetail; channel: Ch
       )}
       {settingsButton}
     </div>
+  );
+}
+
+/** Quantas pessoas estão sentadas na sala de estudo (o estado chega pelo socket; na primeira vez, busca). */
+function StudyCount({ channelId }: { channelId: string }) {
+  const count = useStudy((s) => s.states[channelId]?.people.length);
+  useEffect(() => {
+    if (count === undefined) void useStudy.getState().load(channelId);
+  }, [channelId, count]);
+  if (!count) return null;
+  return (
+    <span aria-label={`${count} estudando`} className="flex shrink-0 items-center gap-1 text-xs font-bold text-fg-subtle">
+      <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+      {count}
+    </span>
   );
 }
 
@@ -505,7 +531,9 @@ function VoicePanel() {
   const mobile = useMobile();
   if (status === 'idle' || !serverId || !channelId) return null;
   const detail = details[serverId];
-  const channel = detail?.channels.find((c) => c.id === channelId);
+  // sala de voz ou mesa de uma sala de estudo
+  const channel = voiceChannelOf(detail, channelId);
+  const studyHome = isTableId(channelId) ? studyIdOf(channelId) : null;
   const recording = recStatus === 'recording';
   // gravar: com permissão no canal e num navegador que grava áudio (o celular fica de fora por enquanto)
   const canRec = !mobile && canRecord() && !!channel && detail?.recording !== false && has(channel.permissions, P.RECORD_CALLS);
@@ -519,7 +547,7 @@ function VoicePanel() {
           className="min-w-0 flex-1 text-left"
           onClick={() => {
             openServer(serverId);
-            openChannel(serverId, channelId);
+            openChannel(serverId, studyHome ?? channelId);
           }}
         >
           <div className="text-[13px] font-bold">{status === 'connected' ? 'Na sala' : status === 'connecting' ? 'Conectando…' : 'Reconectando…'}</div>

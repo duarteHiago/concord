@@ -194,6 +194,15 @@ if [ -n "${PLAZA_SERVERS:-}" ]; then
   fi
 fi
 
+# Sala de estudo (canal 'study'): ids dos servidores onde ela abre, como a Praça. Vem da variável do CI.
+if [ -n "${STUDY_SERVERS:-}" ]; then
+  if printf '%s' "$STUDY_SERVERS" | grep -qE '^[A-Za-z0-9,* -]{1,2000}$'; then
+    upsert_env STUDY_SERVERS "$STUDY_SERVERS"
+  else
+    echo "!! STUDY_SERVERS com formato inesperado (use: id1,id2); ignorado." >&2
+  fi
+fi
+
 # Limite de e-mails por dia do plano do Brevo (o painel /admin avisa quando estiver perto). Vazio = 300 (o grátis).
 if [ -n "${MAIL_DAILY_LIMIT:-}" ]; then
   if printf '%s' "$MAIL_DAILY_LIMIT" | grep -qE '^[0-9]{1,9}$'; then

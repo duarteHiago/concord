@@ -1,0 +1,184 @@
+// Sala de estudo (canal do tipo 'study'): uma biblioteca do servidor. Cada pessoa senta com um status (a matéria e
+// o que está estudando, ou só "estudando" se preferir não mostrar), e quem quiser conversar abre uma mesa: uma
+// sala de voz pequena e passageira dentro da biblioteca, que some quando fica vazia. Aqui ficam as regras que o
+// servidor e o app dividem.
+
+/** Ícones das matérias (o app desenha cada um num quadradinho colorido, como os ícones do iPhone). */
+export const STUDY_ICONS = [
+  'book',
+  'calculator',
+  'sigma',
+  'flask',
+  'atom',
+  'dna',
+  'leaf',
+  'stethoscope',
+  'brain',
+  'scale',
+  'landmark',
+  'globe',
+  'languages',
+  'pen',
+  'code',
+  'cpu',
+  'chart',
+  'briefcase',
+  'palette',
+  'music',
+  'graduation',
+] as const;
+export type StudyIcon = (typeof STUDY_ICONS)[number];
+
+/** Cores do sistema do iOS (as de ícone de app). */
+export const STUDY_COLORS = [
+  '#FF3B30', // vermelho
+  '#FF9500', // laranja
+  '#FFCC00', // amarelo
+  '#34C759', // verde
+  '#00C7BE', // menta
+  '#30B0C7', // azul-petróleo
+  '#32ADE6', // ciano
+  '#007AFF', // azul
+  '#5856D6', // índigo
+  '#AF52DE', // roxo
+  '#FF2D55', // rosa
+  '#A2845E', // marrom
+  '#8E8E93', // cinza
+] as const;
+
+export interface StudySubject {
+  id: string;
+  name: string;
+  icon: StudyIcon;
+  color: string;
+}
+
+export const SUBJECT_NAME_MAX = 24;
+export const MAX_SUBJECTS = 16;
+export const TOPIC_MAX = 60;
+export const TABLE_NAME_MAX = 32;
+/** Gente por mesa (é uma mesa, não um auditório). */
+export const TABLE_MAX = 8;
+/** Mesas abertas ao mesmo tempo numa biblioteca. */
+export const MAX_TABLES = 12;
+/** Mesa nova e ainda vazia espera este tempo por alguém antes de sumir. */
+export const TABLE_EMPTY_MS = 45_000;
+
+/** Matérias de quando ninguém escolheu ainda. */
+export const DEFAULT_SUBJECTS: StudySubject[] = [
+  { id: 'geral', name: 'Geral', icon: 'book', color: '#007AFF' },
+  { id: 'exatas', name: 'Exatas', icon: 'sigma', color: '#FF9500' },
+  { id: 'biologicas', name: 'Biológicas', icon: 'dna', color: '#34C759' },
+  { id: 'humanas', name: 'Humanas', icon: 'landmark', color: '#AF52DE' },
+  { id: 'linguas', name: 'Línguas', icon: 'languages', color: '#FF2D55' },
+  { id: 'tecnologia', name: 'Tecnologia', icon: 'code', color: '#5856D6' },
+];
+
+const ID_RE = /^[a-z0-9-]{1,32}$/;
+
+const clean = (raw: unknown, max: number) =>
+  typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
+
+/** Id estável de uma matéria a partir do nome ("Cálculo II" → "calculo-ii"). */
+export function subjectId(name: string) {
+  const base = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return base || 'materia';
+}
+
+/** Lista de matérias que veio de fora (o app ou o banco): só o que for válido, sem repetir id. */
+export function sanitizeSubjects(raw: unknown): StudySubject[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StudySubject[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, MAX_SUBJECTS * 2)) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as Record<string, unknown>;
+    const name = clean(o.name, SUBJECT_NAME_MAX);
+    if (!name) continue;
+    let id = typeof o.id === 'string' && ID_RE.test(o.id) ? o.id : subjectId(name);
+    for (let n = 2; seen.has(id); n++) id = `${subjectId(name).slice(0, 28)}-${n}`;
+    const icon = STUDY_ICONS.includes(o.icon as StudyIcon) ? (o.icon as StudyIcon) : 'book';
+    const color = STUDY_COLORS.includes(o.color as (typeof STUDY_COLORS)[number]) ? (o.color as string) : STUDY_COLORS[7];
+    seen.add(id);
+    out.push({ id, name, icon, color });
+    if (out.length >= MAX_SUBJECTS) break;
+  }
+  return out;
+}
+
+/** O que a pessoa conta sobre o próprio estudo. */
+export interface StudyStatus {
+  subjectId: string | null;
+  topic: string;
+  /** não mostra matéria nem assunto: aparece só "Estudando" */
+  hidden: boolean;
+  /** não quer ser chamada para conversar */
+  dnd: boolean;
+}
+
+export function sanitizeStatus(raw: unknown, subjects: StudySubject[]): StudyStatus {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const subject = typeof o.subjectId === 'string' && subjects.some((s) => s.id === o.subjectId) ? o.subjectId : null;
+  return { subjectId: subject, topic: clean(o.topic, TOPIC_MAX), hidden: o.hidden === true, dnd: o.dnd === true };
+}
+
+export function cleanTableName(raw: unknown) {
+  return clean(raw, TABLE_NAME_MAX);
+}
+
+// ---- mesas ----
+// A mesa não é um canal de verdade (não aparece na barra lateral nem na Praça): o id dela começa com "mesa_" e a
+// voz usa esse id como nome da sala no LiveKit. Permissões: as da biblioteca onde ela está.
+export const TABLE_PREFIX = 'mesa_';
+const TABLE_RE = /^mesa_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const isTableId = (id: unknown): id is string => typeof id === 'string' && TABLE_RE.test(id);
+
+// ---- pomodoro da sala ----
+export const FOCUS_OPTIONS = [25, 50] as const;
+export const BREAK_OPTIONS = [5, 10] as const;
+
+export interface Pomodoro {
+  phase: 'focus' | 'break';
+  /** quando a fase acaba (ms desde 1970) */
+  endsAt: number;
+  focusMin: number;
+  breakMin: number;
+  /** quem ligou */
+  by: string;
+  /** quantos focos completos desde que ligou */
+  rounds: number;
+}
+
+// ---- o que o servidor manda para o app ----
+export interface StudyPerson {
+  userId: string;
+  /** null quando a pessoa escondeu */
+  subjectId: string | null;
+  topic: string;
+  hidden: boolean;
+  dnd: boolean;
+  /** sentou na biblioteca em (ms) */
+  since: number;
+}
+
+export interface StudyTable {
+  id: string;
+  name: string;
+  subjectId: string | null;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface StudyState {
+  channelId: string;
+  subjects: StudySubject[];
+  people: StudyPerson[];
+  tables: StudyTable[];
+  pomodoro: Pomodoro | null;
+}

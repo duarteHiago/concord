@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, Hash, MessagesSquare, Slash, Trash2, Volume2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, Hash, MessagesSquare, Slash, Trash2, Volume2, X } from 'lucide-react';
 import { CHANNEL_NAME_MAX } from '../../../../shared/channels.ts';
 import { useState, type FormEvent } from 'react';
 import { P, PERMISSION_INFO, has } from '../../../../shared/permissions.ts';
@@ -13,6 +13,7 @@ const TYPE_INFO = {
   text: { icon: <Hash size={22} />, label: 'Texto', hint: 'Mensagens, links e imagens' },
   forum: { icon: <MessagesSquare size={22} />, label: 'Fórum', hint: 'Posts com votos e respostas: ideias, bugs, ajuda' },
   voice: { icon: <Volume2 size={22} />, label: 'Sala de voz', hint: 'Voz, câmera e transmissão de tela a 60 fps' },
+  study: { icon: <BookOpen size={22} />, label: 'Sala de estudo', hint: 'Uma biblioteca: cada um no seu canto, mesas para estudar junto e pomodoro' },
 } as const;
 
 /** Escolha de categoria (só aparece quando o servidor tem alguma). */
@@ -60,9 +61,12 @@ function NameField({ label, value, onChange, placeholder, autoFocus }: { label: 
   );
 }
 
-export function CreateChannelModal({ serverId, kind, categoryId: initialCategory }: { serverId: string; kind: 'text' | 'voice' | 'forum'; categoryId?: string | null }) {
+export function CreateChannelModal({ serverId, kind, categoryId: initialCategory }: { serverId: string; kind: 'text' | 'voice' | 'forum' | 'study'; categoryId?: string | null }) {
   const close = useApp((s) => s.closeModal);
   const [type, setType] = useState(kind);
+  // sala de estudo: só nos servidores onde ela já abriu
+  const studyOn = useApp((s) => !!s.details[serverId]?.study);
+  const types = studyOn ? (['text', 'forum', 'voice', 'study'] as const) : (['text', 'forum', 'voice'] as const);
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState(initialCategory ?? null);
   const [isPrivate, setPrivate] = useState(false);
@@ -87,7 +91,7 @@ export function CreateChannelModal({ serverId, kind, categoryId: initialCategory
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2">
           <span className="block text-xs font-bold tracking-wide text-fg-muted uppercase">Tipo de canal</span>
-          {(['text', 'forum', 'voice'] as const).map((t) => (
+          {types.map((t) => (
             <button
               type="button"
               key={t}
@@ -105,7 +109,7 @@ export function CreateChannelModal({ serverId, kind, categoryId: initialCategory
             </button>
           ))}
         </div>
-        <NameField label="Nome do canal" value={name} onChange={setName} placeholder={type === 'voice' ? 'Nova sala' : type === 'forum' ? 'ideias' : 'novo-canal'} autoFocus />
+        <NameField label="Nome do canal" value={name} onChange={setName} placeholder={type === 'voice' ? 'Nova sala' : type === 'study' ? 'Biblioteca' : type === 'forum' ? 'ideias' : 'novo-canal'} autoFocus />
         <CategorySelect serverId={serverId} value={categoryId} onChange={setCategoryId} />
         <div className="flex items-center justify-between rounded-xl bg-surface-0 p-3">
           <div>
@@ -148,7 +152,7 @@ export function ChannelSettingsModal({ serverId, channelId }: { serverId: string
   }
 
   return (
-    <Modal title={<span className="flex items-center gap-2">{channel.type === 'voice' ? <Volume2 size={20} /> : channel.type === 'forum' ? <MessagesSquare size={20} /> : <Hash size={20} />} {channel.name}</span>} onClose={close} width={720}>
+    <Modal title={<span className="flex items-center gap-2">{channel.type === 'voice' ? <Volume2 size={20} /> : channel.type === 'forum' ? <MessagesSquare size={20} /> : channel.type === 'study' ? <BookOpen size={20} /> : <Hash size={20} />} {channel.name}</span>} onClose={close} width={720}>
       <div className="mb-5 flex gap-1 border-b border-line">
         {(channel.type === 'forum' ? (['overview', 'perms', 'trust'] as const) : (['overview', 'perms', 'trust', 'hooks'] as const)).map((t) => (
           <button

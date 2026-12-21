@@ -67,7 +67,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    type TEXT NOT NULL CHECK (type IN ('text', 'voice', 'forum')),
+    type TEXT NOT NULL CHECK (type IN ('text', 'voice', 'forum', 'study')),
     topic TEXT NOT NULL DEFAULT '',
     position INTEGER NOT NULL DEFAULT 0,
     user_limit INTEGER NOT NULL DEFAULT 0
@@ -295,6 +295,48 @@ if (!channelsSql.includes("'forum'")) {
     db.exec('PRAGMA foreign_keys = ON');
   }
 }
+
+// Salas de estudo (ver study.ts): mesma ideia, o CHECK ganha 'study'.
+const channelsSql2 = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'channels'").get() as { sql: string }).sql;
+if (!channelsSql2.includes("'study'")) {
+  const next = channelsSql2.replace(/CREATE TABLE "?channels"?/, 'CREATE TABLE channels_new').replace("IN ('text', 'voice', 'forum')", "IN ('text', 'voice', 'forum', 'study')");
+  if (!next.includes("'study'")) {
+    console.warn('[db] CHECK de channels.type num formato inesperado: salas de estudo não podem ser criadas');
+  } else {
+    const cols = (db.prepare('PRAGMA table_info(channels)').all() as { name: string }[]).map((c) => c.name).join(', ');
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.exec('BEGIN');
+      db.exec(next);
+      db.exec(`INSERT INTO channels_new (${cols}) SELECT ${cols} FROM channels`);
+      db.exec('DROP TABLE channels');
+      db.exec('ALTER TABLE channels_new RENAME TO channels');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS study_rooms (
+    channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+    subjects TEXT NOT NULL DEFAULT '[]'
+  );
+  CREATE TABLE IF NOT EXISTS study_tables (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    server_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    subject_id TEXT,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_tables_channel ON study_tables(channel_id);
+`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS forum_posts (
@@ -1183,13 +1225,15 @@ export interface ChannelRow {
   id: string;
   server_id: string;
   name: string;
-  type: 'text' | 'voice' | 'forum';
+  type: 'text' | 'voice' | 'forum' | 'study';
   topic: string;
   position: number;
   user_limit: number;
   category_id: string | null;
   /** 1 = modo apresentação (palco) */
   stage: number;
+  /** mesa de uma sala de estudo (não está na tabela channels): as permissões vêm da biblioteca com este id */
+  perm_id?: string;
 }
 
 export interface CategoryRow {
