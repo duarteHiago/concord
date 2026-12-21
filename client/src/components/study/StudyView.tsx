@@ -1,7 +1,7 @@
 // Sala de estudo (canal 'study'): a biblioteca do servidor, no jeito dos apps do iPhone (título grande, listas em
 // grupo, controle segmentado, folhas que sobem de baixo). Três telas: a Biblioteca (meu lugar, mesas e quem está
 // estudando), os Recados (o chat do canal) e a Mesa em que estou (a tela de voz de sempre).
-import { BellOff, ChevronRight, Lock, Phone, Plus, Settings2, Users } from 'lucide-react';
+import { BellOff, ChevronRight, Mic, MicOff, Lock, Phone, Plus, Settings2, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { P, has } from '../../../../shared/permissions.ts';
 import { TABLE_MAX, TOPIC_MAX, type StudyPerson, type StudySubject, type StudyTable } from '../../../../shared/study.ts';
@@ -509,6 +509,16 @@ function PersonRow({
       trailing={
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-[13px] text-fg-subtle tabular-nums">{elapsed(now - person.since)}</span>
+          {/* em silêncio (só sentado) ou em call numa mesa: dá para ver de longe quem está conversando */}
+          {table ? (
+            <span title={`Em call na ${table.name}`} aria-label={`Em call na ${table.name}`} className="flex h-6 w-6 items-center justify-center rounded-full bg-ok/15 text-ok">
+              <Mic size={13} strokeWidth={2.4} />
+            </span>
+          ) : (
+            <span title="Estudando em silêncio" aria-label="Estudando em silêncio" className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-4 text-fg-subtle">
+              <MicOff size={13} strokeWidth={2.4} />
+            </span>
+          )}
           {!isMe &&
             (person.dnd ? (
               <span title="Prefere não ser chamado agora" className="flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle">

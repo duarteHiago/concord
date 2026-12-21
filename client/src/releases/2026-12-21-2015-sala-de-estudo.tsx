@@ -76,6 +76,9 @@ export default {
       },
     },
   ],
-  also: ['Quem gerencia os canais escolhe as matérias da sala, cada uma com ícone e cor.'],
+  also: [
+    'Quem gerencia os canais escolhe as matérias da sala, cada uma com ícone e cor.',
+    'Na lista da biblioteca, o microfone verde mostra quem está em call numa mesa, e o cortado, quem está estudando em silêncio.',
+  ],
   fixes: [],
 } satisfies Release;
