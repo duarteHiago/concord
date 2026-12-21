@@ -1,3 +1,5 @@
+import type { StudyState } from '../../../shared/study.ts';
+
 import { useStickers } from './stickers';
 import type { FeedbackKind } from '../../../shared/feedback.ts';
 import { receiveClip, type ClipEvent } from '../lib/clip';
@@ -49,6 +51,9 @@ import { useVoice } from './voice';
 import { useStickerPacks } from './stickerPacks';
 import { useContracts } from './contracts';
 
+/** Chamado para uma mesa de estudo (ver store/study.ts). */
+type StudyCall = { serverId: string; channelId: string; tableId: string; tableName: string; fromId: string };
+
 export type Modal =
   | { type: 'addServer'; tab?: 'create' | 'join'; code?: string }
   | { type: 'discover' }
@@ -56,7 +61,7 @@ export type Modal =
   | { type: 'invite'; serverId: string }
   | { type: 'serverSettings'; serverId: string; tab?: string }
   | { type: 'channelSettings'; channelId: string; serverId: string }
-  | { type: 'createChannel'; serverId: string; kind: 'text' | 'voice' | 'forum'; categoryId?: string | null }
+  | { type: 'createChannel'; serverId: string; kind: 'text' | 'voice' | 'forum' | 'study'; categoryId?: string | null }
   | { type: 'category'; serverId: string; categoryId?: string }
   | { type: 'notifyLevel'; serverId: string; channelId?: string }
   | { type: 'userSettings'; tab?: SettingsTab | 'style' }
@@ -264,6 +269,8 @@ export const useApp = create<AppState>((set, get) => {
         void syncPush();
       }
       useVoice.getState().resync();
+      // sala de estudo: senta de novo onde estava (carregada só quando alguém usa)
+      void import('./study').then((m) => m.rejoinStudy());
       // contrato de Mecenato: a renovação do contrato antigo aparece logo ao entrar (ver Mecenato.tsx)
       void useContracts.getState().load();
     });
@@ -346,6 +353,10 @@ export const useApp = create<AppState>((set, get) => {
     socket.on('clip', (e: ClipEvent) => receiveClip(e));
     socket.on('sticker-packs:changed', () => useStickerPacks.getState().changed());
     // fórum: a tela aberta recarrega; quem postou fica sabendo de respostas e mudanças de status
+    // sala de estudo (ver store/study.ts): o módulo carrega só quando chega algo dela
+    socket.on('study:state', (d: StudyState & { now: number }) => void import('./study').then((m) => m.useStudy.getState().apply(d)));
+    socket.on('study:called', (d: StudyCall) => void import('./study').then((m) => m.receiveStudyCall(d)));
+    socket.on('study:declined', (d: { userId: string }) => void import('./study').then((m) => m.receiveStudyDeclined(d)));
     socket.on('forum:changed', (d: { channelId: string; postId?: string }) => window.dispatchEvent(new CustomEvent('concord:forum', { detail: d })));
     // clipes do servidor: o feed aberto escuta (clipe novo, apagado, curtidas e comentários)
     for (const type of ['highlights:new', 'highlights:removed', 'highlights:counts', 'highlights:commented'] as const) {

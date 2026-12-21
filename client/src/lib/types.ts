@@ -229,6 +229,8 @@ export interface ServerSummary {
   plaza?: boolean;
   /** o servidor tem os clipes (para as notas de Novidades dos clipes) */
   highlights?: boolean;
+  /** o servidor tem a sala de estudo (para as notas de Novidades dela) */
+  study?: boolean;
   /** público: aparece em "Descobrir" e qualquer um entra sem convite */
   public?: boolean;
   /** servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver server/src/kids.ts) */
@@ -253,7 +255,7 @@ export interface Role {
 export interface Channel {
   id: string;
   name: string;
-  type: 'text' | 'voice' | 'forum';
+  type: 'text' | 'voice' | 'forum' | 'study';
   topic: string;
   position: number;
   /** categoria da barra lateral (null = fora de qualquer categoria) */
@@ -451,6 +453,8 @@ export interface ServerDetail {
   highlights?: boolean;
   /** Praça do servidor liberada aqui (null = não), com quantas pessoas estão nela agora */
   plaza?: { count: number } | null;
+  /** sala de estudo liberada aqui (dá para criar canais do tipo 'study') */
+  study?: boolean;
   online: string[];
 }
 

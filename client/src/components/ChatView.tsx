@@ -666,6 +666,8 @@ export function Composer({
       ? 'Mensagem…'
       : channel.type === 'voice'
         ? 'Fala com a galera…'
+        : channel.type === 'study'
+        ? 'Recado para a biblioteca…'
         : mobile
           ? 'Mensagem' // o nome do canal já está no cabeçalho logo acima; em tela estreita a dica longa ficava cortada
           : `Mensagem em #${channel.name} (/ para comandos)`;

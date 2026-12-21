@@ -2,13 +2,14 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { P, has } from '../../shared/permissions.ts';
 import { phoneCamIdentity, phoneCamOwner } from '../../shared/phoneCamera.ts';
-import { channelPermissions, getChannel } from './access.ts';
+import { channelPermissions, getChannel, getVoiceChannel } from './access.ts';
 import { config } from './config.ts';
 import { all, get, type ChannelRow } from './db.ts';
 import { botUserId, touchSession, verifySession } from './http.ts';
 import { TrackSource, muteTracks, removeFromRoom, updateVoicePermission, voiceParticipants } from './livekit.ts';
 import { socketEvents, timedSocket } from './metrics.ts';
 import { recordingBlocked } from './kids.ts';
+import { registerStudy, setupStudy, studyLeaveServer } from './study.ts';
 import { inPlaza, isPeeking, lobbyServerOf, plazaLeaveServer, plazaMembersChanged, registerPlaza, setupPlaza } from './plaza.ts';
 
 export interface VoiceState {
@@ -63,7 +64,7 @@ function endPhoneCam(userId: string, channelId: string, reason: string) {
 /** Pode usar a câmera nesta sala agora (com o palco e as exigências de confiança contando). */
 function canStreamHere(v: VoiceState) {
   try {
-    const channel = getChannel(v.channelId);
+    const channel = getVoiceChannel(v.channelId);
     return has(stagePerms(channel, channelPermissions(channel, v.userId), v.stage === 'speaker'), P.STREAM);
   } catch {
     return false;
@@ -228,6 +229,7 @@ export function joinServerRoom(userId: string, serverId: string) {
 export function leaveServerRoom(userId: string, serverId: string) {
   io.in(`user:${userId}`).socketsLeave(`server:${serverId}`);
   plazaLeaveServer(userId, serverId);
+  studyLeaveServer(serverId, userId);
   const v = voice.get(userId);
   if (v?.serverId === serverId) {
     voice.delete(userId);
@@ -261,7 +263,7 @@ export function dropVoice(userId: string, reason: string) {
 function syncVoicePermission(v: VoiceState) {
   let perms = 0;
   try {
-    const channel = getChannel(v.channelId);
+    const channel = getVoiceChannel(v.channelId);
     const all = channelPermissions(channel, v.userId);
     // o papel no palco acompanha as permissões (um cargo de moderação dado ou tirado no meio da apresentação)
     v.stage = stageRole(channel, all, v.stage === 'speaker');
@@ -545,7 +547,7 @@ export function liveStats() {
   };
 }
 
-const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:replay', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
+const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:replay', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'study:enter', 'study:leave', 'study:status', 'study:call', 'study:answer', 'study:pomodoro', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
   'plaza:hall',
   'plaza:stairs',
   'plaza:room', 'plaza:table', 'plaza:drink', 'plaza:peek', 'plaza:peek-renew', 'plaza:peek-stop', 'plaza:close-table', 'app:visible']);
@@ -625,7 +627,7 @@ async function sweepVoiceRooms() {
     let ok = !camOwner && (lobbyOf ? inPlaza(lobbyOf, p.identity) : peeking || voice.get(p.identity)?.channelId === p.room);
     if (ok && !lobbyOf) {
       try {
-        ok = has(channelPermissions(getChannel(p.room), p.identity), P.CONNECT);
+        ok = has(channelPermissions(getVoiceChannel(p.room), p.identity), P.CONNECT);
       } catch {
         ok = false; // sala apagada
       }
@@ -644,6 +646,7 @@ export function setupRealtime(httpServer: HttpServer) {
 
   io = new Server(httpServer, { path: '/socket.io', serveClient: false });
   setupPlaza(io);
+  setupStudy();
 
   io.use((socket, next) => {
     const session = verifySession(socket.handshake.auth?.token);
@@ -678,10 +681,11 @@ export function setupRealtime(httpServer: HttpServer) {
     if (count === 1) emitPresence(userId, presenceOf(userId));
 
     registerPlaza(socket, userId);
+    registerStudy(socket, userId);
 
     socket.on('voice:join', (data: { channelId: string }, ack?: (r: unknown) => void) => {
       try {
-        const channel = getChannel(data.channelId);
+        const channel = getVoiceChannel(data.channelId);
         const perms = channelPermissions(channel, userId);
         if (channel.type !== 'voice' || !has(perms, P.CONNECT)) throw new Error('Sem permissão');
         const prev = voice.get(userId);
@@ -763,7 +767,7 @@ export function setupRealtime(httpServer: HttpServer) {
       if (data.recording && ((config.recordingServers && !config.recordingServers.has(v.serverId)) || recordingBlocked(v.serverId))) {
         return ack?.({ ok: false, error: 'A gravação ainda não está liberada neste servidor.' });
       }
-      if (data.recording && !has(channelPermissions(getChannel(v.channelId), userId), P.RECORD_CALLS)) {
+      if (data.recording && !has(channelPermissions(getVoiceChannel(v.channelId), userId), P.RECORD_CALLS)) {
         return ack?.({ ok: false, error: 'Você não tem permissão para gravar esta sala.' });
       }
       v.recording = data.recording;
@@ -784,7 +788,7 @@ export function setupRealtime(httpServer: HttpServer) {
       if (data.on && ((config.recordingServers && !config.recordingServers.has(v.serverId)) || recordingBlocked(v.serverId))) {
         return ack?.({ ok: false, error: 'Os clipes ainda não estão liberados neste servidor.' });
       }
-      if (data.on && !has(channelPermissions(getChannel(v.channelId), userId), P.RECORD_CALLS)) {
+      if (data.on && !has(channelPermissions(getVoiceChannel(v.channelId), userId), P.RECORD_CALLS)) {
         return ack?.({ ok: false, error: 'Você não tem permissão para gravar esta sala.' });
       }
       v.replay = data.on;
@@ -797,7 +801,7 @@ export function setupRealtime(httpServer: HttpServer) {
       const v = voice.get(userId);
       if (!v || v.socketId !== socket.id || !v.stage) return null;
       try {
-        const channel = getChannel(v.channelId);
+        const channel = getVoiceChannel(v.channelId);
         return channel.stage ? { v, channel } : null;
       } catch {
         return null;

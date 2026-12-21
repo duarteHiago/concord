@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { memberName, type Activity, type Member, type Presence, type ServerDetail } from '../lib/types';
 import { memberColor, useActiveDetail, useApp } from '../store/app';
 import { profileTriggers } from '../store/popover';
+import { voiceChannelOf } from '../store/study';
 import { Avatar, Modal, VerifiedBadge, cx } from './ui';
 
 /** A lista de membros numa janela (o "N pessoas online" do topo, e telas onde o painel lateral não cabe). */
@@ -115,7 +116,7 @@ export function MemberListBody() {
 
 function MemberRow({ detail, member, presence }: { detail: ServerDetail; member: Member; presence: Presence | undefined }) {
   const voice = useApp((s) => s.voiceStates[detail.server.id]?.find((v) => v.userId === member.id));
-  const room = voice ? detail.channels.find((c) => c.id === voice.channelId)?.name : undefined;
+  const room = voice ? voiceChannelOf(detail, voice.channelId)?.name : undefined;
   const online = !!presence;
   // até 2 atividades ao mesmo tempo (ex.: jogando e ouvindo Spotify), já vêm limitadas pelo servidor
   const activities = presence?.activities ?? [];

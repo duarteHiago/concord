@@ -1,5 +1,6 @@
 import { ALL_PERMISSIONS, P, computeChannelPermissions, has } from '../../shared/permissions.ts';
 import { config } from './config.ts';
+import { TABLE_MAX, isTableId } from '../../shared/study.ts';
 import { all, get, type ChannelRow, type OverwriteRow, type RoleRow, type ServerRow } from './db.ts';
 import { fail } from './http.ts';
 import { trustMask } from './trust.ts';
@@ -11,6 +12,19 @@ export function getServer(serverId: string): ServerRow {
 
 export function getChannel(channelId: string): ChannelRow {
   return get<ChannelRow>('SELECT * FROM channels WHERE id = ?', channelId) ?? fail(404, 'Canal não encontrado');
+}
+
+/**
+ * Canal de uma conexão de voz: uma sala de voz de verdade ou a mesa de uma sala de estudo (que não fica na tabela
+ * channels: vira uma sala de voz pequena com as permissões da biblioteca, ver shared/study.ts).
+ */
+export function getVoiceChannel(channelId: string): ChannelRow {
+  if (!isTableId(channelId)) return getChannel(channelId);
+  const t =
+    get<{ id: string; channel_id: string; name: string }>('SELECT id, channel_id, name FROM study_tables WHERE id = ?', channelId) ??
+    fail(404, 'Esta mesa já foi desfeita');
+  const study = getChannel(t.channel_id);
+  return { ...study, id: t.id, name: t.name, type: 'voice', topic: '', position: 0, user_limit: TABLE_MAX, stage: 0, perm_id: study.id };
 }
 
 export function getRole(roleId: string): RoleRow {
@@ -60,18 +74,19 @@ export function channelPermissions(channel: ChannelRow, userId: string): number 
   const server = getServer(channel.server_id);
   // na sala AFK ninguém fala nem transmite (nem o dono): é a sala de quem ficou parado. Sai também o bit de
   // Administrador, que no has() vale "pode tudo"; as outras permissões de quem administra continuam, uma por uma.
-  const afk = server.afk_channel_id === channel.id ? ~(P.SPEAK | P.STREAM | P.ADMINISTRATOR) : ~0;
+  const permId = channel.perm_id ?? channel.id;
+  const afk = server.afk_channel_id === permId ? ~(P.SPEAK | P.STREAM | P.ADMINISTRATOR) : ~0;
   if (server.owner_id === userId) return ALL_PERMISSIONS & afk;
   const perms = computeChannelPermissions(
     base,
-    channelOverwrites(channel.id),
+    channelOverwrites(permId),
     everyoneRole(channel.server_id).id,
     memberRoles(channel.server_id, userId).map((r) => r.id),
   );
   // exigências de confiança do servidor/canal (ver trust.ts): tira falar/transmitir de quem não alcança o mínimo.
   // Na quarentena, nem um cargo liberado no canal devolve o que ela tirou.
   const quarantine = isQuarantined(channel.server_id, userId) ? QUARANTINE_MASK : ~0;
-  return trustMask(channel.server_id, channel.id, userId, base, perms) & afk & quarantine;
+  return trustMask(channel.server_id, permId, userId, base, perms) & afk & quarantine;
 }
 
 /** Posição do cargo mais alto do membro (dono = infinito). */

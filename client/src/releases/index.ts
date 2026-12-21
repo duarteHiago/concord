@@ -30,9 +30,9 @@ export interface Release {
   fixes?: string[];
   /**
    * só para parte das pessoas: 'plaza' = quem está num servidor com a Praça, 'highlights' = num servidor com os
-   * clipes (enquanto não são de todos)
+   * clipes, 'study' = num servidor com a sala de estudo (enquanto não são de todos)
    */
-  audience?: 'plaza' | 'highlights';
+  audience?: 'plaza' | 'highlights' | 'study';
 }
 
 /** A pessoa está em algum servidor com a Praça? */
@@ -47,8 +47,15 @@ function hasHighlights() {
   return s.servers.some((x) => x.highlights) || Object.values(s.details).some((d) => !!d.highlights);
 }
 
-/** A nota é para esta pessoa? (as da Praça e dos clipes só para quem tem em algum servidor) */
-export const releaseVisible = (r: Release) => (r.audience === 'plaza' ? hasPlaza() : r.audience === 'highlights' ? hasHighlights() : true);
+/** A pessoa está em algum servidor com a sala de estudo? */
+function hasStudy() {
+  const s = useApp.getState();
+  return s.servers.some((x) => x.study) || Object.values(s.details).some((d) => !!d.study);
+}
+
+/** A nota é para esta pessoa? (as da Praça, dos clipes e da sala de estudo só para quem tem em algum servidor) */
+export const releaseVisible = (r: Release) =>
+  r.audience === 'plaza' ? hasPlaza() : r.audience === 'highlights' ? hasHighlights() : r.audience === 'study' ? hasStudy() : true;
 
 const modules = import.meta.glob<{ default: Release }>('./*.tsx', { eager: true });
 

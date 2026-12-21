@@ -7,6 +7,7 @@ import { RecordingControls, RecordingPill } from './Director';
 import {
   Activity,
   ChevronDown,
+  ChevronLeft,
   Users,
   Eye,
   EyeOff,
@@ -56,6 +57,7 @@ import { Avatar, AvatarStack, Button, LivePill, Spinner, cx } from './ui';
 import { SearchButton } from './modals/SearchMessages';
 import { useRoomChat } from './RoomChatDock';
 import { StageBar, stageSpeakers } from './StageBar';
+import { isTableId } from '../../../shared/study.ts';
 
 /** feed de clipes no palco (carrega só quando abre) */
 const ClipsFeed = lazy(() => import('./clips/ClipsFeed'));
@@ -96,7 +98,12 @@ function WatchersBadge({ people }: { people: { id: string; name: string; color: 
   );
 }
 
-export function VoiceView({ channel }: { channel: Channel }) {
+/**
+ * `onBack`: a sala é uma mesa de uma sala de estudo (ver store/study.ts); aparece o "‹ Biblioteca" e some o que
+ * depende de um canal de verdade (o papo, a Jam, adesivos e o código compartilhado).
+ */
+export function VoiceView({ channel, onBack }: { channel: Channel; onBack?: () => void }) {
+  const isTable = isTableId(channel.id);
   const detail = useActiveDetail()!;
   const mobile = useMobile();
   const status = useVoice((s) => (s.channelId === channel.id ? s.status : 'idle'));
@@ -109,7 +116,7 @@ export function VoiceView({ channel }: { channel: Channel }) {
     const m = detail.members.find((x) => x.id === v.userId);
     return m ? memberName(m) : 'Alguém';
   });
-  const canChat = has(channel.permissions, P.VIEW_CHANNEL);
+  const canChat = has(channel.permissions, P.VIEW_CHANNEL) && !isTable;
   // feed de clipes aberto: aparece no palco, e o papo, a barra da call e o cabeçalho continuam
   const clipsHere = useReplayFeed((s) => s.feedServerId === detail.server.id);
   const [chatOpen, setChatOpen] = useState(() => readFlag('concord.roomChat', true));
@@ -145,7 +152,17 @@ export function VoiceView({ channel }: { channel: Channel }) {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1.5 pt-2">
-          <MobileBackButton />
+          {onBack ? (
+            <button
+              onClick={onBack}
+              className="-ml-1 flex h-9 items-center gap-0.5 rounded-full pr-3 pl-1.5 text-[15px] font-semibold text-accent transition-colors hover:bg-accent/10"
+            >
+              <ChevronLeft size={22} strokeWidth={2.4} />
+              Biblioteca
+            </button>
+          ) : (
+            <MobileBackButton />
+          )}
           {channel.recording && <RecordingPill className="basis-full md:basis-auto md:order-none" />}
           <h1 className="text-2xl leading-tight font-bold md:text-[30px]">{channel.name}</h1>
           <span className="text-sm text-fg-muted">
@@ -156,7 +173,7 @@ export function VoiceView({ channel }: { channel: Channel }) {
             {canChat && <SearchButton />}
             <DeckQrButton />
             <PhoneCameraQrButton />
-            <JamButton detail={detail} channel={channel} />
+            {!isTable && <JamButton detail={detail} channel={channel} />}
             {status === 'connected' && <ConnectionQuality onlyWhenBad={mobile} />}
             {canChat && (
               <button
@@ -192,14 +209,14 @@ export function VoiceView({ channel }: { channel: Channel }) {
           ) : (
             <>
               <Stage detail={detail} only={channel.stage ? stageSpeakers(inRoom) : null} />
-              <StickerLayer channel={channel} />
+              {!isTable && <StickerLayer channel={channel} />}
               <SoundToast />
               <ReactionLayer />
             </>
           )}
         </section>
 
-        {status !== 'idle' && <ControlDock channel={channel} />}
+        {status !== 'idle' && <ControlDock channel={channel} table={isTable} />}
       </main>
 
       {canChat && chatOpen && (
@@ -1010,7 +1027,7 @@ function StatsBadge({ track, targetFps }: { track: LocalTrack | RemoteTrack; tar
 
 // ------------------------------------------------------------------ controles
 
-function ControlDock({ channel }: { channel: Channel }) {
+function ControlDock({ channel, table = false }: { channel: Channel; table?: boolean }) {
   const { micOn, deafened, cameraOn, sharing, serverMuted, toggleMic, toggleDeafen, toggleCamera, stopShare, leave } = useVoice();
   const openModal = useApp((s) => s.openModal);
   const highlights = useApp((s) => !!(s.activeServerId && s.details[s.activeServerId]?.highlights));
@@ -1045,8 +1062,8 @@ function ControlDock({ channel }: { channel: Channel }) {
         <VoiceEffectsButton />
         {!kids && <SoundboardButton />}
         <ReactionsButton />
-        <StickerButton channel={channel} />
-        <ClipButton />
+        {!table && <StickerButton channel={channel} />}
+        {!table && <ClipButton />}
         {canClip && <ReplayButton className="flex h-[52px] w-[52px] items-center justify-center rounded-full transition-all hover:scale-105" iconSize={20} />}
         {/* celular: o navegador não deixa capturar a tela, então o botão (o maior da barra) nem aparece */}
         {(sharing || !!navigator.mediaDevices?.getDisplayMedia) && (

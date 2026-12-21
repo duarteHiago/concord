@@ -10,6 +10,7 @@ import {
   channelPermissions,
   everyoneRole,
   getChannel,
+  getVoiceChannel,
   getRole,
   getServer,
   highestPosition,
@@ -92,6 +93,7 @@ import { registerServiceApiRoutes } from './serviceApi.ts';
 import { registerOAuthAppRoutes } from './oauth.ts';
 import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
+import { dropStudyChannel, registerStudyRoutes, studyEnabled } from './study.ts';
 import { highlightsEnabled, registerHighlightRoutes, removeClipComment } from './highlights.ts';
 import { allLevelUsers, effectiveLevel, markRead, recordMentions, registerUnreadRoutes } from './unreads.ts';
 import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts';
@@ -1105,7 +1107,7 @@ api.post('/me/voice/phone-camera', humansOnly, async (_req, res) => {
   const me = uid(res);
   if (!phoneCamTokens(me)) fail(429, 'Muitas tentativas. Espere um pouco para ligar a câmera de novo.');
   const v = getVoiceState(me) ?? fail(409, 'Entre numa sala de voz no computador primeiro.');
-  const channel = getChannel(v!.channelId);
+  const channel = getVoiceChannel(v!.channelId);
   if (isKidsServer(channel.server_id)) fail(403, 'Nos servidores só para adolescentes ninguém liga câmera.');
   const perms = stagePerms(channel, channelPermissions(channel, me), v!.stage === 'speaker');
   if (!has(perms, P.STREAM)) {
@@ -1530,7 +1532,7 @@ api.get('/servers', (_req, res) => {
   );
   // plaza: o servidor tem a Praça (o app mostra as notas de Novidades da Praça só para quem está num desses)
   // highlights: o servidor tem os clipes (mesma ideia, para as notas dos clipes)
-  res.json(rows.map((r) => ({ ...serverJson(r), ...(plazaEnabled(r.id) ? { plaza: true } : {}), ...(highlightsEnabled(r.id) ? { highlights: true } : {}) })));
+  res.json(rows.map((r) => ({ ...serverJson(r), ...(plazaEnabled(r.id) ? { plaza: true } : {}), ...(highlightsEnabled(r.id) ? { highlights: true } : {}), ...(studyEnabled(r.id) ? { study: true } : {}) })));
 });
 
 const MAX_OWNED_SERVERS = 5;
@@ -1677,6 +1679,8 @@ api.get('/servers/:id', (req, res) => {
     highlights: highlightsEnabled(server.id) && !recordingBlocked(server.id),
     // Praça do servidor (ver plaza.ts): liberada aqui? e quantas pessoas estão andando por ela agora
     plaza: plazaEnabled(server.id) ? { count: plazaCount(server.id) } : null,
+    // sala de estudo (canal 'study', ver study.ts): liberada aqui?
+    study: studyEnabled(server.id),
     // quem está invisível conta como offline (menos a própria pessoa)
     online: onlineUserIds().filter((id) => members.some((m) => m.id === id) && (id === me || isVisiblyOnline(id))),
   });
@@ -1850,17 +1854,19 @@ function removeMember(serverId: string, userId: string) {
 
 // ============================================================ Canais
 
-const CHANNEL_KIND = { text: 'texto', voice: 'voz', forum: 'fórum' } as const;
+const CHANNEL_KIND = { text: 'texto', voice: 'voz', forum: 'fórum', study: 'sala de estudo' } as const;
 /** Como o canal aparece no registro de auditoria: "#geral" (texto e fórum) ou "Papo" (sala de voz). */
 const channelLabel = (name: string, type: string) => (type === 'voice' ? name : `#${name}`);
 
 function normalizeChannelName(name: string, type: string) {
-  return type !== 'voice' ? name.toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '') || 'canal' : name;
+  // salas de voz e de estudo têm nome livre ("Biblioteca"); canais de texto e fóruns, o jeito "#nome-do-canal"
+  return type !== 'voice' && type !== 'study' ? name.toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '') || 'canal' : name;
 }
 
 api.post('/servers/:id/channels', (req, res) => {
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_CHANNELS);
-  const type = req.body?.type === 'voice' || req.body?.type === 'forum' ? req.body.type : 'text';
+  const type = req.body?.type === 'voice' || req.body?.type === 'forum' || req.body?.type === 'study' ? req.body.type : 'text';
+  if (type === 'study' && !studyEnabled(server.id)) fail(403, 'A sala de estudo ainda não abriu neste servidor');
   const rawName = str(req.body?.name, 'nome', 1, CHANNEL_NAME_MAX);
   const topic = optStr(req.body?.topic, 'tópico', 0, 300) ?? '';
   requireKidsText(server.id, rawName, topic);
@@ -2032,6 +2038,7 @@ api.delete('/channels/:id', (req, res) => {
   for (const v of voiceStatesFor(channel.server_id).filter((v) => v.channelId === channel.id)) {
     dropVoice(v.userId, 'A sala foi apagada.');
   }
+  if (channel.type === 'study') dropStudyChannel(channel.id);
   run('DELETE FROM channels WHERE id = ?', channel.id);
   forgetChannelRules(channel.server_id, channel.id);
   // era a sala AFK do servidor: a função desliga (ninguém é movido para uma sala que não existe)
@@ -2278,7 +2285,7 @@ function voiceTarget(serverId: string, me: string, target: string, flag: number)
   requireMember(serverId, me);
   const v = getVoiceState(target);
   if (!v || v.serverId !== serverId) fail(400, 'Este membro não está em uma sala de voz');
-  if (!has(channelPermissions(getChannel(v!.channelId), me), flag)) fail(403, 'Você não tem permissão para isso');
+  if (!has(channelPermissions(getVoiceChannel(v!.channelId), me), flag)) fail(403, 'Você não tem permissão para isso');
   if (target !== me && !outranks(serverId, me, target)) fail(403, 'Você não pode moderar este membro');
   return v!;
 }
@@ -3227,7 +3234,9 @@ api.delete('/messages/:id', async (req, res) => {
 
 api.post('/channels/:id/voice-token', humansOnly, async (req, res) => {
   const me = uid(res);
-  const channel = requireChannelPerm(req.params.id, me, P.CONNECT);
+  // sala de voz ou mesa de uma sala de estudo (ver getVoiceChannel)
+  const channel = getVoiceChannel(req.params.id);
+  if (!has(channelPermissions(channel, me), P.CONNECT)) fail(channelPermissions(channel, me) ? 403 : 404, 'Você não tem permissão para isso');
   if (channel.type !== 'voice') fail(400, 'Este canal não é uma sala de voz');
   if (channel.user_limit > 0) {
     const inRoom = voiceStatesFor(channel.server_id).filter((v) => v.channelId === channel.id && v.userId !== me).length;
@@ -3367,7 +3376,7 @@ api.post('/sounds/:id/play', (req, res) => {
   const sound = get<SoundRow>('SELECT * FROM sounds WHERE id = ?', req.params.id) ?? fail(404, 'Som não encontrado');
   const v = getVoiceState(me);
   if (!v || v.serverId !== sound.server_id) fail(400, 'Entre numa sala deste servidor para tocar sons');
-  if (!has(channelPermissions(getChannel(v!.channelId), me), P.USE_SOUNDBOARD)) fail(403, 'Você não pode usar a mesa de sons nesta sala');
+  if (!has(channelPermissions(getVoiceChannel(v!.channelId), me), P.USE_SOUNDBOARD)) fail(403, 'Você não pode usar a mesa de sons nesta sala');
   const wait = (lastSoundPlay.get(me) ?? 0) + 1500 - now();
   if (wait > 0) fail(429, 'Calma, um som de cada vez');
   lastSoundPlay.set(me, now());
@@ -4153,6 +4162,7 @@ api.get('/me/claimed-patches', (_req, res) => {
 // ============================================================ Fórum
 
 registerForumRoutes(api, authorJson);
+registerStudyRoutes(api);
 registerHighlightRoutes(api, authorJson);
 registerUnreadRoutes(api);
 registerThreadRoutes(api);

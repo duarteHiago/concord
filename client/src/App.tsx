@@ -47,6 +47,8 @@ import { usePlaza } from './store/plaza';
 import { useReplay } from './store/replay';
 import { PeekNotice } from './components/plaza/PeekNotice';
 import { RoomChatDock } from './components/RoomChatDock';
+import { StudyView } from './components/study/StudyView';
+import { StudyCallHost } from './components/study/StudyCallHost';
 import './lib/visibility';
 
 const PATH = location.pathname.replace(/\/+$/, '');
@@ -199,6 +201,7 @@ function MainApp() {
       <ModalHost />
       {me && <RecordDialog />}
       <Toasts />
+      <StudyCallHost />
       {me && !remote && <NotificationsHost />}
       {me && !remote && <BackLayers />}
       <UpdateBanner />
@@ -279,6 +282,8 @@ function Shell() {
       ) : activeServerId ? (
         channel?.type === 'voice' ? (
           <VoiceView channel={channel} />
+        ) : channel?.type === 'study' && !clipsHere ? (
+          <StudyView channel={channel} />
         ) : (
           <>
             <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
