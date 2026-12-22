@@ -188,7 +188,7 @@ export interface StudyState {
 }
 
 // ---- Estante: material da biblioteca (lousas agora; PDFs depois) ----
-export type StudyItemKind = 'board';
+export type StudyItemKind = 'board' | 'pdf';
 export const ITEM_TITLE_MAX = 60;
 /** Itens na estante de uma biblioteca. */
 export const MAX_ITEMS = 200;
@@ -197,6 +197,9 @@ export const BOARD_MAX_ELEMENTS = 6000;
 export const BOARD_MAX_BYTES = 3 * 1024 * 1024;
 /** Imagem colada na lousa. */
 export const BOARD_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** PDF na estante: tamanho e páginas. */
+export const PDF_MAX_BYTES = 40 * 1024 * 1024;
+export const PDF_MAX_PAGES = 2000;
 /** Miniatura da lousa (PNG em data URL, feita pelo app). */
 export const THUMB_MAX_CHARS = 120_000;
 
@@ -213,6 +216,9 @@ export interface StudyItem {
   /** lousa pessoal (não aparece na estante) e se a galera pode ver */
   personal: boolean;
   shared: boolean;
+  /** PDF: o endereço do arquivo (assinado) e quantas páginas tem */
+  fileUrl: string | null;
+  pages: number | null;
 }
 
 /** Elementos que a lousa não aceita: embutir sites (iframe) abriria qualquer página dentro do app. */

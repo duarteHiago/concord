@@ -38,9 +38,9 @@ function excalidrawFonts(): Plugin {
 }
 
 /**
- * Pedaços do build que só a lousa usa (o Excalidraw e o que vem com ele: mermaid, katex...). Ficam fora do cache do
- * service worker: quem nunca abre uma lousa não baixa nada disso. Conta pelo grafo: o que dá para alcançar a partir
- * do BoardCanvas e não dá a partir do resto do app sem passar por ele.
+ * Pedaços do build que só a lousa e o leitor de PDF usam (o Excalidraw e o que vem com ele: mermaid, katex...; o
+ * pdf.js). Ficam fora do cache do service worker: quem nunca abre uma lousa ou um PDF não baixa nada disso. Conta
+ * pelo grafo: o que dá para alcançar a partir de cada um e não dá a partir do resto do app sem passar por eles.
  */
 const boardOnly = new Set<string>();
 function boardChunks(): Plugin {
@@ -50,22 +50,24 @@ function boardChunks(): Plugin {
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
       const byName = new Map(chunks.map((c) => [c.fileName, c]));
-      const board = chunks.find((c) => c.facadeModuleId?.endsWith('/components/study/BoardCanvas.tsx'));
-      if (!board) return;
-      const walk = (start: string[], stop: string | null) => {
+      const roots = chunks
+        .filter((c) => /\/components\/study\/(BoardCanvas|PdfReader)\.tsx$/.test(c.facadeModuleId ?? '') || /\/src\/lib\/pdf\.ts$/.test(c.facadeModuleId ?? ''))
+        .map((c) => c.fileName);
+      if (!roots.length) return;
+      const walk = (start: string[], stop: Set<string>) => {
         const seen = new Set<string>();
         const stack = [...start];
         while (stack.length) {
           const f = stack.pop()!;
-          if (seen.has(f) || f === stop) continue;
+          if (seen.has(f) || stop.has(f)) continue;
           seen.add(f);
           const c = byName.get(f);
           if (c) stack.push(...c.imports, ...c.dynamicImports);
         }
         return seen;
       };
-      const app = walk(chunks.filter((c) => c.isEntry).map((c) => c.fileName), board.fileName);
-      for (const f of walk([board.fileName], null)) {
+      const app = walk(chunks.filter((c) => c.isEntry).map((c) => c.fileName), new Set(roots));
+      for (const f of walk(roots, new Set())) {
         if (app.has(f)) continue;
         boardOnly.add(f);
         for (const css of byName.get(f)?.viteMetadata?.importedCss ?? []) boardOnly.add(css);

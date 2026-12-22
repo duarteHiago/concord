@@ -49,7 +49,7 @@ export function Rail({
 }
 
 /** Cartão "+" no fim da fileira. */
-export function AddTile({ label, hint, onClick, className }: { label: string; hint?: string; onClick: () => void; className?: string }) {
+export function AddTile({ label, hint, icon, onClick, className }: { label: string; hint?: string; icon?: ReactNode; onClick: () => void; className?: string }) {
   return (
     <button
       onClick={onClick}
@@ -59,7 +59,7 @@ export function AddTile({ label, hint, onClick, className }: { label: string; hi
       )}
     >
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-3 transition-colors group-hover:bg-accent/12">
-        <Plus size={22} strokeWidth={2.4} />
+        {icon ?? <Plus size={22} strokeWidth={2.4} />}
       </span>
       <span className="text-[14px] font-semibold">{label}</span>
       {hint && <span className="-mt-1.5 px-3 text-center text-[12px] leading-tight text-fg-subtle">{hint}</span>}

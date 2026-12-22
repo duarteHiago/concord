@@ -419,6 +419,7 @@ addColumn('study_tables', 'item_id', 'TEXT');
 // lousa pessoal de quem está na biblioteca (fora da estante); shared = a galera pode ver
 addColumn('study_items', 'personal', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('study_items', 'shared', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('study_items', 'pages', 'INTEGER');
 
 // Webhooks de entrada (ver webhooks.ts): outro app manda mensagem num canal por um endereço secreto.
 // Cada webhook tem uma conta escondida que assina as mensagens (is_webhook = 1): não entra em servidor,
