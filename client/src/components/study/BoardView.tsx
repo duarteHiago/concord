@@ -97,7 +97,7 @@ function FullBoard({
   const { style, settled, close } = useSheetMotion(origin, loadCanvas);
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl" style={style} role="dialog" aria-label={info?.item.title ?? 'Lousa'}>
+    <div className="study-sheet fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl [-webkit-app-region:no-drag]" style={style} role="dialog" aria-label={info?.item.title ?? 'Lousa'}>
       {/* barra de navegação do iOS: voltar à esquerda, título no meio, ações à direita, fundo translúcido */}
       <header className="relative z-10 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-surface-2/80 px-2 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <button
