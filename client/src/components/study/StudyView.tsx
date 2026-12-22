@@ -81,7 +81,7 @@ export function StudyView({ channel }: { channel: Channel }) {
 
   return (
     <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
-      <NotebookOverlay members={detail.members} canEdit={has(channel.permissions, P.SEND_MESSAGES)} canModerate={has(channel.permissions, P.MANAGE_MESSAGES)} />
+      <NotebookOverlay members={detail.members} canEdit={has(channel.permissions, P.USE_STUDY)} canModerate={has(channel.permissions, P.MODERATE_STUDY)} />
       <BoardOverlay members={detail.members} />
       <Header channel={channel} view={view} setView={setView} />
       {view === 'chat' ? (
@@ -234,8 +234,8 @@ function Library({
         <Shelf
           channelId={channel.id}
           subjects={state.subjects}
-          canCreate={has(channel.permissions, P.SEND_MESSAGES)}
-          canModerate={has(channel.permissions, P.MANAGE_MESSAGES)}
+          canCreate={has(channel.permissions, P.USE_STUDY)}
+          canModerate={has(channel.permissions, P.MODERATE_STUDY)}
           now={now}
         />
 

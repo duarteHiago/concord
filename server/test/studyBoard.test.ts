@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { io, type Socket } from 'socket.io-client';
+import { P } from '../../shared/permissions.ts';
 import { cleanBoardElement, newerElement } from '../../shared/study.ts';
 import { signUp, startServer, type Client, type TestServer } from './helpers.ts';
 
@@ -310,6 +311,120 @@ describe('lousa: estante e sincronização', () => {
     const t = (await ana.post(`/channels/${channelId}/study/tables`, { subjectId: 'exatas' })).body;
     assert.equal((await ana.post(`/study/tables/${t.id}/board`, {})).status, 403);
     assert.equal((await ana.post(`/study/tables/mesa_nao-existe/board`, {})).status, 404);
+  });
+
+  async function third(serverId: string, ana: Client) {
+    const caio = await signUp(server, 'caio');
+    const code = (await ana.post(`/servers/${serverId}/invites`, {})).body.code as string;
+    assert.equal((await caio.post(`/invites/${code}`)).status, 200);
+    const c = await connect(server, caio);
+    sockets.push(c);
+    return { caio, c };
+  }
+
+  it('quem desenha: quem criou tranca a lousa (todos, só na mesa, só eu); a moderação desenha sempre', async () => {
+    const { ana, bia, serverId, channelId, a, b } = await setup();
+    const { caio, c } = await third(serverId, ana);
+    const itemId = (await bia.post(`/channels/${channelId}/study/items`, { title: 'Sub-redes' })).body.id as string;
+    const rect = (v: number) => ({ id: 'r', type: 'rectangle', version: v, versionNonce: v, x: 0, y: 0 });
+    assert.equal((await caio.patch(`/study/items/${itemId}`, { editMode: 'owner' })).status, 403, 'só quem criou ou a moderação');
+    assert.equal((await bia.patch(`/study/items/${itemId}`, { editMode: 'qualquer' })).status, 400);
+
+    // caio está olhando quando a bia tranca: fica sabendo que não desenha mais
+    assert.equal((await emitAck(c, 'board:open', { itemId })).canEdit, true);
+    const locked = waitFor(c, 'board:access', (d) => d.itemId === itemId && d.canEdit === false);
+    assert.equal((await bia.patch(`/study/items/${itemId}`, { editMode: 'owner' })).status, 200);
+    assert.equal(((await locked).editMode as string), 'owner');
+    assert.equal((await emitAck(c, 'board:update', { itemId, elements: [rect(1)] })).ok, false);
+    assert.equal((await upload(caio, itemId, 'imagem-trancada', PNG)).status, 403);
+    assert.equal((await emitAck(a, 'board:open', { itemId })).canEdit, true, 'a moderação desenha');
+    assert.equal((await emitAck(b, 'board:open', { itemId })).canEdit, true, 'quem criou desenha');
+    assert.equal((await emitAck(b, 'board:update', { itemId, elements: [rect(2)] })).ok, true);
+    const item = (await bia.get(`/channels/${channelId}/study/items`)).body.find((i: { id: string }) => i.id === itemId);
+    assert.equal(item.editMode, 'owner');
+
+    // só na mesa: quem está numa mesa com a lousa aberta desenha
+    assert.equal((await bia.patch(`/study/items/${itemId}`, { editMode: 'table' })).status, 200);
+    assert.equal((await emitAck(c, 'board:update', { itemId, elements: [rect(3)] })).ok, false);
+    const t = (await ana.post(`/channels/${channelId}/study/tables`, {})).body;
+    assert.equal((await emitAck(a, 'voice:join', { channelId: t.id })).ok, true);
+    assert.equal((await emitAck(c, 'voice:join', { channelId: t.id })).ok, true);
+    assert.equal((await emitAck(c, 'board:update', { itemId, elements: [rect(3)] })).ok, false, 'na mesa, mas a lousa não está aberta lá');
+    assert.equal((await ana.post(`/study/tables/${t.id}/board`, { itemId })).status, 200);
+    assert.equal((await emitAck(c, 'board:update', { itemId, elements: [rect(3)] })).ok, true);
+
+    // o PDF não tranca (cada um grifa o seu)
+    const pdf = (await sendPdf(bia, channelId, 'apostila.pdf', 1, Buffer.from('%PDF-1.4\n%%EOF\n'))).body.id as string;
+    assert.equal((await bia.patch(`/study/items/${pdf}`, { editMode: 'owner' })).status, 400);
+  });
+
+  it('lixeira: o que foi apagado volta inteiro (desenho, imagem e foto no caderno) e sai de vez quando pedem', async () => {
+    const { ana, bia, serverId, channelId, b } = await setup();
+    const { caio } = await third(serverId, ana);
+    const itemId = (await bia.post(`/channels/${channelId}/study/items`, { title: 'OSPF' })).body.id as string;
+    await emitAck(b, 'board:open', { itemId });
+    assert.equal((await emitAck(b, 'board:update', { itemId, elements: [{ id: 'r', type: 'rectangle', version: 1, versionNonce: 1, x: 0, y: 0 }] })).ok, true);
+    assert.equal((await upload(bia, itemId, 'imagem-ospf', PNG)).status, 200);
+    const nb = (await bia.post(`/channels/${channelId}/study/notebooks`, { title: 'CCNA' })).body.id as string;
+    assert.equal((await bia.post(`/study/notebooks/${nb}/slots`, { itemId })).status, 200);
+
+    // apagada com a lousa aberta e o desenho ainda na memória
+    assert.equal((await bia.del(`/study/items/${itemId}`)).status, 200);
+    assert.equal((await ana.get(`/channels/${channelId}/study/items`)).body.length, 0);
+    const trash = (await caio.get(`/channels/${channelId}/study/trash`)).body;
+    assert.equal(trash.length, 1);
+    assert.equal(trash[0].title, 'OSPF');
+    assert.equal(trash[0].deletedBy, bia.id);
+    assert.ok(trash[0].purgeAt > Date.now() + 6 * 24 * 60 * 60_000);
+    let notebook = (await bia.get(`/channels/${channelId}/study/notebooks`)).body[0];
+    assert.equal(notebook.slots[0].gone, true);
+
+    assert.equal((await caio.post(`/study/trash/${itemId}/restore`)).status, 403, 'nem criou, nem apagou, nem modera');
+    assert.equal((await bia.post(`/study/trash/${itemId}/restore`)).status, 200);
+    assert.equal((await bia.post(`/study/trash/${itemId}/restore`)).status, 404, 'já voltou');
+    assert.equal((await ana.get(`/channels/${channelId}/study/items`)).body[0].title, 'OSPF');
+    const opened = await emitAck(b, 'board:open', { itemId });
+    assert.equal((opened.elements as unknown[]).length, 1);
+    assert.equal((opened.files as unknown[]).length, 1);
+    notebook = (await bia.get(`/channels/${channelId}/study/notebooks`)).body[0];
+    assert.equal(notebook.slots[0].gone, false);
+    assert.equal(notebook.slots.length, 1);
+
+    // apagar de vez: quem criou ou a moderação
+    assert.equal((await ana.del(`/study/items/${itemId}`)).status, 200);
+    assert.equal((await caio.del(`/study/trash/${itemId}`)).status, 403);
+    assert.equal((await ana.del(`/study/trash/${itemId}`)).status, 200);
+    assert.equal((await ana.get(`/channels/${channelId}/study/trash`)).body.length, 0);
+    assert.equal((await ana.get(`/servers/${serverId}/storage`)).body.byKind.study, 0);
+  });
+
+  it('caderno fechado: só quem criou (e a moderação) cola; abrir ou fechar é com quem criou', async () => {
+    const { ana, bia, serverId, channelId } = await setup();
+    const { caio } = await third(serverId, ana);
+    const board = (await caio.post(`/channels/${channelId}/study/items`, {})).body.id as string;
+    const other = (await caio.post(`/channels/${channelId}/study/items`, {})).body.id as string;
+    const nb = (await bia.post(`/channels/${channelId}/study/notebooks`, { title: 'Meu', locked: true })).body;
+    assert.equal(nb.locked, true);
+    assert.equal((await caio.post(`/study/notebooks/${nb.id}/slots`, { itemId: board })).status, 403);
+    assert.equal((await caio.patch(`/study/notebooks/${nb.id}`, { title: 'Nosso' })).status, 403);
+    assert.equal((await caio.patch(`/study/notebooks/${nb.id}`, { locked: false })).status, 403);
+    assert.equal((await bia.post(`/study/notebooks/${nb.id}/slots`, { itemId: board })).status, 200);
+    assert.equal((await ana.post(`/study/notebooks/${nb.id}/slots`, { itemId: other })).status, 200, 'a moderação cola');
+    assert.equal((await bia.patch(`/study/notebooks/${nb.id}`, { locked: false })).status, 200);
+    assert.equal((await caio.patch(`/study/notebooks/${nb.id}/slots/${board}`, { caption: 'minha legenda' })).status, 200);
+  });
+
+  it('permissão própria: sem "Usar a biblioteca" só dá para ver', async () => {
+    const { ana, serverId, channelId } = await setup();
+    const { caio } = await third(serverId, ana);
+    const detail = (await ana.get(`/servers/${serverId}`)).body;
+    const everyone = detail.roles.find((r: { isDefault: boolean }) => r.isDefault);
+    assert.ok(everyone.permissions & P.USE_STUDY, 'o @everyone já vem com ela');
+    assert.equal((await ana.patch(`/roles/${everyone.id}`, { permissions: everyone.permissions & ~P.USE_STUDY })).status, 200);
+    assert.equal((await caio.post(`/channels/${channelId}/study/items`, {})).status, 403);
+    assert.equal((await caio.get(`/channels/${channelId}/study/items`)).status, 200, 'ver continua');
+    // mandar recado no chat não depende dela
+    assert.equal((await caio.post(`/channels/${channelId}/messages`, { content: 'oi' })).status, 200);
   });
 });
 

@@ -1,8 +1,9 @@
 // Estante da biblioteca: as lousas e os PDFs da sala, cada um na sua fileira de cartões com a miniatura (como a
 // galeria do Freeform no iPhone), com filtro por matéria no "Ver tudo". Tocar abre a lousa em tela cheia (BoardView.tsx).
-import { BookPlus, Ellipsis, FileText, PenLine, Trash2 } from 'lucide-react';
+import { BookPlus, ChevronRight, Ellipsis, FileText, Lock, PenLine, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ITEM_TITLE_MAX, type StudyItem, type StudyNotebook, type StudySubject } from '../../../../shared/study.ts';
+import { ITEM_TITLE_MAX, TRASH_DAYS, type StudyItem, type StudyNotebook, type StudySubject, type StudyTrashItem } from '../../../../shared/study.ts';
+import { memberName } from '../../lib/types';
 import { useApp } from '../../store/app';
 import { useNotebooks } from '../../store/notebooks';
 import { useShelf } from '../../store/shelf';
@@ -15,6 +16,7 @@ import { SubjectIcon } from './SubjectIcon';
 
 const EMPTY: StudyItem[] = [];
 const NO_NOTEBOOKS: StudyNotebook[] = [];
+const NO_TRASH: StudyTrashItem[] = [];
 
 function ago(t: number, now: number) {
   const min = Math.floor((now - t) / 60_000);
@@ -49,11 +51,14 @@ export function Shelf({
   const picker = useRef<HTMLInputElement>(null);
   const notebooks = useNotebooks((s) => s.lists[channelId]) ?? NO_NOTEBOOKS;
   const [newNotebook, setNewNotebook] = useState(false);
+  const trash = useShelf((s) => s.trash[channelId]) ?? NO_TRASH;
+  const [trashOpen, setTrashOpen] = useState(false);
 
   useEffect(() => {
     void useShelf.getState().load(channelId);
     void useNotebooks.getState().load(channelId);
-  }, [channelId]);
+    if (canCreate) void useShelf.getState().loadTrash(channelId);
+  }, [channelId, canCreate]);
 
   const subjectOf = (id: string | null) => subjects.find((s) => s.id === id) ?? null;
 
@@ -169,16 +174,28 @@ export function Shelf({
           )}
           {rail('board', boards, addBoard)}
           {rail('pdf', pdfs, addPdf)}
+          {canCreate && trash.length > 0 && (
+            <button
+              onClick={() => setTrashOpen(true)}
+              className="flex w-full items-center gap-3 rounded-[16px] bg-surface-3/60 px-4 py-3 text-left transition-colors hover:bg-surface-3"
+            >
+              <Trash2 size={18} className="text-fg-muted" />
+              <span className="flex-1 text-[15px] font-medium">Lixeira</span>
+              <span className="text-[14px] text-fg-subtle">{trash.length}</span>
+              <ChevronRight size={18} className="text-fg-subtle" />
+            </button>
+          )}
         </>
       )}
+      {trashOpen && <TrashSheet channelId={channelId} items={trash} canModerate={canModerate} now={now} onClose={() => setTrashOpen(false)} />}
       {creating && <NewBoardSheet subjects={subjects} initialSubject={readStatus(channelId).subjectId} onClose={() => setCreating(false)} onCreate={create} />}
       {editing && <ItemSheet channelId={channelId} item={editing} subjects={subjects} onClose={() => setEditing(null)} />}
       {newNotebook && (
         <CoverSheet
           creating
           onClose={() => setNewNotebook(false)}
-          onSave={async (title, cover) => {
-            const nb = await useNotebooks.getState().create(channelId, title, cover);
+          onSave={async (title, cover, locked) => {
+            const nb = await useNotebooks.getState().create(channelId, title, cover, locked);
             if (!nb) return;
             setNewNotebook(false);
             useNotebooks.getState().show(channelId, nb.id, null);
@@ -199,7 +216,10 @@ function NotebookCard({ nb, onOpen }: { nb: StudyNotebook; onOpen: (el: Element)
         </div>
       </div>
       <div className="mt-2.5 truncate px-1 text-[15px] font-semibold">{nb.title}</div>
-      <div className="truncate px-1 text-[13px] text-fg-subtle">{nb.slots.length ? `${nb.slots.length} ${nb.slots.length === 1 ? 'lousa' : 'lousas'}` : 'vazio'}</div>
+      <div className="flex items-center gap-1 truncate px-1 text-[13px] text-fg-subtle">
+        {nb.locked && <Lock size={11} aria-label="Caderno fechado" />}
+        {nb.slots.length ? `${nb.slots.length} ${nb.slots.length === 1 ? 'lousa' : 'lousas'}` : 'vazio'}
+      </div>
     </button>
   );
 }
@@ -304,7 +324,7 @@ function ItemSheet({ channelId, item, subjects, onClose }: { channelId: string; 
               Voltar
             </Button>
             <Button variant="danger" onClick={() => void remove()}>
-              Apagar de vez
+              Apagar
             </Button>
           </>
         ) : (
@@ -322,7 +342,8 @@ function ItemSheet({ channelId, item, subjects, onClose }: { channelId: string; 
     >
       {confirm ? (
         <p className="text-[15px] text-fg-muted">
-          {item.kind === 'pdf' ? 'O PDF sai da estante para todo mundo.' : 'A lousa e as imagens dela saem da estante para todo mundo.'} Não dá para desfazer.
+          {item.kind === 'pdf' ? 'O PDF sai da estante para todo mundo.' : 'A lousa e as imagens dela saem da estante para todo mundo.'} Fica {TRASH_DAYS} dias na
+          lixeira da biblioteca, de onde dá para devolver.
         </p>
       ) : (
         <div className="space-y-4">
@@ -334,6 +355,66 @@ function ItemSheet({ channelId, item, subjects, onClose }: { channelId: string; 
           <SubjectGrid subjects={subjects} value={subject} onPick={setSubject} allowNone />
         </div>
       )}
+    </Modal>
+  );
+}
+
+/** Lixeira da biblioteca: o que saiu da estante nos últimos dias. Devolve quem criou, quem apagou ou a moderação;
+ *  apaga de vez quem criou ou a moderação (ver server/src/studyBoard.ts). */
+function TrashSheet({ channelId, items, canModerate, now, onClose }: { channelId: string; items: StudyTrashItem[]; canModerate: boolean; now: number; onClose: () => void }) {
+  const me = useApp((s) => s.me?.id);
+  const members = useApp((s) => Object.values(s.details).find((d) => d.channels.some((c) => c.id === channelId))?.members);
+  const name = (id: string) => (id === me ? 'você' : (() => {
+    const m = members?.find((x) => x.id === id);
+    return m ? memberName(m) : 'alguém';
+  })());
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (id: string, fn: () => Promise<boolean>) => {
+    setBusy(id);
+    await fn();
+    setBusy(null);
+  };
+  useEffect(() => {
+    if (!items.length) onClose();
+  }, [items.length, onClose]);
+  return (
+    <Modal title="Lixeira" subtitle={`O que saiu da estante fica aqui ${TRASH_DAYS} dias, e depois sai de vez.`} onClose={onClose} width={560}>
+      <div className="-mx-2 max-h-[60vh] space-y-1 overflow-y-auto">
+        {items.map((t) => {
+          const days = Math.max(0, Math.ceil((t.purgeAt - now) / 86_400_000));
+          const canRestore = t.createdBy === me || t.deletedBy === me || canModerate;
+          const canPurge = t.createdBy === me || canModerate;
+          return (
+            <div key={t.id} className="flex items-center gap-3 rounded-[14px] px-2 py-2 hover:bg-surface-3/60">
+              <div className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-white ring-1 ring-line">
+                {t.thumb ? <img src={t.thumb} alt="" className="h-full w-full object-contain" /> : t.kind === 'pdf' ? <FileText size={18} className="text-[#ff6a55]" /> : <PenLine size={18} className="text-fg-subtle" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[15px] font-medium">{t.title}</div>
+                <div className="truncate text-[12px] text-fg-subtle">
+                  apagada por {name(t.deletedBy)} {ago(t.deletedAt, now)} · {days <= 1 ? 'sai amanhã' : `sai em ${days} dias`}
+                </div>
+              </div>
+              {canPurge && (
+                <button
+                  disabled={busy === t.id}
+                  onClick={() => void run(t.id, () => useShelf.getState().purge(channelId, t.id))}
+                  title="Apagar de vez"
+                  aria-label="Apagar de vez"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+              {canRestore && (
+                <Button className="h-9 shrink-0 rounded-full px-3.5 text-[14px]" variant="secondary" loading={busy === t.id} onClick={() => void run(t.id, () => useShelf.getState().restore(channelId, t.id))}>
+                  <RotateCcw size={15} /> Devolver
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </Modal>
   );
 }

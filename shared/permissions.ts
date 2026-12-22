@@ -24,6 +24,10 @@ export const P = {
   RECORD_CALLS: 1 << 19,
   /** ler o registro de auditoria do servidor (quem fez o quê) */
   VIEW_AUDIT_LOG: 1 << 20,
+  /** biblioteca (sala de estudo): criar lousas, PDFs e cadernos, desenhar, grifar e colar nos cadernos */
+  USE_STUDY: 1 << 21,
+  /** biblioteca: apagar e renomear o material dos outros, tirar grifos alheios, mexer na lixeira e nos cadernos */
+  MODERATE_STUDY: 1 << 22,
 } as const;
 
 export type PermissionKey = keyof typeof P;
@@ -31,11 +35,12 @@ export type PermissionKey = keyof typeof P;
 export const ALL_PERMISSIONS = Object.values(P).reduce((a, b) => a | b, 0);
 
 export const DEFAULT_EVERYONE =
-  P.VIEW_CHANNEL | P.SEND_MESSAGES | P.CONNECT | P.SPEAK | P.STREAM | P.CREATE_INVITE | P.CHANGE_NICKNAME | P.USE_SOUNDBOARD;
+  P.VIEW_CHANNEL | P.SEND_MESSAGES | P.CONNECT | P.SPEAK | P.STREAM | P.CREATE_INVITE | P.CHANGE_NICKNAME | P.USE_SOUNDBOARD | P.USE_STUDY;
 
 export const DEFAULT_MODERATOR =
   DEFAULT_EVERYONE |
   P.MANAGE_MESSAGES |
+  P.MODERATE_STUDY |
   P.MUTE_MEMBERS |
   P.MOVE_MEMBERS |
   P.KICK_MEMBERS |
@@ -49,7 +54,7 @@ export interface PermissionInfo {
   key: PermissionKey;
   label: string;
   description: string;
-  category: 'Geral' | 'Texto' | 'Voz e transmissão' | 'Moderação' | 'Administração';
+  category: 'Geral' | 'Texto' | 'Voz e transmissão' | 'Biblioteca' | 'Moderação' | 'Administração';
   channel: boolean; // pode ser sobrescrita por canal
 }
 
@@ -71,6 +76,20 @@ export const PERMISSION_INFO: PermissionInfo[] = [
     channel: true,
   },
   { key: 'USE_SOUNDBOARD', label: 'Usar a mesa de sons', description: 'Permite tocar e enviar sons da mesa de sons nas salas.', category: 'Voz e transmissão', channel: true },
+  {
+    key: 'USE_STUDY',
+    label: 'Usar a biblioteca',
+    description: 'Na sala de estudo: criar lousas, enviar PDFs, desenhar, grifar e colar lousas nos cadernos.',
+    category: 'Biblioteca',
+    channel: true,
+  },
+  {
+    key: 'MODERATE_STUDY',
+    label: 'Moderar a biblioteca',
+    description: 'Apagar e renomear lousas, PDFs e cadernos dos outros, tirar grifos alheios, restaurar da lixeira e desenhar em lousa trancada.',
+    category: 'Biblioteca',
+    channel: true,
+  },
   { key: 'MUTE_MEMBERS', label: 'Silenciar membros', description: 'Permite silenciar o microfone e a transmissão de outros.', category: 'Moderação', channel: true },
   { key: 'MOVE_MEMBERS', label: 'Desconectar membros', description: 'Permite remover pessoas das salas de voz.', category: 'Moderação', channel: true },
   { key: 'KICK_MEMBERS', label: 'Expulsar membros', description: 'Permite expulsar membros do servidor.', category: 'Moderação', channel: false },

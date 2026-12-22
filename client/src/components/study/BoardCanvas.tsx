@@ -11,7 +11,7 @@ import type { ExcalidrawElement, OrderedExcalidrawElement } from '@excalidraw/ex
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { FileDown } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { BLOCKED_ELEMENT_TYPES, type StudyItem } from '../../../../shared/study.ts';
+import { BLOCKED_ELEMENT_TYPES, type BoardEditMode, type StudyItem } from '../../../../shared/study.ts';
 import { getToken } from '../../lib/api';
 import { getSocket } from '../../lib/socket';
 import { memberName, type Member } from '../../lib/types';
@@ -167,6 +167,7 @@ export default function BoardCanvas({
   const lastPointer = useRef(0);
   const readyRef = useRef(false);
   const editRef = useRef(false);
+  const info = useRef<BoardInfo | null>(null);
   const callbacks = useRef({ onInfo, onViewers, onGone });
   callbacks.current = { onInfo, onViewers, onGone };
 
@@ -199,7 +200,7 @@ export default function BoardCanvas({
       title.current = r.item.title;
       editRef.current = !!r.canEdit;
       setCanEdit(!!r.canEdit);
-      callbacks.current.onInfo({ item: r.item, canEdit: !!r.canEdit });
+      callbacks.current.onInfo((info.current = { item: r.item, canEdit: !!r.canEdit }));
       callbacks.current.onViewers(r.viewers ?? []);
       const elements = restoreElements((r.elements ?? []) as ExcalidrawElement[], null);
       for (const el of elements) known.current.set(el.id, el.version);
@@ -230,6 +231,14 @@ export default function BoardCanvas({
     const onFile = (d: { itemId: string; file: { key: string; url: string; mime: string } }) => {
       if (d.itemId === itemId) void addRemoteFiles(api, [d.file]);
     };
+    // quem criou mudou quem desenha: passa a ver só (ou volta a desenhar) sem precisar reabrir
+    const onAccess = (d: { itemId: string; canEdit: boolean; editMode: BoardEditMode }) => {
+      if (d.itemId !== itemId || !readyRef.current || d.canEdit === editRef.current) return;
+      editRef.current = d.canEdit;
+      setCanEdit(d.canEdit);
+      if (info.current) callbacks.current.onInfo((info.current = { item: { ...info.current.item, editMode: d.editMode }, canEdit: d.canEdit }));
+      toast.info(d.canEdit ? 'Agora você pode desenhar nesta lousa.' : 'Quem criou trancou esta lousa: agora dá só para ver.');
+    };
     const onGoneEv = (d: { itemId: string; message?: string }) => {
       if (d.itemId !== itemId) return;
       toast.info(d.message ?? 'Esta lousa foi apagada.');
@@ -249,6 +258,7 @@ export default function BoardCanvas({
     socket?.on('board:viewers', onViewersEv);
     socket?.on('board:file', onFile);
     socket?.on('board:gone', onGoneEv);
+    socket?.on('board:access', onAccess);
     socket?.io.on('reconnect', onReconnect);
 
     // cursor parado some depois de um tempo
@@ -268,6 +278,7 @@ export default function BoardCanvas({
       socket?.off('board:viewers', onViewersEv);
       socket?.off('board:file', onFile);
       socket?.off('board:gone', onGoneEv);
+      socket?.off('board:access', onAccess);
       socket?.io.off('reconnect', onReconnect);
       flush();
       // a miniatura vai antes de fechar (o servidor só aceita de quem está com a lousa aberta)
@@ -291,9 +302,26 @@ export default function BoardCanvas({
           toast.error(r.error ?? 'Uma mudança não chegou na lousa');
           // a próxima mudança manda de novo o que não foi
           for (const el of elements) known.current.delete(el.id);
+          void resync();
         }
       });
     }
+  }
+
+  /** Uma mudança foi recusada (ex.: a lousa foi trancada, ou saí da mesa): pergunta de novo se posso desenhar e
+   *  volta ao que o servidor tem. */
+  async function resync() {
+    const r = await emitAck<OpenAck>('board:open', { itemId });
+    if (!r.ok || !api) return;
+    editRef.current = !!r.canEdit;
+    setCanEdit(!!r.canEdit);
+    if (r.item) callbacks.current.onInfo((info.current = { item: r.item, canEdit: !!r.canEdit }));
+    if (r.canEdit) return;
+    const elements = restoreElements((r.elements ?? []) as ExcalidrawElement[], null);
+    known.current.clear();
+    for (const el of elements) known.current.set(el.id, el.version);
+    pending.current.clear();
+    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
   }
 
   async function sendThumb() {

@@ -246,6 +246,28 @@ export interface StudyItem {
   /** PDF: o endereço do arquivo (assinado) e quantas páginas tem */
   fileUrl: string | null;
   pages: number | null;
+  /** lousa: quem desenha (o PDF ignora: cada um grifa o seu) */
+  editMode: BoardEditMode;
+}
+
+/** Quem desenha numa lousa da estante: quem usa a biblioteca, quem está numa mesa com ela aberta, ou só quem criou.
+ *  Quem criou e a moderação desenham sempre. */
+export type BoardEditMode = 'all' | 'table' | 'owner';
+export const BOARD_EDIT_MODES: BoardEditMode[] = ['all', 'table', 'owner'];
+
+/** Lixeira da biblioteca: quantos dias o item apagado espera antes de sair de vez. */
+export const TRASH_DAYS = 7;
+
+export interface StudyTrashItem {
+  id: string;
+  kind: StudyItemKind;
+  title: string;
+  thumb: string | null;
+  createdBy: string;
+  deletedBy: string;
+  deletedAt: number;
+  /** quando sai de vez */
+  purgeAt: number;
 }
 
 /** Elementos que a lousa não aceita: embutir sites (iframe) abriria qualquer página dentro do app. */
@@ -386,6 +408,8 @@ export interface StudyNotebook {
   createdBy: string;
   createdAt: number;
   updatedAt: number;
+  /** fechado: só quem criou (e a moderação) cola, legenda e tira */
+  locked: boolean;
   slots: NotebookSlot[];
 }
 

@@ -1,7 +1,7 @@
 // Estante da sala de estudo (ver server/src/studyBoard.ts): as lousas guardadas de cada biblioteca e a que está
 // aberta agora em tela cheia. O que acontece dentro de uma lousa aberta fica em components/study/BoardCanvas.tsx.
 import { create } from 'zustand';
-import { PDF_MAX_BYTES, type StudyItem, type StudyItemKind } from '../../../shared/study.ts';
+import { PDF_MAX_BYTES, type BoardEditMode, type StudyItem, type StudyItemKind, type StudyTrashItem } from '../../../shared/study.ts';
 import { api, getToken } from '../lib/api';
 import { toast } from './toast';
 
@@ -22,6 +22,13 @@ interface ShelfStore {
   create: (channelId: string, title: string, subjectId: string | null) => Promise<StudyItem | null>;
   rename: (channelId: string, itemId: string, patch: { title?: string; subjectId?: string | null }) => Promise<boolean>;
   remove: (channelId: string, itemId: string) => Promise<boolean>;
+  /** quem desenha numa lousa da estante */
+  setEditMode: (channelId: string, itemId: string, editMode: BoardEditMode) => Promise<boolean>;
+  /** lixeira de cada biblioteca (só quando alguém abriu) */
+  trash: Record<string, StudyTrashItem[]>;
+  loadTrash: (channelId: string) => Promise<void>;
+  restore: (channelId: string, itemId: string) => Promise<boolean>;
+  purge: (channelId: string, itemId: string) => Promise<boolean>;
   show: (channelId: string, itemId: string, from?: Element | null, swap?: boolean) => void;
   /** a minha lousa pessoal desta biblioteca (o servidor cria na primeira vez) */
   openMine: (channelId: string, from?: Element | null) => Promise<void>;
@@ -36,6 +43,7 @@ interface ShelfStore {
 
 export const useShelf = create<ShelfStore>((set, get) => ({
   items: {},
+  trash: {},
   open: null,
   uploading: null,
 
@@ -72,11 +80,58 @@ export const useShelf = create<ShelfStore>((set, get) => ({
 
   remove: async (channelId, itemId) => {
     try {
+      const item = get().items[channelId]?.find((i) => i.id === itemId);
       await api.del(`/study/items/${itemId}`);
       set((s) => ({
         items: { ...s.items, [channelId]: (s.items[channelId] ?? []).filter((i) => i.id !== itemId) },
         open: s.open?.itemId === itemId ? null : s.open,
       }));
+      // da estante vai para a lixeira (a lousa pessoal sai de vez)
+      if (item && !item.personal) toast.action(`"${item.title}" foi para a lixeira`, 'Desfazer', () => void get().restore(channelId, itemId));
+      return true;
+    } catch (err) {
+      toast.error(err);
+      return false;
+    }
+  },
+
+  setEditMode: async (channelId, itemId, editMode) => {
+    try {
+      await api.patch(`/study/items/${itemId}`, { editMode });
+      set((s) => ({ items: { ...s.items, [channelId]: (s.items[channelId] ?? []).map((i) => (i.id === itemId ? { ...i, editMode } : i)) } }));
+      return true;
+    } catch (err) {
+      toast.error(err);
+      return false;
+    }
+  },
+
+  loadTrash: async (channelId) => {
+    try {
+      const list = await api.get<StudyTrashItem[]>(`/channels/${channelId}/study/trash`);
+      set((s) => ({ trash: { ...s.trash, [channelId]: list } }));
+    } catch {
+      // sem permissão ou sem rede: a lixeira fica como estava
+    }
+  },
+
+  restore: async (channelId, itemId) => {
+    try {
+      await api.post(`/study/trash/${itemId}/restore`, {});
+      set((s) => ({ trash: { ...s.trash, [channelId]: (s.trash[channelId] ?? []).filter((t) => t.id !== itemId) } }));
+      void get().load(channelId);
+      toast.success('Voltou para a estante');
+      return true;
+    } catch (err) {
+      toast.error(err);
+      return false;
+    }
+  },
+
+  purge: async (channelId, itemId) => {
+    try {
+      await api.del(`/study/trash/${itemId}`);
+      set((s) => ({ trash: { ...s.trash, [channelId]: (s.trash[channelId] ?? []).filter((t) => t.id !== itemId) } }));
       return true;
     } catch (err) {
       toast.error(err);
@@ -167,4 +222,5 @@ export const useShelf = create<ShelfStore>((set, get) => ({
 /** Alguém mexeu na estante (pelo socket): busca de novo, se eu já estava vendo esta biblioteca. */
 export function receiveShelfChanged(d: { channelId: string }) {
   if (useShelf.getState().items[d.channelId]) void useShelf.getState().load(d.channelId);
+  if (useShelf.getState().trash[d.channelId]) void useShelf.getState().loadTrash(d.channelId);
 }
