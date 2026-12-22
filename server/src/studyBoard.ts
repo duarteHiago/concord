@@ -24,7 +24,7 @@ import { fail, uid } from './http.ts';
 import { requireKidsText } from './kids.ts';
 import { emitToChannel, getVoiceState } from './realtime.ts';
 import { limiter } from './recovery.ts';
-import { bytesOf, makeRoom } from './storage.ts';
+import { makeRoom } from './storage.ts';
 import { saveImage, removeUpload } from './uploads.ts';
 import { studyEnabled, studyChanged, subjectsOf } from './study.ts';
 
@@ -384,13 +384,15 @@ export function registerBoardRoutes(api: Router) {
     const key = typeof req.query.key === 'string' && /^[\w-]{8,80}$/.test(req.query.key) ? req.query.key : fail(400, 'Arquivo inválido');
     const done = get<FileRow>('SELECT * FROM study_files WHERE item_id = ? AND file_key = ?', item.id, key);
     if (done) return res.json(fileJson(done));
-    if (bytesOf(req.body) > BOARD_IMAGE_MAX_BYTES) fail(413, 'Imagem muito grande (máx. 8 MB)');
-    makeRoom(channel.server_id, bytesOf(req.body));
-    const url = saveImage('files', me, req.body);
+    // express.raw entrega um Buffer; qualquer outra coisa (corpo vazio, JSON) não é imagem
+    const body: unknown = req.body;
+    if (!(body instanceof Buffer) || !body.length) return fail(400, 'Envie uma imagem');
+    if (body.length > BOARD_IMAGE_MAX_BYTES) fail(413, 'Imagem muito grande (máx. 8 MB)');
+    makeRoom(channel.server_id, body.length);
+    const url = saveImage('files', me, body);
     const ext = url.split('.').pop()!;
     const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-
-    const row: FileRow = { id: randomUUID(), item_id: item.id, file_key: key, name: `Imagem da lousa "${item.title}"`, url, mime, size: bytesOf(req.body) };
+    const row: FileRow = { id: randomUUID(), item_id: item.id, file_key: key, name: `Imagem da lousa "${item.title}"`, url, mime, size: body.length };
     run(
       'INSERT INTO study_files (id, item_id, server_id, file_key, name, url, mime, size, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       row.id,
