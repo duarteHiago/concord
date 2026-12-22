@@ -327,3 +327,13 @@ export function useMyTable() {
   });
   return table && studyId ? { table, studyId } : null;
 }
+
+// entrou numa mesa: já senta na biblioteca dela como "Estudando" (com o status guardado neste aparelho), sem
+// precisar voltar à biblioteca e tocar em "Sentar". Vale para todo jeito de entrar: card, chamado aceito, mesa nova.
+useVoice.subscribe((s, prev) => {
+  if (s.status !== 'connected' || !s.channelId || !s.serverId) return;
+  if (prev.status === 'connected' && prev.channelId === s.channelId) return;
+  const library = studyIdOf(s.channelId);
+  if (!library || useStudy.getState().seated?.channelId === library) return;
+  void useStudy.getState().enter(s.serverId, library);
+});
