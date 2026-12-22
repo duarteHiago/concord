@@ -7,20 +7,18 @@ import { P, has } from '../../../../shared/permissions.ts';
 import { TABLE_MAX, TOPIC_MAX, type StudyPerson, type StudySubject, type StudyTable } from '../../../../shared/study.ts';
 import { memberName, type Channel, type Member, type ServerDetail, type VoiceState } from '../../lib/types';
 import { useActiveDetail, useApp } from '../../store/app';
-import { api } from '../../lib/api';
 import { useShelf } from '../../store/shelf';
 import { readStatus, useMyTable, useStudy, voiceChannelOf } from '../../store/study';
-import { toast } from '../../store/toast';
 import { useVoice } from '../../store/voice';
 import { Composer, MessageFeed } from '../ChatView';
 import { MobileBackButton } from '../MobileNav';
 import { Avatar, AvatarStack, Button, Modal, Spinner, Toggle, cx } from '../ui';
-import { VoiceView } from '../VoiceView';
-import { BoardOverlay, EmbeddedBoard } from './BoardView';
+import { BoardOverlay } from './BoardView';
 import { AddTile, Rail, tint } from './Rails';
 import { Shelf } from './Shelf';
 import { PomodoroPill } from './Pomodoro';
 import { SubjectIcon } from './SubjectIcon';
+import { TableRoom } from './TableRoom';
 import { NewTableSheet, SubjectPickerSheet, SubjectsEditorSheet } from './StudySheets';
 
 type View = 'library' | 'chat' | 'table';
@@ -70,7 +68,7 @@ export function StudyView({ channel }: { channel: Channel }) {
 
   if (view === 'table' && tableHere) {
     const synthetic = voiceChannelOf(detail, tableHere.id);
-    if (synthetic) return <TableRoom channel={synthetic} table={tableHere} members={detail.members} onBack={() => setView('library')} />;
+    if (synthetic) return <TableRoom channel={synthetic} studyId={channel.id} table={tableHere} members={detail.members} onBack={() => setView('library')} />;
   }
 
   return (
@@ -90,50 +88,6 @@ export function StudyView({ channel }: { channel: Channel }) {
         <Library detail={detail} channel={channel} serverId={serverId} tableHere={tableHere} openTable={() => setView('table')} />
       )}
     </main>
-  );
-}
-
-// ------------------------------------------------------------------ mesa
-
-/**
- * A mesa em que estou: a tela de voz de sempre e, quando alguém abre a lousa da mesa, ela aparece no palco para
- * todo mundo de lá (cada um pode voltar para a galera e abrir de novo pelo botão).
- */
-function TableRoom({ channel, table, members, onBack }: { channel: Channel; table: StudyTable; members: Member[]; onBack: () => void }) {
-  const [hidden, setHidden] = useState(false);
-  const [opening, setOpening] = useState(false);
-  const itemId = table.itemId;
-  // lousa nova na mesa: aparece para todo mundo, mesmo quem tinha voltado para a galera
-  const last = useRef(itemId);
-  useEffect(() => {
-    if (itemId && itemId !== last.current) setHidden(false);
-    last.current = itemId;
-  }, [itemId]);
-
-  const toggle = async () => {
-    if (itemId) return setHidden((h) => !h);
-    if (opening) return;
-    setOpening(true);
-    try {
-      await api.post(`/study/tables/${table.id}/board`, {});
-      setHidden(false);
-    } catch (err) {
-      toast.error(err);
-    } finally {
-      setOpening(false);
-    }
-  };
-
-  return (
-    <VoiceView
-      channel={channel}
-      onBack={onBack}
-      board={{
-        open: !!itemId && !hidden,
-        onToggle: () => void toggle(),
-        render: (bubbles) => <EmbeddedBoard key={itemId} itemId={itemId!} members={members} overlay={bubbles} onGone={() => setHidden(true)} />,
-      }}
-    />
   );
 }
 

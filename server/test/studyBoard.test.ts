@@ -160,6 +160,45 @@ describe('lousa: estante e sincronização', () => {
     assert.notEqual((await bia.post(`/channels/${channelId}/study/my-board`, {})).body.id, mine.id);
   });
 
+  it('mesa: abas com lousa e PDF para todo mundo de lá; fechar uma aba não apaga o item', async () => {
+    const { ana, bia, channelId, a, b } = await setup();
+    const t = (await ana.post(`/channels/${channelId}/study/tables`, {})).body;
+    assert.equal((await bia.post(`/study/tables/${t.id}/board`, {})).status, 403, 'quem não está na mesa não abre');
+    assert.equal((await emitAck(a, 'voice:join', { channelId: t.id })).ok, true);
+    assert.equal((await emitAck(b, 'voice:join', { channelId: t.id })).ok, true);
+    const tableNow = async () => (await ana.get(`/channels/${channelId}/study`)).body.tables.find((x: { id: string }) => x.id === t.id);
+
+    const board = (await ana.post(`/study/tables/${t.id}/board`, {})).body.itemId as string;
+    assert.equal((await bia.post(`/study/tables/${t.id}/board`, {})).body.itemId, board, 'sem dizer o quê: a lousa da mesa');
+    const pdf = (await sendPdf(bia, channelId, 'apostila.pdf', 3, Buffer.from('%PDF-1.4\n%%EOF\n'))).body.id as string;
+    assert.equal((await bia.post(`/study/tables/${t.id}/board`, { itemId: pdf })).status, 200);
+    let table = await tableNow();
+    assert.equal(table.itemId, pdf);
+    assert.deepEqual(table.tabs.map((x: { kind: string }) => x.kind), ['board', 'pdf']);
+    assert.equal(table.tabs[1].title, 'apostila');
+    // voltar para a lousa não muda a ordem das abas
+    await ana.post(`/study/tables/${t.id}/board`, { itemId: board });
+    table = await tableNow();
+    assert.equal(table.itemId, board);
+    assert.deepEqual(table.tabs.map((x: { id: string }) => x.id), [board, pdf]);
+    // lousa nova
+    const second = (await ana.post(`/study/tables/${t.id}/board`, { fresh: true })).body.itemId as string;
+    assert.notEqual(second, board);
+    // a lousa pessoal escondida não abre na mesa
+    const mine = (await bia.post(`/channels/${channelId}/study/my-board`, {})).body;
+    assert.equal((await bia.post(`/study/tables/${t.id}/board`, { itemId: mine.id })).status, 400);
+    // fechar a aba do PDF: some da mesa e continua na estante
+    assert.equal((await bia.del(`/study/tables/${t.id}/board?itemId=${pdf}`)).status, 200);
+    table = await tableNow();
+    assert.deepEqual(table.tabs.map((x: { id: string }) => x.id), [board, second]);
+    assert.ok((await ana.get(`/channels/${channelId}/study/items`)).body.some((i: { id: string }) => i.id === pdf));
+    // apagar da estante tira da mesa
+    assert.equal((await ana.del(`/study/items/${board}`)).status, 200);
+    table = await tableNow();
+    assert.deepEqual(table.tabs.map((x: { id: string }) => x.id), [second]);
+    assert.equal(table.itemId, second);
+  });
+
   it('PDF: só PDF de verdade, conta no espaço, cada um aparece na página em que está', async () => {
     const { ana, bia, fora, serverId, channelId, a, b } = await setup();
     const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');

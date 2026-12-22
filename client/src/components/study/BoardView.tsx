@@ -12,6 +12,7 @@ import { useStudy } from '../../store/study';
 import { AvatarStack, Spinner, cx } from '../ui';
 import type { BoardController, BoardInfo } from './BoardCanvas';
 import { FullPdf } from './PdfView';
+import { QuickSwitch } from './QuickSwitch';
 import { useSheetMotion } from './sheetMotion';
 import { SubjectIcon } from './SubjectIcon';
 
@@ -64,9 +65,9 @@ export function BoardOverlay({ members }: { members: Member[] }) {
   if (!open) return null;
   return createPortal(
     open.kind === 'pdf' ? (
-      <FullPdf key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} members={members} />
+      <FullPdf key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} instant={open.swap} members={members} />
     ) : (
-      <FullBoard key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} members={members} />
+      <FullBoard key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} instant={open.swap} members={members} />
     ),
     document.body,
   );
@@ -76,11 +77,13 @@ function FullBoard({
   itemId,
   channelId,
   origin,
+  instant,
   members,
 }: {
   itemId: string;
   channelId: string;
   origin: { x: number; y: number; w: number; h: number } | null;
+  instant?: boolean;
   members: Member[];
 }) {
   const subjects = useStudy((s) => s.states[channelId]?.subjects);
@@ -94,7 +97,7 @@ function FullBoard({
   const mine = personal && info?.item.createdBy === me;
   const owner = personal && !mine ? members.find((m) => m.id === info?.item.createdBy) : undefined;
   const [busy, setBusy] = useState(false);
-  const { style, settled, close } = useSheetMotion(origin, loadCanvas);
+  const { style, settled, close } = useSheetMotion(origin, loadCanvas, instant);
 
   return (
     <div className="study-sheet fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl [-webkit-app-region:no-drag]" style={style} role="dialog" aria-label={info?.item.title ?? 'Lousa'}>
@@ -108,8 +111,14 @@ function FullBoard({
           {personal ? 'Voltar' : 'Estante'}
         </button>
         <div className="pointer-events-none absolute inset-x-28 text-center leading-tight sm:inset-x-48">
-          <div className="truncate text-[16px] font-semibold">
-            {mine ? 'Minha lousa' : owner ? `Lousa de ${memberName(owner).split(' ')[0]}` : (info?.item.title ?? 'Lousa')}
+          <div className="flex justify-center text-[16px] font-semibold">
+            {personal ? (
+              <span className="truncate">{mine ? 'Minha lousa' : owner ? `Lousa de ${memberName(owner).split(' ')[0]}` : 'Lousa'}</span>
+            ) : (
+              <QuickSwitch channelId={channelId} itemId={itemId}>
+                {info?.item.title ?? 'Lousa'}
+              </QuickSwitch>
+            )}
           </div>
           {info && (
             <div className="flex items-center justify-center gap-1 truncate text-[12px] text-fg-subtle">

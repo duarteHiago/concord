@@ -416,6 +416,8 @@ addColumn('channels', 'category_id', 'TEXT REFERENCES channel_categories(id) ON 
 addColumn('channels', 'stage', 'INTEGER NOT NULL DEFAULT 0');
 // sala de estudo: a lousa aberta numa mesa (item da estante)
 addColumn('study_tables', 'item_id', 'TEXT');
+addColumn('study_tables', 'tabs', 'TEXT');
+addColumn('study_tables', 'opened_at', 'INTEGER');
 // lousa pessoal de quem está na biblioteca (fora da estante); shared = a galera pode ver
 addColumn('study_items', 'personal', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('study_items', 'shared', 'INTEGER NOT NULL DEFAULT 0');

@@ -11,6 +11,8 @@ export interface OpenBoard {
   kind: StudyItemKind;
   /** onde estava o cartão (a lousa abre crescendo a partir dele, como um app no iPhone) */
   origin: { x: number; y: number; w: number; h: number } | null;
+  /** veio da troca rápida (QuickSwitch): aparece na hora, sem crescer */
+  swap?: boolean;
 }
 
 interface ShelfStore {
@@ -20,7 +22,7 @@ interface ShelfStore {
   create: (channelId: string, title: string, subjectId: string | null) => Promise<StudyItem | null>;
   rename: (channelId: string, itemId: string, patch: { title?: string; subjectId?: string | null }) => Promise<boolean>;
   remove: (channelId: string, itemId: string) => Promise<boolean>;
-  show: (channelId: string, itemId: string, from?: Element | null) => void;
+  show: (channelId: string, itemId: string, from?: Element | null, swap?: boolean) => void;
   /** a minha lousa pessoal desta biblioteca (o servidor cria na primeira vez) */
   openMine: (channelId: string, from?: Element | null) => Promise<void>;
   setShared: (itemId: string, shared: boolean) => Promise<boolean>;
@@ -82,10 +84,10 @@ export const useShelf = create<ShelfStore>((set, get) => ({
     }
   },
 
-  show: (channelId, itemId, from) => {
+  show: (channelId, itemId, from, swap) => {
     const r = from?.getBoundingClientRect();
     const kind = get().items[channelId]?.find((i) => i.id === itemId)?.kind ?? 'board';
-    set({ open: { itemId, channelId, kind, origin: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null } });
+    set({ open: { itemId, channelId, kind, origin: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null, swap } });
   },
 
   openMine: async (channelId, from) => {

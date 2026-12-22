@@ -16,11 +16,13 @@ import {
   cleanTableName,
   sanitizeStatus,
   sanitizeSubjects,
+  tabIdsOf,
   type Pomodoro,
   type StudyPerson,
   type StudyState,
   type StudyStatus,
   type StudySubject,
+  type StudyTab,
   type StudyTable,
 } from '../../shared/study.ts';
 import { channelPermissions, getChannel } from './access.ts';
@@ -58,6 +60,8 @@ interface TableRow {
   created_by: string;
   created_at: number;
   item_id: string | null;
+  tabs?: string | null;
+  opened_at?: number | null;
 }
 
 export function subjectsOf(channelId: string): StudySubject[] {
@@ -71,7 +75,24 @@ export function subjectsOf(channelId: string): StudySubject[] {
   }
 }
 
-const tableJson = (t: TableRow): StudyTable => ({ id: t.id, name: t.name, subjectId: t.subject_id, createdBy: t.created_by, createdAt: t.created_at, itemId: t.item_id ?? null });
+const tableJson = (t: TableRow): StudyTable => ({
+  id: t.id,
+  name: t.name,
+  subjectId: t.subject_id,
+  createdBy: t.created_by,
+  createdAt: t.created_at,
+  itemId: t.item_id ?? null,
+  openedAt: t.opened_at ?? 0,
+  tabs: tabsOf(t),
+});
+
+/** As abas da mesa com o nome e o tipo de cada item (o que foi apagado da estante some). */
+function tabsOf(t: TableRow): StudyTab[] {
+  const ids = tabIdsOf(t.tabs, t.item_id);
+  if (!ids.length) return [];
+  const rows = all<StudyTab>(`SELECT id, kind, title FROM study_items WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
+  return ids.flatMap((id) => rows.filter((r) => r.id === id).map((r) => ({ id: r.id, kind: r.kind, title: r.title })));
+}
 
 function tablesOf(channelId: string) {
   return all<TableRow>('SELECT * FROM study_tables WHERE channel_id = ? ORDER BY created_at', channelId);
@@ -181,7 +202,7 @@ function sweepTables(serverId?: string) {
     if (now - since < 15_000) continue;
     run('DELETE FROM study_tables WHERE id = ?', t.id);
     emptySince.delete(t.id);
-    dropBoardIfEmpty(t.item_id);
+    for (const id of tabIdsOf(t.tabs, t.item_id)) dropBoardIfEmpty(id);
     changed.add(t.channel_id);
   }
   for (const id of changed) broadcast(id);
