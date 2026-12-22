@@ -40,6 +40,8 @@ interface ItemRow {
   updated_at: number;
   scene: string;
   thumb: string | null;
+  personal: number;
+  shared: number;
 }
 
 interface FileRow {
@@ -61,6 +63,8 @@ const itemJson = (r: ItemRow): StudyItem => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   thumb: r.thumb,
+  personal: !!r.personal,
+  shared: !!r.shared,
 });
 
 const fileJson = (f: FileRow) => ({ key: f.file_key, url: signFileUrl(f.url), mime: f.mime });
@@ -77,8 +81,16 @@ function requireItem(itemId: unknown, userId: string, flag: number): { item: Ite
   if (!perms || !has(perms, P.VIEW_CHANNEL)) fail(404, 'Este material não existe mais');
   if (!studyEnabled(channel.server_id)) fail(403, 'A sala de estudo ainda não abriu neste servidor');
   if (!has(perms, flag)) fail(403, 'Você não tem permissão para isso');
+  // lousa pessoal: só a dona mexe; a galera só vê, e só quando ela deixou
+  if (item!.personal && item!.created_by !== userId) {
+    if (!item!.shared) fail(404, 'Este material não existe mais');
+    if (flag !== P.VIEW_CHANNEL) fail(403, 'Esta lousa é de outra pessoa: dá só para ver');
+  }
   return { item: item!, channel, perms };
 }
+
+/** Pode desenhar: tem a permissão de escrever e, se a lousa é pessoal, é a dona. */
+const canEditItem = (item: ItemRow, userId: string, perms: number) => has(perms, P.SEND_MESSAGES) && (!item.personal || item.created_by === userId);
 
 function requireStudyChannel(channelId: string, userId: string, flag: number) {
   const channel = getChannel(channelId);
@@ -109,10 +121,11 @@ function today() {
   return `${day} ${month}`.trim();
 }
 
-export function createItem(channel: ChannelRow, userId: string, titleRaw: unknown, subjectRaw: unknown): StudyItem {
+const shelfCount = (channelId: string) => get<{ n: number }>('SELECT COUNT(*) AS n FROM study_items WHERE channel_id = ? AND personal = 0', channelId)!.n;
+
+export function createItem(channel: ChannelRow, userId: string, titleRaw: unknown, subjectRaw: unknown, personal = false): StudyItem {
   if (!createRate(userId)) fail(429, 'Muita coisa nova em pouco tempo. Espere um pouco.');
-  const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM study_items WHERE channel_id = ?', channel.id)!.n;
-  if (count >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes de criar outro.');
+  if (!personal && shelfCount(channel.id) >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes de criar outro.');
   const subject = subjectsOf(channel.id).find((s) => s.id === subjectRaw) ?? null;
   const title = cleanTitle(titleRaw) || `${subject?.name ?? 'Lousa'} · ${today()}`;
   requireKidsText(channel.server_id, title);
@@ -129,9 +142,11 @@ export function createItem(channel: ChannelRow, userId: string, titleRaw: unknow
     updated_at: t,
     scene: '[]',
     thumb: null,
+    personal: personal ? 1 : 0,
+    shared: 0,
   };
   run(
-    'INSERT INTO study_items (id, channel_id, server_id, kind, title, subject_id, created_by, created_at, updated_at, scene) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO study_items (id, channel_id, server_id, kind, title, subject_id, created_by, created_at, updated_at, scene, personal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     row.id,
     row.channel_id,
     row.server_id,
@@ -142,8 +157,9 @@ export function createItem(channel: ChannelRow, userId: string, titleRaw: unknow
     row.created_at,
     row.updated_at,
     row.scene,
+    row.personal,
   );
-  shelfChanged(channel.id);
+  if (!personal) shelfChanged(channel.id);
   return itemJson(row);
 }
 
@@ -228,6 +244,20 @@ function emitViewers(itemId: string) {
   io?.to(room(itemId)).emit('board:viewers', { itemId, userIds: viewersOf(itemId) });
 }
 
+/** A dona fechou a lousa pessoal: quem estava olhando sai dela na hora (e para de receber as mudanças). */
+async function kickViewers(itemId: string, ownerId: string) {
+  if (!io) return;
+  const b = live.get(itemId);
+  for (const s of await io.in(room(itemId)).fetchSockets()) {
+    const who = s.data.userId as string;
+    if (who === ownerId) continue;
+    s.leave(room(itemId));
+    s.emit('board:gone', { itemId, message: 'A pessoa fechou a lousa dela.' });
+    b?.viewers.delete(who);
+  }
+  emitViewers(itemId);
+}
+
 function rate(max: number, ms: number) {
   const times: number[] = [];
   return () => {
@@ -283,7 +313,7 @@ export function registerBoards(socket: Socket, userId: string) {
       b.viewers.set(userId, conns);
       emitViewers(item.id);
       const files = all<FileRow>('SELECT * FROM study_files WHERE item_id = ?', item.id).map(fileJson);
-      return { ok: true, item: itemJson(item), elements: [...b.elements.values()], files, canEdit: has(perms, P.SEND_MESSAGES), viewers: viewersOf(item.id) };
+      return { ok: true, item: itemJson(item), elements: [...b.elements.values()], files, canEdit: canEditItem(item, userId, perms), viewers: viewersOf(item.id) };
     }),
   );
 
@@ -324,7 +354,8 @@ export function registerBoards(socket: Socket, userId: string) {
 
   // cursor de quem está na lousa (vai e some: nada fica guardado)
   socket.on('board:pointer', (data: { itemId?: unknown; x?: unknown; y?: unknown; down?: unknown }) => {
-    if (typeof data?.itemId !== 'string' || !open.has(data.itemId) || !pointerRate()) return;
+    // a sala do socket (e não só o "open"): quem foi tirado de uma lousa pessoal não manda mais o cursor
+    if (typeof data?.itemId !== 'string' || !socket.rooms.has(room(data.itemId)) || !pointerRate()) return;
     const x = Number(data.x);
     const y = Number(data.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -335,10 +366,11 @@ export function registerBoards(socket: Socket, userId: string) {
     try {
       if (typeof data?.itemId !== 'string' || !open.has(data.itemId) || !thumbRate()) return;
       const { item } = requireItem(data.itemId, userId, P.SEND_MESSAGES);
+      if (item.personal && item.created_by !== userId) return;
       const url = data.dataUrl;
       if (typeof url !== 'string' || url.length > THUMB_MAX_CHARS || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return;
       run('UPDATE study_items SET thumb = ? WHERE id = ?', url, item.id);
-      shelfChanged(item.channel_id);
+      if (!item.personal) shelfChanged(item.channel_id);
     } catch {
       // sem acesso: ignora
     }
@@ -352,7 +384,15 @@ export function registerBoards(socket: Socket, userId: string) {
 export function registerBoardRoutes(api: Router) {
   api.get('/channels/:id/study/items', (req, res) => {
     const channel = requireStudyChannel(req.params.id, uid(res), P.VIEW_CHANNEL);
-    res.json(all<ItemRow>('SELECT * FROM study_items WHERE channel_id = ? ORDER BY updated_at DESC', channel.id).map(itemJson));
+    res.json(all<ItemRow>('SELECT * FROM study_items WHERE channel_id = ? AND personal = 0 ORDER BY updated_at DESC', channel.id).map(itemJson));
+  });
+
+  // a minha lousa pessoal desta biblioteca (criada na primeira vez): começa só minha
+  api.post('/channels/:id/study/my-board', (req, res) => {
+    const me = uid(res);
+    const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
+    const mine = get<ItemRow>('SELECT * FROM study_items WHERE channel_id = ? AND personal = 1 AND created_by = ?', channel.id, me);
+    res.json(mine ? itemJson(mine) : createItem(channel, me, 'Minha lousa', null, true));
   });
 
   api.post('/channels/:id/study/items', (req, res) => {
@@ -369,8 +409,24 @@ export function registerBoardRoutes(api: Router) {
     if (!title) fail(400, 'Dê um nome');
     requireKidsText(channel.server_id, title);
     const subject = req.body?.subjectId === undefined ? item.subject_id : (subjectsOf(channel.id).find((s) => s.id === req.body.subjectId)?.id ?? null);
-    run('UPDATE study_items SET title = ?, subject_id = ? WHERE id = ?', title, subject, item.id);
-    shelfChanged(channel.id);
+    let personal = item.personal;
+    let shared = item.shared;
+    if (item.personal) {
+      if (item.created_by !== me) fail(403, 'Só a dona mexe na lousa pessoal');
+      if (typeof req.body?.shared === 'boolean') shared = req.body.shared ? 1 : 0;
+      // pôr na estante: vira uma lousa da sala como as outras (e a próxima "minha lousa" começa em branco)
+      if (req.body?.toShelf === true) {
+        if (shelfCount(channel.id) >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes.');
+        personal = 0;
+        shared = 0;
+      }
+    }
+    run('UPDATE study_items SET title = ?, subject_id = ?, personal = ?, shared = ? WHERE id = ?', title, subject, personal, shared, item.id);
+    if (!personal) shelfChanged(channel.id);
+    if (personal !== item.personal || shared !== item.shared) {
+      studyChanged(channel.id);
+      if (item.shared && !shared) void kickViewers(item.id, me);
+    }
     res.json({ ok: true });
   });
 

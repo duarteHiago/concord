@@ -1,7 +1,7 @@
 // Sala de estudo (canal 'study'): a biblioteca do servidor, no jeito dos apps do iPhone (título grande, listas em
 // grupo, controle segmentado, folhas que sobem de baixo). Três telas: a Biblioteca (meu lugar, mesas e quem está
 // estudando), os Recados (o chat do canal) e a Mesa em que estou (a tela de voz de sempre).
-import { BellOff, ChevronRight, Ellipsis, Lock, Mic, MicOff, PenLine, Phone, Settings2 } from 'lucide-react';
+import { BellOff, ChevronRight, Ellipsis, Eye, Lock, Mic, MicOff, PenLine, Phone, Settings2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { P, has } from '../../../../shared/permissions.ts';
 import { TABLE_MAX, TOPIC_MAX, type StudyPerson, type StudySubject, type StudyTable } from '../../../../shared/study.ts';
@@ -325,6 +325,10 @@ function Library({
             setPerson(null);
             void useStudy.getState().call(serverId, channel.id, selected.userId);
           }}
+          onBoard={(from) => {
+            setPerson(null);
+            if (selected.board) useShelf.getState().show(channel.id, selected.board, from);
+          }}
           onClose={() => setPerson(null)}
         />
       )}
@@ -369,6 +373,7 @@ function NowCard({
 }) {
   const seated = useStudy((s) => s.seated?.channelId === channel.id);
   const since = useStudy((s) => s.states[channel.id]?.people.find((p) => p.userId === useApp.getState().me?.id)?.since);
+  const showing = useStudy((s) => !!s.states[channel.id]?.people.find((p) => p.userId === useApp.getState().me?.id)?.board);
   const [status, setLocal] = useState(() => readStatus(channel.id));
   const [picking, setPicking] = useState(false);
   const [prefs, setPrefs] = useState(false);
@@ -455,6 +460,16 @@ function NowCard({
             Sentar
           </Button>
         )}
+        {/* a lousa pessoal: rascunho só meu, que posso mostrar para a biblioteca */}
+        <button
+          onClick={(e) => void useShelf.getState().openMine(channel.id, e.currentTarget)}
+          title={showing ? 'Minha lousa (a biblioteca pode ver)' : 'Minha lousa (só você vê)'}
+          className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-surface-1/70 px-4 text-[15px] font-semibold backdrop-blur transition-all hover:bg-surface-1 active:scale-95"
+        >
+          <PenLine size={16} className="text-accent" />
+          <span className={cx(table && 'hidden sm:inline')}>Minha lousa</span>
+          {showing && <Eye size={14} className="text-accent" aria-label="A biblioteca pode ver" />}
+        </button>
         {table && (
           <button
             onClick={openTable}
@@ -587,6 +602,14 @@ function PersonTile({
       <div className="relative">
         <Avatar name={name} color={member?.avatarColor ?? '#888'} src={member?.avatarUrl} frame={member?.frame} size={60} />
         {!person.hidden && subject && <SubjectIcon subject={subject} size={24} className="absolute -right-1 -bottom-1 ring-[3px] ring-surface-1" />}
+        {person.board && !isMe && (
+          <span
+            title="Mostrando a lousa"
+            className="absolute -bottom-1 -left-1 flex h-6 w-6 items-center justify-center rounded-full bg-accent text-white ring-[3px] ring-surface-1"
+          >
+            <PenLine size={11} strokeWidth={2.6} />
+          </span>
+        )}
         <span
           title={table ? `Em call na ${table.name}` : 'Estudando em silêncio'}
           className={cx(
@@ -619,6 +642,7 @@ function PersonSheet({
   now,
   canCall,
   onCall,
+  onBoard,
   onClose,
 }: {
   person: StudyPerson;
@@ -629,6 +653,7 @@ function PersonSheet({
   now: number;
   canCall: boolean;
   onCall: () => void;
+  onBoard: (from: Element) => void;
   onClose: () => void;
 }) {
   const name = member ? memberName(member) : 'Alguém';
@@ -657,6 +682,14 @@ function PersonSheet({
           {table ? <Mic size={14} className="text-ok" /> : <MicOff size={14} />}
           {table ? `Em call na ${table.name}` : 'Estudando em silêncio'}
         </div>
+        {person.board && !isMe && (
+          <button
+            onClick={(e) => onBoard(e.currentTarget)}
+            className="mt-1 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-surface-3 text-[15px] font-semibold text-accent transition-all hover:bg-surface-4 active:scale-[0.98]"
+          >
+            <PenLine size={17} /> Ver lousa
+          </button>
+        )}
         {!isMe &&
           (person.dnd ? (
             <div className="flex items-center gap-1.5 text-[14px] text-fg-subtle">
