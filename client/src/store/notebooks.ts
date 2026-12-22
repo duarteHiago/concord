@@ -18,8 +18,8 @@ interface NotebookStore {
   /** a lousa que acabou de ser colada (entra com a animação de colar) */
   justPasted: string | null;
   load: (channelId: string) => Promise<void>;
-  create: (channelId: string, title: string, cover: NotebookCover) => Promise<StudyNotebook | null>;
-  update: (channelId: string, id: string, patch: { title?: string; cover?: NotebookCover }) => Promise<boolean>;
+  create: (channelId: string, title: string, cover: NotebookCover, locked?: boolean) => Promise<StudyNotebook | null>;
+  update: (channelId: string, id: string, patch: { title?: string; cover?: NotebookCover; locked?: boolean }) => Promise<boolean>;
   remove: (channelId: string, id: string) => Promise<boolean>;
   paste: (channelId: string, id: string, itemId: string) => Promise<boolean>;
   caption: (channelId: string, id: string, itemId: string, caption: string) => Promise<boolean>;
@@ -44,9 +44,9 @@ export const useNotebooks = create<NotebookStore>((set) => ({
     }
   },
 
-  create: async (channelId, title, cover) => {
+  create: async (channelId, title, cover, locked = false) => {
     try {
-      const nb = await api.post<StudyNotebook>(`/channels/${channelId}/study/notebooks`, { title, cover });
+      const nb = await api.post<StudyNotebook>(`/channels/${channelId}/study/notebooks`, { title, cover, locked });
       set((s) => ({ lists: { ...s.lists, [channelId]: put(s.lists[channelId], nb) } }));
       return nb;
     } catch (err) {

@@ -3,7 +3,9 @@
 // 3D. Tocar numa foto abre a lousa de verdade crescendo a partir dela. A foto acompanha a lousa; colar uma nova faz
 // ela cair e assentar no papel.
 import './notebook.css';
-import { BookPlus, Check, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Palette, PenLine, Plus, Trash2, X } from 'lucide-react';
+import { BookPlus, Check, ChevronLeft, ChevronRight, Download, EyeOff, ImagePlus, Lock, Palette, PenLine, Plus, Trash2, X } from 'lucide-react';
+import { P, has } from '../../../../shared/permissions.ts';
+import { useChannelPerms } from './EditModeMenu';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -67,7 +69,7 @@ function NotebookView({
   channelId,
   origin,
   members,
-  canEdit,
+  canEdit: canUse,
   canModerate,
 }: {
   id: string;
@@ -79,6 +81,9 @@ function NotebookView({
 }) {
   const nb = useNotebook(channelId, id);
   const me = useApp((s) => s.me?.id);
+  // caderno fechado: só quem criou (e a moderação) cola e escreve; os outros folheiam e baixam
+  const mine = !!nb && nb.createdBy === me;
+  const canEdit = canUse && (!nb?.locked || mine || canModerate);
   const { style, settled, close } = useSheetMotion(origin, undefined, false, () => useNotebooks.getState().close());
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
@@ -239,7 +244,8 @@ function NotebookView({
         </button>
         <div className="pointer-events-none absolute inset-x-28 text-center leading-tight sm:inset-x-56">
           <div className="truncate text-[17px] font-bold">{nb?.title ?? 'Caderno'}</div>
-          <div className="truncate text-[12px] text-white/60">
+          <div className="flex items-center justify-center gap-1 truncate text-[12px] text-white/60">
+            {nb?.locked && <Lock size={11} aria-label="Caderno fechado" />}
             {count ? `${count} ${count === 1 ? 'lousa colada' : 'lousas coladas'}` : 'Nenhuma lousa ainda'}
           </div>
         </div>
@@ -377,9 +383,12 @@ function NotebookView({
           creating={false}
           initial={nb.cover}
           initialTitle={nb.title}
+          initialLocked={nb.locked}
+          canLock={mine || canModerate}
           onClose={() => setEditingCover(false)}
-          onSave={async (title, cover) => {
-            if (await useNotebooks.getState().update(channelId, id, { title, cover })) setEditingCover(false);
+          onSave={async (title, cover, locked) => {
+            const patch = mine || canModerate ? { title, cover, locked } : { title, cover };
+            if (await useNotebooks.getState().update(channelId, id, patch)) setEditingCover(false);
           }}
         />
       )}
@@ -821,6 +830,8 @@ export function PasteToNotebook({ channelId, itemId }: { channelId: string; item
   const [creating, setCreating] = useState(false);
   const list = useNotebooks((s) => s.lists[channelId]);
   const box = useRef<HTMLDivElement>(null);
+  const me = useApp((s) => s.me?.id);
+  const moderator = has(useChannelPerms(channelId), P.MODERATE_STUDY);
   useEffect(() => {
     if (open && !list) void useNotebooks.getState().load(channelId);
   }, [open, list, channelId]);
@@ -861,11 +872,13 @@ export function PasteToNotebook({ channelId, itemId }: { channelId: string; item
           ) : (
             list.map((nb) => {
               const here = nb.slots.some((s) => s.itemId === itemId && !s.gone);
+              const closed = nb.locked && nb.createdBy !== me && !moderator;
               return (
                 <button
                   key={nb.id}
                   role="menuitem"
-                  disabled={here}
+                  disabled={here || closed}
+                  title={closed ? 'Caderno fechado: só quem criou cola nele' : undefined}
                   onClick={() => void paste(nb)}
                   className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-surface-3 disabled:opacity-60"
                 >
@@ -874,6 +887,7 @@ export function PasteToNotebook({ channelId, itemId }: { channelId: string; item
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[15px]">{nb.title}</span>
                   {here && <Check size={16} className="text-accent" />}
+                  {closed && !here && <Lock size={14} className="text-fg-subtle" />}
                 </button>
               );
             })
@@ -892,8 +906,8 @@ export function PasteToNotebook({ channelId, itemId }: { channelId: string; item
         <CoverSheet
           creating
           onClose={() => setCreating(false)}
-          onSave={async (title, cover) => {
-            const nb = await useNotebooks.getState().create(channelId, title, cover);
+          onSave={async (title, cover, locked) => {
+            const nb = await useNotebooks.getState().create(channelId, title, cover, locked);
             if (!nb) return;
             setCreating(false);
             await paste(nb);

@@ -186,7 +186,7 @@ export function trustMask(serverId: string, channelId: string | null, userId: st
   loadRules();
   if (!serversWithRules.has(serverId)) return perms;
   const unmet = unmetRequirements(serverId, channelId, userId);
-  if (unmet.speak) perms &= ~(P.SEND_MESSAGES | P.SPEAK);
+  if (unmet.speak) perms &= ~(P.SEND_MESSAGES | P.SPEAK | P.USE_STUDY);
   if (unmet.stream) perms &= ~P.STREAM;
   return perms;
 }

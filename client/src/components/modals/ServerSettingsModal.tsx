@@ -345,7 +345,8 @@ function RoleEditor({ detail, role, editable }: { detail: ServerDetail; role: Ro
   const myPerms = detail.permissions;
   const openModal = useApp((s) => s.openModal);
 
-  const categories = [...new Set(PERMISSION_INFO.map((p) => p.category))];
+  // a biblioteca só aparece onde a sala de estudo está liberada
+  const categories = [...new Set(PERMISSION_INFO.map((p) => p.category))].filter((c) => c !== 'Biblioteca' || detail.study);
 
   async function save() {
     setSaving(true);

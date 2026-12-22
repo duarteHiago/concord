@@ -92,17 +92,23 @@ const PATTERNS: [CoverPattern, string][] = [
 export function CoverSheet({
   initial,
   initialTitle,
+  initialLocked = false,
+  canLock = true,
   creating,
   onClose,
   onSave,
 }: {
   initial?: NotebookCover;
   initialTitle?: string;
+  initialLocked?: boolean;
+  /** quem criou (ou a moderação): escolhe se todo mundo cola ou só ela */
+  canLock?: boolean;
   creating: boolean;
   onClose: () => void;
-  onSave: (title: string, cover: NotebookCover) => Promise<unknown> | void;
+  onSave: (title: string, cover: NotebookCover, locked: boolean) => Promise<unknown> | void;
 }) {
   const [title, setTitle] = useState(initialTitle ?? '');
+  const [locked, setLocked] = useState(initialLocked);
   const [cover, setCover] = useState<NotebookCover>(initial ?? { color: COVER_COLORS[0], pattern: 'marble', label: '' });
   const [busy, setBusy] = useState(false);
   return (
@@ -120,7 +126,7 @@ export function CoverSheet({
             loading={busy}
             onClick={async () => {
               setBusy(true);
-              await onSave(title.trim() || 'Caderno', cover);
+              await onSave(title.trim() || 'Caderno', cover, locked);
               setBusy(false);
             }}
           >
@@ -178,6 +184,35 @@ export function CoverSheet({
               ))}
             </div>
           </div>
+          {canLock && (
+            <div>
+              <div className="mb-1.5 text-xs font-bold text-fg-muted">Quem cola lousas</div>
+              <div role="radiogroup" className="flex rounded-[10px] bg-surface-4/70 p-[3px]">
+                {(
+                  [
+                    [false, 'Todo mundo'],
+                    [true, 'Só eu'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={label}
+                    role="radio"
+                    aria-checked={locked === value}
+                    onClick={() => setLocked(value)}
+                    className={cx(
+                      'h-8 flex-1 rounded-[8px] text-[13px] font-semibold transition-all',
+                      locked === value ? 'bg-surface-2 text-fg shadow-[0_3px_8px_rgb(0_0_0/0.12)]' : 'text-fg-muted hover:text-fg',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[12px] text-fg-subtle">
+                {locked ? 'Os outros veem e baixam, mas só você (e a moderação) cola e escreve.' : 'Quem usa a biblioteca cola lousas e escreve as legendas.'}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </Modal>

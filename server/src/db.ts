@@ -434,6 +434,22 @@ addColumn('study_tables', 'opened_at', 'INTEGER');
 addColumn('study_items', 'personal', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('study_items', 'shared', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('study_items', 'pages', 'INTEGER');
+// quem desenha na lousa: 'all' (quem usa a biblioteca), 'table' (quem está numa mesa com ela aberta) ou 'owner'
+addColumn('study_items', 'edit_mode', "TEXT NOT NULL DEFAULT 'all'");
+// caderno fechado: só quem criou (e a moderação) cola, legenda e tira
+addColumn('study_notebooks', 'locked', 'INTEGER NOT NULL DEFAULT 0');
+// lixeira da biblioteca: o item apagado fica 7 dias aqui (a linha e os arquivos, como estavam) e pode voltar
+db.exec(`
+  CREATE TABLE IF NOT EXISTS study_trash (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    item TEXT NOT NULL,
+    files TEXT NOT NULL,
+    deleted_by TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_trash_channel ON study_trash(channel_id, deleted_at);
+`);
 
 // Webhooks de entrada (ver webhooks.ts): outro app manda mensagem num canal por um endereço secreto.
 // Cada webhook tem uma conta escondida que assina as mensagens (is_webhook = 1): não entra em servidor,
@@ -1055,7 +1071,20 @@ if (version < 3) {
   db.exec(`UPDATE roles SET permissions = permissions | ${1 << 16} WHERE is_default = 1`);
   db.exec(`UPDATE roles SET permissions = permissions | ${1 << 17} WHERE permissions & ${1 << 6}`);
 }
-db.prepare("INSERT INTO meta (key, value) VALUES ('schema', '3') ON CONFLICT (key) DO UPDATE SET value = excluded.value").run();
+if (version < 4) {
+  // v4: a biblioteca ganha permissões próprias, herdadas das do chat que ela usava até aqui:
+  // "Usar a biblioteca" (1 << 21) de "Enviar mensagens" (1 << 1), "Moderar a biblioteca" (1 << 22) de
+  // "Gerenciar mensagens" (1 << 6). Nos cargos e nas sobrescritas de canal (permitir e negar).
+  for (const [from, to] of [
+    [1 << 1, 1 << 21],
+    [1 << 6, 1 << 22],
+  ]) {
+    db.exec(`UPDATE roles SET permissions = permissions | ${to} WHERE permissions & ${from}`);
+    db.exec(`UPDATE channel_overwrites SET allow = allow | ${to} WHERE allow & ${from}`);
+    db.exec(`UPDATE channel_overwrites SET deny = deny | ${to} WHERE deny & ${from}`);
+  }
+}
+db.prepare("INSERT INTO meta (key, value) VALUES ('schema', '4') ON CONFLICT (key) DO UPDATE SET value = excluded.value").run();
 
 const cache = new Map<string, StatementSync>();
 function stmt(sql: string): StatementSync {

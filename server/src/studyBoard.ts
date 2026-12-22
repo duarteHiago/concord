@@ -7,6 +7,7 @@ import express, { type Router } from 'express';
 import type { Server, Socket } from 'socket.io';
 import { P, has } from '../../shared/permissions.ts';
 import {
+  BOARD_EDIT_MODES,
   BOARD_IMAGE_MAX_BYTES,
   BOARD_MAX_BYTES,
   BOARD_MAX_ELEMENTS,
@@ -16,11 +17,14 @@ import {
   PDF_MAX_PAGES,
   TABLE_TABS_MAX,
   THUMB_MAX_CHARS,
+  TRASH_DAYS,
   cleanBoardElement,
   cleanPdfMark,
   newerElement,
   tabIdsOf,
+  type BoardEditMode,
   type StudyItem,
+  type StudyTrashItem,
 } from '../../shared/study.ts';
 import { channelPermissions, getChannel } from './access.ts';
 import { all, get, run, type ChannelRow } from './db.ts';
@@ -32,7 +36,7 @@ import { limiter } from './recovery.ts';
 import { bytesOf, makeRoom } from './storage.ts';
 import { saveImage, saveStudyPdf, removeUpload, cleanFileName } from './uploads.ts';
 import { studyEnabled, studyChanged, subjectsOf } from './study.ts';
-import { keepNotebookPhotos } from './studyNotebooks.ts';
+import { keepNotebookPhotos, restoreNotebookPhotos } from './studyNotebooks.ts';
 
 export interface ItemRow {
   id: string;
@@ -49,6 +53,7 @@ export interface ItemRow {
   personal: number;
   shared: number;
   pages: number | null;
+  edit_mode: BoardEditMode;
 }
 
 interface FileRow {
@@ -74,6 +79,7 @@ const itemJson = (r: ItemRow): StudyItem => ({
   shared: !!r.shared,
   fileUrl: r.kind === 'pdf' ? docUrl(r.id) : null,
   pages: r.pages ?? null,
+  editMode: BOARD_EDIT_MODES.includes(r.edit_mode) ? r.edit_mode : 'all',
 });
 
 /** O arquivo de um PDF da estante (guardado em study_files com a chave "document"). */
@@ -104,8 +110,28 @@ export function requireItem(itemId: unknown, userId: string, flag: number): { it
   return { item: item!, channel, perms };
 }
 
-/** Pode desenhar: tem a permissão de escrever e, se a lousa é pessoal, é a dona. */
-const canEditItem = (item: ItemRow, userId: string, perms: number) => has(perms, P.SEND_MESSAGES) && (!item.personal || item.created_by === userId);
+/** Está numa mesa (na voz dela) que tem esta lousa aberta numa aba. */
+function inTableWith(itemId: string, userId: string) {
+  const voice = getVoiceState(userId)?.channelId;
+  if (!voice) return false;
+  const t = get<TableTabs>('SELECT id, item_id, tabs FROM study_tables WHERE id = ?', voice);
+  return !!t && tabIdsOf(t.tabs, t.item_id).includes(itemId);
+}
+
+/**
+ * Pode desenhar (ou grifar o PDF): usa a biblioteca e, na lousa pessoal, é a dona. Na lousa da estante vale o que
+ * quem criou escolheu (edit_mode); quem criou e a moderação desenham sempre.
+ */
+function canEditItem(item: ItemRow, userId: string, perms: number) {
+  if (!has(perms, P.USE_STUDY)) return false;
+  if (item.created_by === userId) return true;
+  if (item.personal) return false;
+  if (item.kind === 'pdf' || item.edit_mode === 'all' || has(perms, P.MODERATE_STUDY)) return true;
+  return item.edit_mode === 'table' && inTableWith(item.id, userId);
+}
+
+const lockMessage = (item: ItemRow) =>
+  item.edit_mode === 'table' ? 'Nesta lousa só desenha quem está numa mesa com ela aberta' : 'Quem criou trancou esta lousa: dá só para ver';
 
 export function requireStudyChannel(channelId: string, userId: string, flag: number) {
   const channel = getChannel(channelId);
@@ -166,6 +192,7 @@ export function createItem(
     personal: personal ? 1 : 0,
     shared: 0,
     pages,
+    edit_mode: 'all',
   };
   run(
     'INSERT INTO study_items (id, channel_id, server_id, kind, title, subject_id, created_by, created_at, updated_at, scene, personal, pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -191,14 +218,32 @@ interface TableTabs {
   tabs: string | null;
 }
 
-function deleteItem(item: ItemRow) {
-  const timer = live.get(item.id)?.timer;
-  if (timer) clearTimeout(timer);
-  const files = all<FileRow>('SELECT * FROM study_files WHERE item_id = ?', item.id);
-  // nos cadernos fica a última foto (o álbum não ganha um buraco)
+/**
+ * Tira o item da estante. Com `by` (alguém apagou) e fora da lousa pessoal, vai para a lixeira: a linha e os arquivos
+ * ficam guardados TRASH_DAYS dias e podem voltar. Sem `by` (a lousa vazia de uma mesa desfeita), sai de vez.
+ */
+function deleteItem(item: ItemRow, by?: string) {
+  const b = live.get(item.id);
+  if (b?.timer) clearTimeout(b.timer);
+  // o que estava só na memória vai junto para a lixeira
+  if (b) item = { ...item, scene: JSON.stringify([...b.elements.values()]) };
+  const files = all<FileRow & Record<string, unknown>>('SELECT * FROM study_files WHERE item_id = ?', item.id);
+  const trash = !!by && !item.personal;
+  // nos cadernos fica a última foto (o álbum não ganha um buraco; se a lousa voltar, a foto volta a ser a dela)
   keepNotebookPhotos(item);
+  if (trash) {
+    run(
+      'INSERT OR REPLACE INTO study_trash (id, channel_id, item, files, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?, ?)',
+      item.id,
+      item.channel_id,
+      JSON.stringify(item),
+      JSON.stringify(files),
+      by,
+      Date.now(),
+    );
+  }
   run('DELETE FROM study_items WHERE id = ?', item.id);
-  for (const f of files) removeUpload(f.url);
+  if (!trash) for (const f of files) removeUpload(f.url);
   // sai das abas das mesas em que estava aberto
   for (const t of all<TableTabs>("SELECT id, item_id, tabs FROM study_tables WHERE channel_id = ? AND (item_id = ? OR tabs LIKE '%' || ? || '%')", item.channel_id, item.id, item.id)) {
     const ids = tabIdsOf(t.tabs, t.item_id).filter((x) => x !== item.id);
@@ -223,7 +268,69 @@ export function dropBoardIfEmpty(itemId: string | null) {
 /** A sala de estudo foi apagada: os arquivos das lousas saem do disco (as linhas saem em cascata). */
 export function dropStudyShelf(channelId: string) {
   for (const f of all<FileRow>('SELECT f.* FROM study_files f JOIN study_items i ON i.id = f.item_id WHERE i.channel_id = ?', channelId)) removeUpload(f.url);
+  for (const t of all<TrashRow>('SELECT * FROM study_trash WHERE channel_id = ?', channelId)) for (const f of trashFiles(t)) removeUpload(f.url);
   for (const { id } of all<{ id: string }>('SELECT id FROM study_items WHERE channel_id = ?', channelId)) live.delete(id);
+}
+
+// ---- lixeira ----
+
+interface TrashRow {
+  id: string;
+  channel_id: string;
+  item: string;
+  files: string;
+  deleted_by: string;
+  deleted_at: number;
+}
+
+const TRASH_MS = TRASH_DAYS * 24 * 60 * 60_000;
+
+function trashItem(t: TrashRow): ItemRow | null {
+  try {
+    return JSON.parse(t.item) as ItemRow;
+  } catch {
+    return null;
+  }
+}
+
+function trashFiles(t: TrashRow): (FileRow & Record<string, unknown>)[] {
+  try {
+    const v = JSON.parse(t.files) as unknown;
+    return Array.isArray(v) ? (v as (FileRow & Record<string, unknown>)[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function trashJson(t: TrashRow): StudyTrashItem | null {
+  const item = trashItem(t);
+  if (!item) return null;
+  return {
+    id: t.id,
+    kind: item.kind,
+    title: item.title,
+    thumb: item.thumb,
+    createdBy: item.created_by,
+    deletedBy: t.deleted_by,
+    deletedAt: t.deleted_at,
+    purgeAt: t.deleted_at + TRASH_MS,
+  };
+}
+
+/** Linha guardada de volta na sua tabela (as colunas vêm da própria linha, lida do banco com SELECT *). */
+function reinsert(table: 'study_items' | 'study_files', row: Record<string, unknown>) {
+  const cols = Object.keys(row).filter((c) => /^[a-z_]+$/.test(c));
+  run(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((c) => row[c] as string | number | null));
+}
+
+function purgeTrash(t: TrashRow) {
+  for (const f of trashFiles(t)) removeUpload(f.url);
+  run('DELETE FROM study_trash WHERE id = ?', t.id);
+}
+
+/** O que passou do prazo sai de vez (roda ao subir e de hora em hora). */
+export function purgeOldTrash(now = Date.now()) {
+  for (const t of all<TrashRow>('SELECT * FROM study_trash WHERE deleted_at < ?', now - TRASH_MS)) purgeTrash(t);
 }
 
 // ---- lousa ao vivo ----
@@ -284,6 +391,16 @@ const pagesOf = (itemId: string) => Object.fromEntries(live.get(itemId)?.pages ?
 const emitPages = (itemId: string) => io?.to(room(itemId)).emit('pdf:pages', { itemId, pages: pagesOf(itemId) });
 
 /** A dona fechou a lousa pessoal: quem estava olhando sai dela na hora (e para de receber as mudanças). */
+/** Mudou quem desenha: cada um com a lousa aberta fica sabendo se ainda pode (ou se agora pode). */
+async function refreshAccess(item: ItemRow) {
+  if (!io) return;
+  const channel = getChannel(item.channel_id);
+  for (const s of await io.in(room(item.id)).fetchSockets()) {
+    const who = s.data.userId as string;
+    s.emit('board:access', { itemId: item.id, editMode: item.edit_mode, canEdit: canEditItem(item, who, channelPermissions(channel, who)) });
+  }
+}
+
 async function kickViewers(itemId: string, ownerId: string) {
   if (!io) return;
   const b = live.get(itemId);
@@ -362,7 +479,7 @@ export function registerBoards(socket: Socket, userId: string) {
         elements: [...b.elements.values()],
         files: files.filter((f) => f.key !== 'document'),
         canEdit: canEditItem(item, userId, perms),
-        canModerate: has(perms, P.MANAGE_MESSAGES),
+        canModerate: has(perms, P.MODERATE_STUDY),
         viewers: viewersOf(item.id),
         pages: pagesOf(item.id),
       };
@@ -377,8 +494,9 @@ export function registerBoards(socket: Socket, userId: string) {
     guard(ack, () => {
       if (!updateRate()) fail(429, 'Calma: muitas mudanças em pouco tempo.');
       if (typeof data?.itemId !== 'string' || !open.has(data.itemId)) fail(409, 'Abra a lousa primeiro');
-      const { item, perms } = requireItem(data.itemId, userId, P.SEND_MESSAGES);
+      const { item, perms } = requireItem(data.itemId, userId, P.USE_STUDY);
       const pdf = item.kind === 'pdf';
+      if (!pdf && !canEditItem(item, userId, perms)) fail(403, lockMessage(item));
       if (!Array.isArray(data.elements) || data.elements.length > 2000) fail(400, 'Mudança inválida');
       const b = loadBoard(item);
       const accepted: Record<string, unknown>[] = [];
@@ -389,7 +507,7 @@ export function registerBoards(socket: Socket, userId: string) {
         const cur = b.elements.get(el.id as string);
         if (pdf) {
           const owner = (cur?.by as string | undefined) ?? userId;
-          if (owner !== userId && !(has(perms, P.MANAGE_MESSAGES) && el.isDeleted === true)) continue;
+          if (owner !== userId && !(has(perms, P.MODERATE_STUDY) && el.isDeleted === true)) continue;
           el.by = owner;
           el.at = (cur?.at as number | undefined) ?? Date.now();
         }
@@ -437,7 +555,7 @@ export function registerBoards(socket: Socket, userId: string) {
   socket.on('board:thumb', (data: { itemId?: unknown; dataUrl?: unknown }) => {
     try {
       if (typeof data?.itemId !== 'string' || !open.has(data.itemId) || !thumbRate()) return;
-      const { item } = requireItem(data.itemId, userId, P.SEND_MESSAGES);
+      const { item } = requireItem(data.itemId, userId, P.USE_STUDY);
       if (item.personal && item.created_by !== userId) return;
       const url = data.dataUrl;
       if (typeof url !== 'string' || url.length > THUMB_MAX_CHARS || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return;
@@ -454,6 +572,53 @@ export function registerBoards(socket: Socket, userId: string) {
 }
 
 export function registerBoardRoutes(api: Router) {
+  purgeOldTrash();
+  setInterval(() => purgeOldTrash(), 60 * 60_000).unref();
+
+  // lixeira: o que foi apagado da estante nos últimos TRASH_DAYS dias
+  api.get('/channels/:id/study/trash', (req, res) => {
+    const channel = requireStudyChannel(req.params.id, uid(res), P.USE_STUDY);
+    res.json(
+      all<TrashRow>('SELECT * FROM study_trash WHERE channel_id = ? ORDER BY deleted_at DESC', channel.id)
+        .map(trashJson)
+        .filter((t) => !!t),
+    );
+  });
+
+  const requireTrash = (id: string, me: string) => {
+    const t = get<TrashRow>('SELECT * FROM study_trash WHERE id = ?', id);
+    if (!t) fail(404, 'Isso já saiu da lixeira');
+    const channel = requireStudyChannel(t!.channel_id, me, P.USE_STUDY);
+    const item = trashItem(t!) ?? fail(410, 'Não dá para recuperar este item');
+    const perms = channelPermissions(channel, me);
+    return { t: t!, channel, item, perms };
+  };
+
+  // devolver à estante: quem criou, quem apagou ou a moderação
+  api.post('/study/trash/:id/restore', (req, res) => {
+    const me = uid(res);
+    const { t, channel, item, perms } = requireTrash(req.params.id, me);
+    if (item.created_by !== me && t.deleted_by !== me && !has(perms, P.MODERATE_STUDY)) fail(403, 'Só quem criou, quem apagou ou a moderação devolve');
+    if (shelfCount(channel.id) >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes.');
+    if (get('SELECT 1 FROM study_items WHERE id = ?', item.id)) fail(409, 'Este item já está na estante');
+    reinsert('study_items', item as unknown as Record<string, unknown>);
+    for (const f of trashFiles(t)) reinsert('study_files', f);
+    run('DELETE FROM study_trash WHERE id = ?', t.id);
+    restoreNotebookPhotos(item);
+    shelfChanged(channel.id);
+    res.json(itemJson(get<ItemRow>('SELECT * FROM study_items WHERE id = ?', item.id)!));
+  });
+
+  // apagar de vez antes do prazo: quem criou ou a moderação
+  api.delete('/study/trash/:id', (req, res) => {
+    const me = uid(res);
+    const { t, channel, item, perms } = requireTrash(req.params.id, me);
+    if (item.created_by !== me && !has(perms, P.MODERATE_STUDY)) fail(403, 'Só quem criou (ou a moderação) apaga de vez');
+    purgeTrash(t);
+    shelfChanged(channel.id);
+    res.json({ ok: true });
+  });
+
   api.get('/channels/:id/study/items', (req, res) => {
     const channel = requireStudyChannel(req.params.id, uid(res), P.VIEW_CHANNEL);
     res.json(all<ItemRow>('SELECT * FROM study_items WHERE channel_id = ? AND personal = 0 ORDER BY updated_at DESC', channel.id).map(itemJson));
@@ -462,14 +627,14 @@ export function registerBoardRoutes(api: Router) {
   // a minha lousa pessoal desta biblioteca (criada na primeira vez): começa só minha
   api.post('/channels/:id/study/my-board', (req, res) => {
     const me = uid(res);
-    const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
+    const channel = requireStudyChannel(req.params.id, me, P.USE_STUDY);
     const mine = get<ItemRow>('SELECT * FROM study_items WHERE channel_id = ? AND personal = 1 AND created_by = ?', channel.id, me);
     res.json(itemJson(mine ?? createItem(channel, me, 'Minha lousa', null, { personal: true })));
   });
 
   api.post('/channels/:id/study/items', (req, res) => {
     const me = uid(res);
-    const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
+    const channel = requireStudyChannel(req.params.id, me, P.USE_STUDY);
     const row = createItem(channel, me, req.body?.title, req.body?.subjectId);
     shelfChanged(channel.id);
     res.json(itemJson(row));
@@ -479,7 +644,7 @@ export function registerBoardRoutes(api: Router) {
   const pdfBody = express.raw({ type: () => true, limit: PDF_MAX_BYTES + 1024 });
   api.post('/channels/:id/study/pdfs', pdfBody, (req, res) => {
     const me = uid(res);
-    const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
+    const channel = requireStudyChannel(req.params.id, me, P.USE_STUDY);
     if (!Buffer.isBuffer(req.body) || !req.body.length) fail(400, 'Envie um PDF');
     const size = bytesOf(req.body);
     if (size > PDF_MAX_BYTES) fail(413, `PDF muito grande (máx. ${PDF_MAX_BYTES / 1024 / 1024} MB)`);
@@ -516,7 +681,7 @@ export function registerBoardRoutes(api: Router) {
   // miniatura feita pelo app (a primeira página do PDF)
   api.post('/study/items/:itemId/thumb', (req, res) => {
     const me = uid(res);
-    const { item } = requireItem(req.params.itemId, me, P.SEND_MESSAGES);
+    const { item } = requireItem(req.params.itemId, me, P.USE_STUDY);
     if (item.created_by !== me) fail(403, 'Só quem enviou muda a capa');
     const url = req.body?.dataUrl;
     if (typeof url !== 'string' || url.length > THUMB_MAX_CHARS || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) fail(400, 'Imagem inválida');
@@ -527,12 +692,19 @@ export function registerBoardRoutes(api: Router) {
 
   api.patch('/study/items/:itemId', (req, res) => {
     const me = uid(res);
-    const { item, channel, perms } = requireItem(req.params.itemId, me, P.SEND_MESSAGES);
-    if (item.created_by !== me && !has(perms, P.MANAGE_MESSAGES)) fail(403, 'Só quem criou (ou a moderação) muda o nome');
+    const { item, channel, perms } = requireItem(req.params.itemId, me, P.USE_STUDY);
+    if (item.created_by !== me && !has(perms, P.MODERATE_STUDY)) fail(403, 'Só quem criou (ou a moderação) muda o nome');
     const title = req.body?.title !== undefined ? cleanTitle(req.body.title) : item.title;
     if (!title) fail(400, 'Dê um nome');
     requireKidsText(channel.server_id, title);
     const subject = req.body?.subjectId === undefined ? item.subject_id : (subjectsOf(channel.id).find((s) => s.id === req.body.subjectId)?.id ?? null);
+    // quem desenha: só na lousa da estante (a pessoal já é só da dona)
+    let editMode = item.edit_mode;
+    if (req.body?.editMode !== undefined) {
+      if (item.personal || item.kind !== 'board') fail(400, 'Só as lousas da estante escolhem quem desenha');
+      if (!BOARD_EDIT_MODES.includes(req.body.editMode)) fail(400, 'Escolha inválida');
+      editMode = req.body.editMode as BoardEditMode;
+    }
     let personal = item.personal;
     let shared = item.shared;
     if (item.personal) {
@@ -545,7 +717,8 @@ export function registerBoardRoutes(api: Router) {
         shared = 0;
       }
     }
-    run('UPDATE study_items SET title = ?, subject_id = ?, personal = ?, shared = ? WHERE id = ?', title, subject, personal, shared, item.id);
+    run('UPDATE study_items SET title = ?, subject_id = ?, personal = ?, shared = ?, edit_mode = ? WHERE id = ?', title, subject, personal, shared, editMode, item.id);
+    if (editMode !== item.edit_mode) void refreshAccess({ ...item, edit_mode: editMode });
     if (!personal) shelfChanged(channel.id);
     if (personal !== item.personal || shared !== item.shared) {
       studyChanged(channel.id);
@@ -556,9 +729,9 @@ export function registerBoardRoutes(api: Router) {
 
   api.delete('/study/items/:itemId', (req, res) => {
     const me = uid(res);
-    const { item, perms } = requireItem(req.params.itemId, me, P.SEND_MESSAGES);
-    if (item.created_by !== me && !has(perms, P.MANAGE_MESSAGES)) fail(403, 'Só quem criou (ou a moderação) apaga');
-    deleteItem(item);
+    const { item, perms } = requireItem(req.params.itemId, me, P.USE_STUDY);
+    if (item.created_by !== me && !has(perms, P.MODERATE_STUDY)) fail(403, 'Só quem criou (ou a moderação) apaga');
+    deleteItem(item, me);
     res.json({ ok: true });
   });
 
@@ -567,7 +740,8 @@ export function registerBoardRoutes(api: Router) {
   const uploadRate = limiter(60, 60 * 60_000);
   api.post('/study/items/:itemId/files', imageBody, (req, res) => {
     const me = uid(res);
-    const { item, channel } = requireItem(req.params.itemId, me, P.SEND_MESSAGES);
+    const { item, channel, perms } = requireItem(req.params.itemId, me, P.USE_STUDY);
+    if (!canEditItem(item, me, perms)) fail(403, lockMessage(item));
     if (!uploadRate(me)) fail(429, 'Muitas imagens em pouco tempo. Espere um pouco.');
     const key = typeof req.query.key === 'string' && /^[\w-]{8,80}$/.test(req.query.key) ? req.query.key : fail(400, 'Arquivo inválido');
     const done = get<FileRow>('SELECT * FROM study_files WHERE item_id = ? AND file_key = ?', item.id, key);
@@ -610,7 +784,7 @@ export function registerBoardRoutes(api: Router) {
   api.post('/study/tables/:tableId/board', (req, res) => {
     const me = uid(res);
     const table = tableOf(req.params.tableId, me, 'abrir algo nela');
-    const channel = requireStudyChannel(table.channel_id, me, P.SEND_MESSAGES);
+    const channel = requireStudyChannel(table.channel_id, me, P.USE_STUDY);
     const alive = tabIdsOf(table.tabs, table.item_id).filter((id) => get('SELECT 1 FROM study_items WHERE id = ?', id));
     let itemId: string | null = null;
     if (typeof req.body?.itemId === 'string') {

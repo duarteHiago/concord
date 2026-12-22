@@ -242,7 +242,9 @@ function ChannelPermissions({ serverId, channelId }: { serverId: string; channel
   const canEdit = has(detail.permissions, P.MANAGE_ROLES);
   const ow = channel.overwrites.find((o) => o.roleId === roleId) ?? { roleId, allow: 0, deny: 0 };
   const perms = PERMISSION_INFO.filter((p) => p.channel && (channel.type === 'voice' || !['CONNECT', 'SPEAK', 'STREAM', 'MUTE_MEMBERS', 'MOVE_MEMBERS'].includes(p.key)))
-    .filter((p) => channel.type !== 'voice' || !['SEND_MESSAGES', 'MANAGE_MESSAGES'].includes(p.key));
+    .filter((p) => channel.type !== 'voice' || !['SEND_MESSAGES', 'MANAGE_MESSAGES'].includes(p.key))
+    // as da biblioteca só fazem sentido na sala de estudo
+    .filter((p) => channel.type === 'study' || !['USE_STUDY', 'MODERATE_STUDY'].includes(p.key));
 
   async function set(flag: number, state: 'allow' | 'inherit' | 'deny') {
     let { allow, deny } = ow;

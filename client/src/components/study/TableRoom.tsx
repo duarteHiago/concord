@@ -8,6 +8,7 @@ import { api } from '../../lib/api';
 import type { Channel, Member } from '../../lib/types';
 import { useApp } from '../../store/app';
 import { useShelf } from '../../store/shelf';
+import { EditModeMenu, canChooseEditMode, useChannelPerms } from './EditModeMenu';
 import { toast } from '../../store/toast';
 import { useVoice } from '../../store/voice';
 import { Spinner, cx } from '../ui';
@@ -146,6 +147,14 @@ function TabBar({
   const people = useApp((s) => s.voiceStates[s.activeServerId ?? '']?.filter((v) => v.channelId === tableId).length ?? 0);
   const alone = useVoice((s) => (s.room ? s.room.remoteParticipants.size === 0 : true));
   const current = tabs.find((t) => t.id === view);
+  // quem desenha na lousa aberta: quem criou (ou a moderação) escolhe daqui mesmo
+  const me = useApp((s) => s.me?.id);
+  const perms = useChannelPerms(studyId);
+  const items = useShelf((s) => s.items[studyId]);
+  useEffect(() => {
+    if (current?.kind === 'board' && !items) void useShelf.getState().load(studyId);
+  }, [current?.kind, items, studyId]);
+  const board = current?.kind === 'board' ? items?.find((i) => i.id === current.id) : undefined;
   return (
     <div className="flex items-center gap-2 px-1.5">
       <div role="tablist" aria-label="O que a mesa está usando" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none]">
@@ -163,6 +172,7 @@ function TabBar({
         ))}
         <OpenMenu studyId={studyId} subjectId={subjectId} tabs={tabs} busy={busy} onOpen={onOpen} />
       </div>
+      {board && canChooseEditMode(perms, me, board) && <EditModeMenu channelId={studyId} itemId={board.id} mode={board.editMode} onChange={() => {}} />}
       {current && !alone && (
         <button
           onClick={() => onOpen({ itemId: current.id })}

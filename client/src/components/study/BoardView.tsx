@@ -12,6 +12,7 @@ import { useStudy } from '../../store/study';
 import { AvatarStack, Spinner, cx } from '../ui';
 import type { BoardController, BoardInfo } from './BoardCanvas';
 import { FullPdf } from './PdfView';
+import { EditModeMenu, canChooseEditMode, editModeText, useChannelPerms } from './EditModeMenu';
 import { PasteToNotebook } from './NotebookView';
 import { QuickSwitch } from './QuickSwitch';
 import { useSheetMotion } from './sheetMotion';
@@ -98,6 +99,7 @@ function FullBoard({
   const mine = personal && info?.item.createdBy === me;
   const owner = personal && !mine ? members.find((m) => m.id === info?.item.createdBy) : undefined;
   const [busy, setBusy] = useState(false);
+  const perms = useChannelPerms(channelId);
   const { style, settled, close } = useSheetMotion(origin, loadCanvas, instant);
 
   return (
@@ -128,12 +130,15 @@ function FullBoard({
                 ? info.item.shared
                   ? 'A biblioteca pode ver'
                   : 'Só você vê'
-                : [subject?.name, !personal && 'na Estante', !info.canEdit && 'só para ver'].filter(Boolean).join(' · ')}
+                : [subject?.name, !personal && 'na Estante', editModeText(info.item.editMode), !info.canEdit && 'só para ver'].filter(Boolean).join(' · ')}
             </div>
           )}
         </div>
         <div className="ml-auto flex items-center gap-2">
           <Viewers ids={viewers} members={members} />
+          {info && canChooseEditMode(perms, me, info.item) && (
+            <EditModeMenu channelId={channelId} itemId={itemId} mode={info.item.editMode} onChange={(editMode) => setInfo({ ...info, item: { ...info.item, editMode } })} />
+          )}
           {info && (!personal || info.item.shared) && <PasteToNotebook channelId={channelId} itemId={itemId} />}
           {mine && info && (
             <>
