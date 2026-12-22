@@ -95,6 +95,7 @@ import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
 import { dropStudyChannel, registerStudyRoutes, studyEnabled } from './study.ts';
 import { dropStudyShelf, registerBoardRoutes } from './studyBoard.ts';
+import { registerNotebookRoutes } from './studyNotebooks.ts';
 import { highlightsEnabled, registerHighlightRoutes, removeClipComment } from './highlights.ts';
 import { allLevelUsers, effectiveLevel, markRead, recordMentions, registerUnreadRoutes } from './unreads.ts';
 import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts';
@@ -4168,6 +4169,7 @@ api.get('/me/claimed-patches', (_req, res) => {
 registerForumRoutes(api, authorJson);
 registerStudyRoutes(api);
 registerBoardRoutes(api);
+registerNotebookRoutes(api);
 registerHighlightRoutes(api, authorJson);
 registerUnreadRoutes(api);
 registerThreadRoutes(api);

@@ -1,17 +1,20 @@
 // Estante da biblioteca: as lousas e os PDFs da sala, cada um na sua fileira de cartões com a miniatura (como a
 // galeria do Freeform no iPhone), com filtro por matéria no "Ver tudo". Tocar abre a lousa em tela cheia (BoardView.tsx).
-import { Ellipsis, FileText, PenLine, Trash2 } from 'lucide-react';
+import { BookPlus, Ellipsis, FileText, PenLine, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ITEM_TITLE_MAX, type StudyItem, type StudySubject } from '../../../../shared/study.ts';
+import { ITEM_TITLE_MAX, type StudyItem, type StudyNotebook, type StudySubject } from '../../../../shared/study.ts';
 import { useApp } from '../../store/app';
+import { useNotebooks } from '../../store/notebooks';
 import { useShelf } from '../../store/shelf';
 import { readStatus } from '../../store/study';
 import { Button, Modal, Spinner, cx } from '../ui';
 import { NewBoardSheet, SubjectGrid } from './StudySheets';
+import { CoverArt, CoverSheet } from './NotebookCover';
 import { AddTile, Rail } from './Rails';
 import { SubjectIcon } from './SubjectIcon';
 
 const EMPTY: StudyItem[] = [];
+const NO_NOTEBOOKS: StudyNotebook[] = [];
 
 function ago(t: number, now: number) {
   const min = Math.floor((now - t) / 60_000);
@@ -44,9 +47,12 @@ export function Shelf({
   const [editing, setEditing] = useState<StudyItem | null>(null);
   const uploading = useShelf((s) => s.uploading);
   const picker = useRef<HTMLInputElement>(null);
+  const notebooks = useNotebooks((s) => s.lists[channelId]) ?? NO_NOTEBOOKS;
+  const [newNotebook, setNewNotebook] = useState(false);
 
   useEffect(() => {
     void useShelf.getState().load(channelId);
+    void useNotebooks.getState().load(channelId);
   }, [channelId]);
 
   const subjectOf = (id: string | null) => subjects.find((s) => s.id === id) ?? null;
@@ -145,13 +151,56 @@ export function Shelf({
         </section>
       ) : (
         <>
+          {(notebooks.length > 0 || canCreate) && (
+            <Rail title="Cadernos" count={notebooks.length}>
+              {notebooks.map((n) => (
+                <NotebookCard key={n.id} nb={n} onOpen={(el) => useNotebooks.getState().show(channelId, n.id, el)} />
+              ))}
+              {canCreate && (
+                <AddTile
+                  label="Novo caderno"
+                  hint={notebooks.length ? undefined : 'um álbum com as lousas de cada sessão'}
+                  icon={<BookPlus size={20} strokeWidth={2.2} />}
+                  onClick={() => setNewNotebook(true)}
+                  className="aspect-[3/4] w-[128px] self-start"
+                />
+              )}
+            </Rail>
+          )}
           {rail('board', boards, addBoard)}
           {rail('pdf', pdfs, addPdf)}
         </>
       )}
       {creating && <NewBoardSheet subjects={subjects} initialSubject={readStatus(channelId).subjectId} onClose={() => setCreating(false)} onCreate={create} />}
       {editing && <ItemSheet channelId={channelId} item={editing} subjects={subjects} onClose={() => setEditing(null)} />}
+      {newNotebook && (
+        <CoverSheet
+          creating
+          onClose={() => setNewNotebook(false)}
+          onSave={async (title, cover) => {
+            const nb = await useNotebooks.getState().create(channelId, title, cover);
+            if (!nb) return;
+            setNewNotebook(false);
+            useNotebooks.getState().show(channelId, nb.id, null);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** Caderno na fileira: a capa em pé, que gira um pouco ao passar o mouse (como pegar da prateleira). */
+function NotebookCard({ nb, onOpen }: { nb: StudyNotebook; onOpen: (el: Element) => void }) {
+  return (
+    <button onClick={(e) => onOpen(e.currentTarget.firstElementChild ?? e.currentTarget)} className="group w-[128px] shrink-0 snap-start self-start text-left">
+      <div style={{ perspective: 700 }}>
+        <div className="transition-transform duration-300 ease-out group-hover:[transform:rotateY(-16deg)_translateX(4px)] group-active:scale-[0.97]">
+          <CoverArt cover={nb.cover} title={nb.title} count={nb.slots.length} size="sm" />
+        </div>
+      </div>
+      <div className="mt-2.5 truncate px-1 text-[15px] font-semibold">{nb.title}</div>
+      <div className="truncate px-1 text-[13px] text-fg-subtle">{nb.slots.length ? `${nb.slots.length} ${nb.slots.length === 1 ? 'lousa' : 'lousas'}` : 'vazio'}</div>
+    </button>
   );
 }
 

@@ -12,7 +12,13 @@ export const OPEN_MS = 480;
  * PDF) não percebe transform depois, e montado no meio da animação acharia que tem o tamanho do cartão.
  * `preload` começa a baixar o código pesado enquanto anima.
  */
-export function useSheetMotion(origin: { x: number; y: number; w: number; h: number } | null, preload?: () => unknown, instant = false) {
+export function useSheetMotion(
+  origin: { x: number; y: number; w: number; h: number } | null,
+  preload?: () => unknown,
+  instant = false,
+  /** o que fecha de verdade no fim da animação (padrão: a lousa ou o PDF da estante) */
+  onDone: () => void = () => useShelf.getState().close(),
+) {
   const [shown, setShown] = useState(instant);
   const closing = useRef(false);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -33,7 +39,7 @@ export function useSheetMotion(origin: { x: number; y: number; w: number; h: num
     if (closing.current) return;
     closing.current = true;
     setShown(false);
-    window.setTimeout(() => useShelf.getState().close(), reduced ? 0 : OPEN_MS - 80);
+    window.setTimeout(onDone, reduced ? 0 : OPEN_MS - 80);
   };
   useBackHandler(true, close);
 

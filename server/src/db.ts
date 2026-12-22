@@ -363,6 +363,18 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_study_files_key ON study_files(item_id, file_key);
+  CREATE TABLE IF NOT EXISTS study_notebooks (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    server_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    cover TEXT NOT NULL DEFAULT '{}',
+    slots TEXT NOT NULL DEFAULT '[]',
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_notebooks_channel ON study_notebooks(channel_id, updated_at);
   CREATE INDEX IF NOT EXISTS idx_study_files_server ON study_files(server_id);
 `);
 

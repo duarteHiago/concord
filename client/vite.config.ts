@@ -51,7 +51,7 @@ function boardChunks(): Plugin {
       const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
       const byName = new Map(chunks.map((c) => [c.fileName, c]));
       const roots = chunks
-        .filter((c) => /\/components\/study\/(BoardCanvas|PdfReader)\.tsx$/.test(c.facadeModuleId ?? '') || /\/src\/lib\/pdf\.ts$/.test(c.facadeModuleId ?? ''))
+        .filter((c) => /\/components\/study\/(BoardCanvas|PdfReader)\.tsx$/.test(c.facadeModuleId ?? '') || /\/src\/lib\/(pdf|notebookExport)\.ts$/.test(c.facadeModuleId ?? ''))
         .map((c) => c.fileName);
       if (!roots.length) return;
       const walk = (start: string[], stop: Set<string>) => {

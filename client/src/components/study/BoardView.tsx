@@ -12,6 +12,7 @@ import { useStudy } from '../../store/study';
 import { AvatarStack, Spinner, cx } from '../ui';
 import type { BoardController, BoardInfo } from './BoardCanvas';
 import { FullPdf } from './PdfView';
+import { PasteToNotebook } from './NotebookView';
 import { QuickSwitch } from './QuickSwitch';
 import { useSheetMotion } from './sheetMotion';
 import { SubjectIcon } from './SubjectIcon';
@@ -133,6 +134,7 @@ function FullBoard({
         </div>
         <div className="ml-auto flex items-center gap-2">
           <Viewers ids={viewers} members={members} />
+          {info && (!personal || info.item.shared) && <PasteToNotebook channelId={channelId} itemId={itemId} />}
           {mine && info && (
             <>
               <button

@@ -344,3 +344,59 @@ export function cleanPdfMark(raw: unknown): PdfMark | null {
   if (m.type !== 'bookmark') out.text = clip(m.text, MARK_TEXT_MAX) ?? '';
   return out;
 }
+
+// ---- cadernos de lousas (álbum da biblioteca) ----
+
+export const NOTEBOOK_TITLE_MAX = 40;
+export const CAPTION_MAX = 80;
+export const NOTEBOOK_SLOTS_MAX = 200;
+export const MAX_NOTEBOOKS = 60;
+
+/** Cores da capa (o mármore do caderno de redação) e das lombadas. */
+export const COVER_COLORS = ['#1b1b1f', '#1f4fd1', '#ff7a6a', '#2f8f5b', '#b3261e', '#6b4bd8', '#c98a12', '#0f7c8c'] as const;
+export const COVER_PATTERNS = ['marble', 'plain', 'grid'] as const;
+export type CoverPattern = (typeof COVER_PATTERNS)[number];
+
+export interface NotebookCover {
+  color: string;
+  pattern: CoverPattern;
+  /** subtítulo na etiqueta (ex.: "CCNA 200-301") */
+  label: string;
+}
+
+/** Uma lousa colada no caderno. A foto acompanha a lousa; se ela for apagada, fica a última foto. */
+export interface NotebookSlot {
+  itemId: string;
+  caption: string;
+  addedBy: string;
+  addedAt: number;
+  /** nome atual da lousa (ou o que era, se foi apagada) */
+  title: string;
+  thumb: string | null;
+  /** a lousa foi apagada da estante: só a foto ficou */
+  gone: boolean;
+  /** lousa pessoal que a dona escondeu: fica o lugar, sem a foto */
+  hidden: boolean;
+}
+
+export interface StudyNotebook {
+  id: string;
+  title: string;
+  cover: NotebookCover;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  slots: NotebookSlot[];
+}
+
+export function cleanNotebookText(raw: unknown, max: number) {
+  return clean(raw, max);
+}
+
+export function cleanCover(raw: unknown): NotebookCover {
+  const c = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const color = typeof c.color === 'string' && (COVER_COLORS as readonly string[]).includes(c.color) ? c.color : COVER_COLORS[0];
+  const pattern = typeof c.pattern === 'string' && (COVER_PATTERNS as readonly string[]).includes(c.pattern) ? (c.pattern as CoverPattern) : 'marble';
+  const label = clean(c.label, NOTEBOOK_TITLE_MAX);
+  return { color, pattern, label };
+}
