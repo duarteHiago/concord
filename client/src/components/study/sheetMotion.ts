@@ -37,10 +37,12 @@ export function useSheetMotion(origin: { x: number; y: number; w: number; h: num
   };
   useBackHandler(true, close);
 
+  // no app desktop a tela cheia começa abaixo da barra de título (ver index.css: .study-sheet)
+  const top = document.documentElement.classList.contains('has-titlebar') ? 36 : 0;
   const W = window.innerWidth;
-  const H = window.innerHeight;
+  const H = window.innerHeight - top;
   // fechado: do tamanho e no lugar do cartão (cantos redondos proporcionais); aberto: a tela toda
-  const from = origin && !reduced ? `translate(${origin.x}px, ${origin.y}px) scale(${origin.w / W}, ${origin.h / H})` : 'scale(0.96)';
+  const from = origin && !reduced ? `translate(${origin.x}px, ${origin.y - top}px) scale(${origin.w / W}, ${origin.h / H})` : 'scale(0.96)';
   const style: CSSProperties = {
     transformOrigin: '0 0',
     transform: shown ? 'none' : from,

@@ -63,6 +63,11 @@ html.has-titlebar #root {
 html.has-titlebar .plaza-root {
   top: 36px;
 }
+/* lousa e PDF em tela cheia: também começam abaixo dela. Em cima, a área de arrastar a janela do Electron pegava o
+   clique mesmo coberta, e o botão de voltar só respondia na pontinha */
+html.has-titlebar .study-sheet {
+  top: 36px;
+}
 
 body {
   margin: 0;

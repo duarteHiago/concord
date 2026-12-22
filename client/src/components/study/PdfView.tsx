@@ -73,7 +73,7 @@ export function FullPdf({
   const followed = following ? members.find((m) => m.id === following) : undefined;
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl" style={style} role="dialog" aria-label={item?.title ?? 'PDF'}>
+    <div className="study-sheet fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl [-webkit-app-region:no-drag]" style={style} role="dialog" aria-label={item?.title ?? 'PDF'}>
       <header className="relative z-10 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-surface-2/80 px-2 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <button
           onClick={close}
