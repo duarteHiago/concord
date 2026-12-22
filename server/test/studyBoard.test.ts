@@ -47,7 +47,7 @@ describe('lousa: estante e sincronização', () => {
     const { ana, bia, fora, channelId } = await setup();
     const item = await bia.post(`/channels/${channelId}/study/items`, { subjectId: 'exatas' });
     assert.equal(item.status, 200);
-    assert.equal(item.body.title, 'Lousa de Exatas');
+    assert.match(item.body.title, /^Exatas · \d{1,2} \p{L}+$/u);
     assert.equal(item.body.subjectId, 'exatas');
     assert.equal((await fora.get(`/channels/${channelId}/study/items`)).status, 404);
     const list = (await ana.get(`/channels/${channelId}/study/items`)).body;

@@ -7,10 +7,13 @@ import { createPortal } from 'react-dom';
 import { useBackHandler } from '../../lib/backStack';
 import { memberName, type Member } from '../../lib/types';
 import { useShelf } from '../../store/shelf';
+import { useStudy } from '../../store/study';
 import { AvatarStack, Spinner, cx } from '../ui';
 import type { BoardController, BoardInfo } from './BoardCanvas';
+import { SubjectIcon } from './SubjectIcon';
 
-const BoardCanvas = lazy(() => import('./BoardCanvas'));
+const loadCanvas = () => import('./BoardCanvas');
+const BoardCanvas = lazy(loadCanvas);
 
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const OPEN_MS = 480;
@@ -58,20 +61,41 @@ function Loading() {
 export function BoardOverlay({ members }: { members: Member[] }) {
   const open = useShelf((s) => s.open);
   if (!open) return null;
-  return createPortal(<FullBoard key={open.itemId} itemId={open.itemId} origin={open.origin} members={members} />, document.body);
+  return createPortal(<FullBoard key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} members={members} />, document.body);
 }
 
-function FullBoard({ itemId, origin, members }: { itemId: string; origin: { x: number; y: number; w: number; h: number } | null; members: Member[] }) {
+function FullBoard({
+  itemId,
+  channelId,
+  origin,
+  members,
+}: {
+  itemId: string;
+  channelId: string;
+  origin: { x: number; y: number; w: number; h: number } | null;
+  members: Member[];
+}) {
+  const subjects = useStudy((s) => s.states[channelId]?.subjects);
   const [shown, setShown] = useState(false);
   const [info, setInfo] = useState<BoardInfo | null>(null);
   const [viewers, setViewers] = useState<string[]>([]);
   const controller = useRef<BoardController | null>(null);
+  const subject = subjects?.find((x) => x.id === info?.item.subjectId) ?? null;
   const closing = useRef(false);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // O Excalidraw mede a área quando monta (e não percebe transform depois): montado no meio da animação, ele
+  // achava que a lousa tinha o tamanho do cartão (só um cantinho desenhava e virava a versão de celular).
+  // Então ele só entra quando a lousa termina de crescer; o código já vai baixando enquanto isso.
+  const [settled, setSettled] = useState(reduced);
 
   useEffect(() => {
+    void loadCanvas();
     const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
-    return () => cancelAnimationFrame(raf);
+    const t = window.setTimeout(() => setSettled(true), OPEN_MS + 40);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
   }, []);
 
   const close = () => {
@@ -101,13 +125,21 @@ function FullBoard({ itemId, origin, members }: { itemId: string; origin: { x: n
     <div className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl" style={style} role="dialog" aria-label={info?.item.title ?? 'Lousa'}>
       {/* barra de navegação do iOS: voltar à esquerda, título no meio, ações à direita, fundo translúcido */}
       <header className="relative z-10 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-surface-2/80 px-2 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <button onClick={close} className="flex h-9 items-center gap-0.5 rounded-full pr-3 pl-1 text-[17px] font-medium text-accent transition-colors hover:bg-accent/10">
-          <ChevronLeft size={26} strokeWidth={2.2} />
+        <button
+          onClick={close}
+          className="relative z-10 flex h-9 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2.5 text-[17px] leading-none font-medium text-accent transition-colors hover:bg-accent/10"
+        >
+          <ChevronLeft size={22} strokeWidth={2.4} className="-ml-0.5" />
           Estante
         </button>
-        <div className="pointer-events-none absolute inset-x-28 text-center">
-          <div className="truncate text-[17px] font-semibold">{info?.item.title ?? 'Lousa'}</div>
-          {info && !info.canEdit && <div className="text-[11px] text-fg-subtle">só para ver</div>}
+        <div className="pointer-events-none absolute inset-x-32 text-center leading-tight">
+          <div className="truncate text-[16px] font-semibold">{info?.item.title ?? 'Lousa'}</div>
+          {info && (
+            <div className="flex items-center justify-center gap-1 truncate text-[12px] text-fg-subtle">
+              {subject && <SubjectIcon subject={subject} size={13} />}
+              {[subject?.name, 'na Estante', !info.canEdit && 'só para ver'].filter(Boolean).join(' · ')}
+            </div>
+          )}
         </div>
         <div className="ml-auto flex items-center gap-2">
           <Viewers ids={viewers} members={members} />
@@ -115,9 +147,11 @@ function FullBoard({ itemId, origin, members }: { itemId: string; origin: { x: n
         </div>
       </header>
       <div className="relative min-h-0 flex-1">
-        <Suspense fallback={<Loading />}>
-          <BoardCanvas itemId={itemId} members={members} controller={controller} onInfo={setInfo} onViewers={setViewers} onGone={close} />
-        </Suspense>
+        {settled && (
+          <Suspense fallback={<Loading />}>
+            <BoardCanvas itemId={itemId} members={members} controller={controller} onInfo={setInfo} onViewers={setViewers} onGone={close} />
+          </Suspense>
+        )}
       </div>
     </div>
   );
@@ -132,11 +166,9 @@ export function EmbeddedBoard({ itemId, members, overlay, onGone }: { itemId: st
     const raf = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(raf);
   }, []);
+  // só esmaece: com transform o Excalidraw mediria a área errada (ver FullBoard)
   return (
-    <div
-      className="absolute inset-0 overflow-hidden bg-surface-1"
-      style={{ transform: shown ? 'none' : 'scale(0.97)', opacity: shown ? 1 : 0, transition: `transform 420ms ${EASE}, opacity 260ms ease` }}
-    >
+    <div className="absolute inset-0 overflow-hidden bg-surface-1" style={{ opacity: shown ? 1 : 0, transition: 'opacity 260ms ease' }}>
       <Suspense fallback={<Loading />}>
         <BoardCanvas itemId={itemId} members={members} controller={controller} onInfo={() => {}} onViewers={setViewers} onGone={onGone} />
       </Suspense>

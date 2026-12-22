@@ -1,0 +1,36 @@
+/* Lousa (Excalidraw) no jeito do iPhone: botões e ícones maiores, barras mais arredondadas, sombra suave e sem os
+   numerozinhos de atalho nos botões (os atalhos continuam funcionando). */
+.concord-board .excalidraw {
+  --default-button-size: 2.5rem;
+  --default-icon-size: 1.25rem;
+  --lg-button-size: 2.75rem;
+  --lg-icon-size: 1.4rem;
+  --border-radius-md: 0.75rem;
+  --border-radius-lg: 1rem;
+}
+
+.concord-board .excalidraw .App-toolbar-container .ToolIcon__icon {
+  width: var(--lg-button-size);
+  height: var(--lg-button-size);
+  border-radius: 0.75rem;
+}
+
+.concord-board .excalidraw .App-toolbar-container .ToolIcon__icon svg {
+  width: var(--lg-icon-size);
+  height: var(--lg-icon-size);
+}
+
+.concord-board .excalidraw .App-toolbar .ToolIcon__keybinding {
+  display: none;
+}
+
+.concord-board .excalidraw .Island {
+  border-radius: 1.1rem;
+  box-shadow:
+    0 6px 24px rgb(0 0 0 / 0.08),
+    0 0 0 0.5px rgb(0 0 0 / 0.06);
+}
+
+.concord-board .excalidraw .App-toolbar .Island {
+  padding: 0.3rem 0.4rem;
+}
