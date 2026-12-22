@@ -336,6 +336,34 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_study_tables_channel ON study_tables(channel_id);
+  CREATE TABLE IF NOT EXISTS study_items (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    server_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    subject_id TEXT,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    scene TEXT NOT NULL DEFAULT '[]',
+    thumb TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_items_channel ON study_items(channel_id, updated_at);
+  CREATE TABLE IF NOT EXISTS study_files (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES study_items(id) ON DELETE CASCADE,
+    server_id TEXT NOT NULL,
+    file_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    uploader_id TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_study_files_key ON study_files(item_id, file_key);
+  CREATE INDEX IF NOT EXISTS idx_study_files_server ON study_files(server_id);
 `);
 
 db.exec(`
@@ -386,6 +414,8 @@ db.exec(`
 addColumn('channels', 'category_id', 'TEXT REFERENCES channel_categories(id) ON DELETE SET NULL');
 // sala de voz em modo apresentação (palco): só quem modera e quem foi chamado ao palco fala (ver realtime.ts)
 addColumn('channels', 'stage', 'INTEGER NOT NULL DEFAULT 0');
+// sala de estudo: a lousa aberta numa mesa (item da estante)
+addColumn('study_tables', 'item_id', 'TEXT');
 
 // Webhooks de entrada (ver webhooks.ts): outro app manda mensagem num canal por um endereço secreto.
 // Cada webhook tem uma conta escondida que assina as mensagens (is_webhook = 1): não entra em servidor,

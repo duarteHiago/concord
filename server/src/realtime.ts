@@ -10,6 +10,7 @@ import { TrackSource, muteTracks, removeFromRoom, updateVoicePermission, voicePa
 import { socketEvents, timedSocket } from './metrics.ts';
 import { recordingBlocked } from './kids.ts';
 import { registerStudy, setupStudy, studyLeaveServer } from './study.ts';
+import { registerBoards, setupBoards } from './studyBoard.ts';
 import { inPlaza, isPeeking, lobbyServerOf, plazaLeaveServer, plazaMembersChanged, registerPlaza, setupPlaza } from './plaza.ts';
 
 export interface VoiceState {
@@ -547,7 +548,7 @@ export function liveStats() {
   };
 }
 
-const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:replay', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'study:enter', 'study:leave', 'study:status', 'study:call', 'study:answer', 'study:pomodoro', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
+const KNOWN_SOCKET_EVENTS = new Set(['voice:join', 'voice:update', 'voice:leave', 'voice:recording', 'voice:replay', 'voice:codec-fail', 'voice:codec-request', 'stage:hand', 'stage:set', 'stage:mute-all', 'reaction', 'activity:set', 'typing', 'dev:ping', 'study:enter', 'study:leave', 'study:status', 'study:call', 'study:answer', 'study:pomodoro', 'board:open', 'board:close', 'board:update', 'board:pointer', 'board:thumb', 'plaza:enter', 'plaza:leave', 'plaza:move', 'plaza:say', 'plaza:emote', 'plaza:avatar', 'plaza:avatars', 'plaza:door', 'plaza:floor',
   'plaza:hall',
   'plaza:stairs',
   'plaza:room', 'plaza:table', 'plaza:drink', 'plaza:peek', 'plaza:peek-renew', 'plaza:peek-stop', 'plaza:close-table', 'app:visible']);
@@ -647,6 +648,7 @@ export function setupRealtime(httpServer: HttpServer) {
   io = new Server(httpServer, { path: '/socket.io', serveClient: false });
   setupPlaza(io);
   setupStudy();
+  setupBoards(io);
 
   io.use((socket, next) => {
     const session = verifySession(socket.handshake.auth?.token);
@@ -682,6 +684,7 @@ export function setupRealtime(httpServer: HttpServer) {
 
     registerPlaza(socket, userId);
     registerStudy(socket, userId);
+    registerBoards(socket, userId);
 
     socket.on('voice:join', (data: { channelId: string }, ack?: (r: unknown) => void) => {
       try {

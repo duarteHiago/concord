@@ -26,7 +26,7 @@ function ruleStart(): number {
   return t;
 }
 
-export type StoredKind = 'attachment' | 'clip' | 'sticker' | 'sound' | 'icon';
+export type StoredKind = 'attachment' | 'clip' | 'sticker' | 'sound' | 'icon' | 'study';
 export interface StoredFile {
   kind: StoredKind;
   id: string;
@@ -36,7 +36,7 @@ export interface StoredFile {
   url: string;
   /** quem enviou (null = não se sabe mais) */
   authorId: string | null;
-  /** anexo: a mensagem e o canal onde ele está */
+  /** anexo: a mensagem e o canal onde ele está (material de estudo: só o canal, a sala de estudo) */
   messageId?: string;
   channelId?: string;
   /** quando sai pelo prazo (null = não sai sozinho: sticker, som, ícone) */
@@ -88,6 +88,13 @@ export function serverFiles(serverId: string): StoredFile[] {
   for (const so of all<{ id: string; name: string; url: string; uploader_id: string | null; created_at: number }>('SELECT id, name, url, uploader_id, created_at FROM sounds WHERE server_id = ?', serverId)) {
     out.push({ kind: 'sound', id: so.id, name: so.name, size: diskSize(so.url), createdAt: so.created_at, url: so.url, authorId: so.uploader_id, expiresAt: null });
   }
+  // imagens das lousas da sala de estudo (e PDFs, depois): a mesma regra dos anexos
+  for (const f of all<{ id: string; name: string; size: number; created_at: number; url: string; uploader_id: string | null; channel_id: string }>(
+    'SELECT f.id, f.name, f.size, f.created_at, f.url, f.uploader_id, i.channel_id FROM study_files f JOIN study_items i ON i.id = f.item_id WHERE f.server_id = ?',
+    serverId,
+  )) {
+    out.push({ kind: 'study', id: f.id, name: f.name, size: f.size, createdAt: f.created_at, url: f.url, authorId: f.uploader_id, channelId: f.channel_id, expiresAt: expiry(f.created_at, days) });
+  }
   if (s.icon_url) out.push({ kind: 'icon', id: s.id, name: 'Ícone do servidor', size: diskSize(s.icon_url), createdAt: s.created_at, url: s.icon_url, authorId: null, expiresAt: null });
   return out;
 }
@@ -120,6 +127,9 @@ export function removeStoredFile(f: StoredFile) {
     });
     removeUpload(f.url);
     onAttachmentGone?.(f.messageId!);
+  } else if (f.kind === 'study') {
+    run('DELETE FROM study_files WHERE id = ?', f.id);
+    removeUpload(f.url);
   } else if (f.kind === 'clip') {
     run('DELETE FROM highlights WHERE id = ?', f.id);
     removeUpload(f.url);
@@ -138,7 +148,7 @@ export interface StorageSummary {
 
 export function summarize(serverId: string, files = serverFiles(serverId)): StorageSummary {
   const s = serverRow(serverId);
-  const byKind: Record<StoredKind, number> = { attachment: 0, clip: 0, sticker: 0, sound: 0, icon: 0 };
+  const byKind: Record<StoredKind, number> = { attachment: 0, clip: 0, sticker: 0, sound: 0, icon: 0, study: 0 };
   for (const f of files) byKind[f.kind] += f.size;
   return {
     quota: quotaOf(s),
@@ -181,7 +191,8 @@ export function sweepStorage() {
   const now = Date.now();
   const ids = all<{ id: string }>(
     `SELECT DISTINCT s.id FROM servers s WHERE EXISTS (SELECT 1 FROM highlights h WHERE h.server_id = s.id)
-        OR EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id JOIN channels c ON c.id = m.channel_id WHERE c.server_id = s.id)`,
+        OR EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id JOIN channels c ON c.id = m.channel_id WHERE c.server_id = s.id)
+        OR EXISTS (SELECT 1 FROM study_files f WHERE f.server_id = s.id)`,
   );
   let removed = 0;
   for (const { id } of ids) {

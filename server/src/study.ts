@@ -30,6 +30,7 @@ import { fail, uid } from './http.ts';
 import { requireKidsText } from './kids.ts';
 import { dropVoice, emitToChannel, emitToUser, getVoiceState, onVoiceChange, voiceStatesFor } from './realtime.ts';
 import { limiter } from './recovery.ts';
+import { dropBoardIfEmpty } from './studyBoard.ts';
 
 /** Sala de estudo liberada neste servidor? No Concord de testes, em todos; na produção, só nos de STUDY_SERVERS. */
 export function studyEnabled(serverId: string) {
@@ -56,6 +57,7 @@ interface TableRow {
   subject_id: string | null;
   created_by: string;
   created_at: number;
+  item_id: string | null;
 }
 
 export function subjectsOf(channelId: string): StudySubject[] {
@@ -69,7 +71,7 @@ export function subjectsOf(channelId: string): StudySubject[] {
   }
 }
 
-const tableJson = (t: TableRow): StudyTable => ({ id: t.id, name: t.name, subjectId: t.subject_id, createdBy: t.created_by, createdAt: t.created_at });
+const tableJson = (t: TableRow): StudyTable => ({ id: t.id, name: t.name, subjectId: t.subject_id, createdBy: t.created_by, createdAt: t.created_at, itemId: t.item_id ?? null });
 
 function tablesOf(channelId: string) {
   return all<TableRow>('SELECT * FROM study_tables WHERE channel_id = ? ORDER BY created_at', channelId);
@@ -94,6 +96,9 @@ export function studyState(channelId: string): StudyState & { now: number } {
     now: Date.now(),
   };
 }
+
+/** Algo da sala mudou por fora deste arquivo (a lousa de uma mesa abriu ou fechou): manda o estado de novo. */
+export const studyChanged = (channelId: string) => broadcast(channelId);
 
 function broadcast(channelId: string) {
   let channel: ChannelRow;
@@ -134,6 +139,7 @@ function createTable(channel: ChannelRow, userId: string, subjectIdRaw: unknown,
     subject_id: subject?.id ?? null,
     created_by: userId,
     created_at: Date.now(),
+    item_id: null,
   };
   run(
     'INSERT INTO study_tables (id, channel_id, server_id, name, subject_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -168,6 +174,7 @@ function sweepTables(serverId?: string) {
     if (now - since < 15_000) continue;
     run('DELETE FROM study_tables WHERE id = ?', t.id);
     emptySince.delete(t.id);
+    dropBoardIfEmpty(t.item_id);
     changed.add(t.channel_id);
   }
   for (const id of changed) broadcast(id);

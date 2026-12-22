@@ -6,6 +6,7 @@ import {
   MAX_SUBJECTS,
   STUDY_COLORS,
   STUDY_ICONS,
+  ITEM_TITLE_MAX,
   SUBJECT_NAME_MAX,
   TABLE_NAME_MAX,
   subjectId,
@@ -17,7 +18,7 @@ import { Button, Modal, cx } from '../ui';
 import { SubjectIcon } from './SubjectIcon';
 
 /** Grade de matérias, como a tela inicial do iPhone: ícone e o nome embaixo. */
-function SubjectGrid({
+export function SubjectGrid({
   subjects,
   value,
   onPick,
@@ -104,6 +105,52 @@ export function NewTableSheet({
             className="h-11 w-full rounded-[12px] bg-surface-3 px-4 text-[15px] outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent"
           />
         </label>
+      </div>
+    </Modal>
+  );
+}
+
+export function NewBoardSheet({
+  subjects,
+  initialSubject,
+  onCreate,
+  onClose,
+}: {
+  subjects: StudySubject[];
+  initialSubject: string | null;
+  onCreate: (subjectId: string | null, title: string) => void;
+  onClose: () => void;
+}) {
+  const [subject, setSubject] = useState<string | null>(subjects.some((s) => s.id === initialSubject) ? initialSubject : null);
+  const [title, setTitle] = useState('');
+  const picked = subjects.find((s) => s.id === subject);
+  return (
+    <Modal
+      title="Nova lousa"
+      subtitle="Fica na estante da sala: dá para voltar nela depois, desenhar junto e exportar em PDF."
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={() => onCreate(subject, title.trim())}>Criar e abrir</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <label className="block">
+          <span className="mb-1.5 block text-[13px] font-semibold tracking-wide text-fg-subtle uppercase">Nome</span>
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value.slice(0, ITEM_TITLE_MAX))}
+            onKeyDown={(e) => e.key === 'Enter' && onCreate(subject, title.trim())}
+            placeholder={picked ? `Lousa de ${picked.name}` : 'Lousa'}
+            className="h-11 w-full rounded-[12px] bg-surface-3 px-4 text-[15px] outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent"
+          />
+        </label>
+        <SubjectGrid subjects={subjects} value={subject} onPick={setSubject} allowNone />
       </div>
     </Modal>
   );

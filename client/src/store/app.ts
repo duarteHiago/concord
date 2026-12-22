@@ -357,6 +357,7 @@ export const useApp = create<AppState>((set, get) => {
     socket.on('study:state', (d: StudyState & { now: number }) => void import('./study').then((m) => m.useStudy.getState().apply(d)));
     socket.on('study:called', (d: StudyCall) => void import('./study').then((m) => m.receiveStudyCall(d)));
     socket.on('study:declined', (d: { userId: string }) => void import('./study').then((m) => m.receiveStudyDeclined(d)));
+    socket.on('study:shelf', (d: { channelId: string }) => void import('./shelf').then((m) => m.receiveShelfChanged(d)));
     socket.on('forum:changed', (d: { channelId: string; postId?: string }) => window.dispatchEvent(new CustomEvent('concord:forum', { detail: d })));
     // clipes do servidor: o feed aberto escuta (clipe novo, apagado, curtidas e comentários)
     for (const type of ['highlights:new', 'highlights:removed', 'highlights:counts', 'highlights:commented'] as const) {

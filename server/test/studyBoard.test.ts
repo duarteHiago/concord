@@ -1,0 +1,163 @@
+// Estante e lousa da sala de estudo: a lousa sincroniza só o que mudou (versão maior vence), fica salva depois que
+// todo mundo sai, as imagens coladas contam no espaço do servidor e só quem criou (ou a moderação) apaga.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { io, type Socket } from 'socket.io-client';
+import { cleanBoardElement, newerElement } from '../../shared/study.ts';
+import { signUp, startServer, type Client, type TestServer } from './helpers.ts';
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c63f80f040009fb03fdfb5e6b2b0000000049454e44ae426082', 'hex');
+
+describe('lousa: regras (shared)', () => {
+  it('tira iframe e link estranho; versão maior vence, empate decide pelo nonce', () => {
+    assert.equal(cleanBoardElement({ id: 'a', type: 'embeddable', version: 1 }), null);
+    assert.equal(cleanBoardElement({ id: 'a', type: 'rectangle' }), null);
+    assert.equal(cleanBoardElement({ id: 'a', type: 'rectangle', version: 1, link: 'javascript:alert(1)' })!.link, null);
+    assert.equal(cleanBoardElement({ id: 'a', type: 'rectangle', version: 1, link: 'https://x.org' })!.link, 'https://x.org');
+    assert.equal(newerElement(undefined, { version: 1 }), true);
+    assert.equal(newerElement({ version: 3 }, { version: 2 }), false);
+    assert.equal(newerElement({ version: 3, versionNonce: 50 }, { version: 3, versionNonce: 10 }), true);
+    assert.equal(newerElement({ version: 3, versionNonce: 10 }, { version: 3, versionNonce: 50 }), false);
+  });
+});
+
+describe('lousa: estante e sincronização', () => {
+  let server: TestServer;
+  const sockets: Socket[] = [];
+  before(async () => {
+    server = await startServer({ STUDY_SERVERS: '*' });
+  });
+  after(async () => {
+    for (const s of sockets) s.disconnect();
+    await server.stop();
+  });
+
+  async function setup() {
+    const [ana, bia, fora] = [await signUp(server, 'ana'), await signUp(server, 'bia'), await signUp(server, 'fora')];
+    const serverId = (await ana.post('/servers', { name: 'Escola' })).body.id as string;
+    const channelId = (await ana.post(`/servers/${serverId}/channels`, { name: 'Biblioteca', type: 'study' })).body.id as string;
+    const code = (await ana.post(`/servers/${serverId}/invites`, {})).body.code as string;
+    assert.equal((await bia.post(`/invites/${code}`)).status, 200);
+    const [a, b, f] = await Promise.all([ana, bia, fora].map((p) => connect(server, p)));
+    sockets.push(a, b, f);
+    return { ana, bia, fora, serverId, channelId, a, b, f };
+  }
+
+  it('cria na estante; quem é de fora não vê; só quem criou (ou a moderação) renomeia e apaga', async () => {
+    const { ana, bia, fora, channelId } = await setup();
+    const item = await bia.post(`/channels/${channelId}/study/items`, { subjectId: 'exatas' });
+    assert.equal(item.status, 200);
+    assert.equal(item.body.title, 'Lousa de Exatas');
+    assert.equal(item.body.subjectId, 'exatas');
+    assert.equal((await fora.get(`/channels/${channelId}/study/items`)).status, 404);
+    const list = (await ana.get(`/channels/${channelId}/study/items`)).body;
+    assert.equal(list.length, 1);
+
+    const anaItem = (await ana.post(`/channels/${channelId}/study/items`, { title: 'Resumo' })).body;
+    assert.equal((await bia.patch(`/study/items/${anaItem.id}`, { title: 'meu' })).status, 403);
+    assert.equal((await bia.del(`/study/items/${anaItem.id}`)).status, 403);
+    // ana é dona do servidor: modera
+    assert.equal((await ana.patch(`/study/items/${item.body.id}`, { title: 'Integrais' })).status, 200);
+    assert.equal((await ana.del(`/study/items/${anaItem.id}`)).status, 200);
+    const after = (await bia.get(`/channels/${channelId}/study/items`)).body;
+    assert.deepEqual(after.map((i: { title: string }) => i.title), ['Integrais']);
+  });
+
+  it('o que um desenha chega ao outro; versão velha não volta; fica salvo quando todos saem', async () => {
+    const { ana, channelId, a, b, f } = await setup();
+    const itemId = (await ana.post(`/channels/${channelId}/study/items`, {})).body.id as string;
+    assert.equal((await emitAck(f, 'board:open', { itemId })).ok, false, 'quem é de fora não abre');
+    const opened = await emitAck(a, 'board:open', { itemId });
+    assert.equal(opened.ok, true);
+    assert.equal(opened.canEdit, true);
+    const seesAna = waitFor(b, 'board:viewers', (d) => (d.userIds as string[]).length === 2);
+    assert.equal((await emitAck(b, 'board:open', { itemId })).ok, true);
+    await seesAna;
+
+    const got = waitFor(b, 'board:update', (d) => d.itemId === itemId);
+    const rect = { id: 'r1', type: 'rectangle', version: 2, versionNonce: 5, x: 10, y: 20 };
+    assert.equal((await emitAck(a, 'board:update', { itemId, elements: [rect, { id: 'x', type: 'iframe', version: 1 }] })).ok, true);
+    const upd = await got;
+    assert.deepEqual((upd.elements as { id: string }[]).map((e) => e.id), ['r1'], 'iframe não passa');
+
+    // versão mais velha é ignorada; a mais nova substitui
+    await emitAck(b, 'board:update', { itemId, elements: [{ ...rect, version: 1, x: 999 }] });
+    await emitAck(b, 'board:update', { itemId, elements: [{ ...rect, version: 3, x: 30 }] });
+    a.emit('board:close', { itemId });
+    b.emit('board:close', { itemId });
+    await new Promise((r) => setTimeout(r, 1900));
+    const again = await emitAck(a, 'board:open', { itemId });
+    const els = again.elements as { id: string; x: number; version: number }[];
+    assert.equal(els.length, 1);
+    assert.equal(els[0].x, 30);
+    assert.equal(els[0].version, 3);
+    a.emit('board:close', { itemId });
+  });
+
+  it('imagem colada: conta no espaço do servidor (como "study") e sai quando a lousa é apagada', async () => {
+    const { ana, bia, serverId, channelId, a } = await setup();
+    const itemId = (await ana.post(`/channels/${channelId}/study/items`, {})).body.id as string;
+    await emitAck(a, 'board:open', { itemId });
+    const file = waitFor(a, 'board:file', (d) => d.itemId === itemId);
+    const up = await upload(bia, itemId, 'imagem-colada-1', PNG);
+    assert.equal(up.status, 200);
+    assert.match(up.body.url, /^\/uploads\/files\/.+\?/);
+    assert.equal(((await file).file as { key: string }).key, 'imagem-colada-1');
+    // mesma chave de novo: não guarda duas vezes
+    assert.equal((await upload(bia, itemId, 'imagem-colada-1', PNG)).status, 200);
+    assert.equal((await upload(bia, itemId, '../../etc', PNG)).status, 400);
+    assert.equal((await upload(bia, itemId, 'nao-e-imagem', Buffer.from('<script>'))).status, 400);
+    let st = (await ana.get(`/servers/${serverId}/storage`)).body;
+    assert.equal(st.byKind.study, PNG.length);
+    const opened = await emitAck(a, 'board:open', { itemId });
+    assert.equal((opened.files as unknown[]).length, 1);
+
+    const gone = waitFor(a, 'board:gone', (d) => d.itemId === itemId);
+    assert.equal((await ana.del(`/study/items/${itemId}`)).status, 200);
+    await gone;
+    st = (await ana.get(`/servers/${serverId}/storage`)).body;
+    assert.equal(st.byKind.study, 0);
+  });
+
+  it('lousa da mesa: só quem está na mesa abre', async () => {
+    const { ana, channelId } = await setup();
+    const t = (await ana.post(`/channels/${channelId}/study/tables`, { subjectId: 'exatas' })).body;
+    assert.equal((await ana.post(`/study/tables/${t.id}/board`, {})).status, 403);
+    assert.equal((await ana.post(`/study/tables/mesa_nao-existe/board`, {})).status, 404);
+  });
+});
+
+async function upload(c: Client, itemId: string, key: string, body: Buffer) {
+  const res = await fetch(`${c.base}/api/study/items/${itemId}/files?key=${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${c.token}` },
+    body: new Uint8Array(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+function connect(server: TestServer, c: Client): Promise<Socket> {
+  const socket: Socket = io(server.url, { auth: { token: c.token }, transports: ['websocket'], forceNew: true, reconnection: false, timeout: 5000 });
+  return new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', reject);
+  });
+}
+
+function emitAck(socket: Socket, event: string, data: unknown): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => socket.emit(event, data, (r: Record<string, unknown>) => resolve(r)));
+}
+
+function waitFor(socket: Socket, event: string, ok: (d: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`não chegou ${event}`)), 4000);
+    const fn = (d: Record<string, unknown>) => {
+      if (!ok(d)) return;
+      clearTimeout(timer);
+      socket.off(event, fn);
+      resolve(d);
+    };
+    socket.on(event, fn);
+  });
+}
