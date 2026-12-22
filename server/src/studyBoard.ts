@@ -14,10 +14,12 @@ import {
   MAX_ITEMS,
   PDF_MAX_BYTES,
   PDF_MAX_PAGES,
+  TABLE_TABS_MAX,
   THUMB_MAX_CHARS,
   cleanBoardElement,
   cleanPdfMark,
   newerElement,
+  tabIdsOf,
   type StudyItem,
 } from '../../shared/study.ts';
 import { channelPermissions, getChannel } from './access.ts';
@@ -182,13 +184,23 @@ export function createItem(
   return row;
 }
 
+interface TableTabs {
+  id: string;
+  item_id: string | null;
+  tabs: string | null;
+}
+
 function deleteItem(item: ItemRow) {
   const timer = live.get(item.id)?.timer;
   if (timer) clearTimeout(timer);
   const files = all<FileRow>('SELECT * FROM study_files WHERE item_id = ?', item.id);
   run('DELETE FROM study_items WHERE id = ?', item.id);
   for (const f of files) removeUpload(f.url);
-  run('UPDATE study_tables SET item_id = NULL WHERE item_id = ?', item.id);
+  // sai das abas das mesas em que estava aberto
+  for (const t of all<TableTabs>("SELECT id, item_id, tabs FROM study_tables WHERE channel_id = ? AND (item_id = ? OR tabs LIKE '%' || ? || '%')", item.channel_id, item.id, item.id)) {
+    const ids = tabIdsOf(t.tabs, t.item_id).filter((x) => x !== item.id);
+    run('UPDATE study_tables SET tabs = ?, item_id = ? WHERE id = ?', JSON.stringify(ids), t.item_id === item.id ? (ids.at(-1) ?? null) : t.item_id, t.id);
+  }
   live.delete(item.id);
   io?.to(room(item.id)).emit('board:gone', { itemId: item.id });
   shelfChanged(item.channel_id);
@@ -581,39 +593,57 @@ export function registerBoardRoutes(api: Router) {
     res.json(fileJson(row));
   });
 
-  // lousa da mesa: quem está na mesa abre (cria na primeira vez) e ela aparece para todo mundo de lá
-  api.post('/study/tables/:tableId/board', (req, res) => {
-    const me = uid(res);
-    const table = get<{ id: string; channel_id: string; name: string; subject_id: string | null; item_id: string | null }>(
-      'SELECT id, channel_id, name, subject_id, item_id FROM study_tables WHERE id = ?',
-      req.params.tableId,
+  // abas da mesa: quem está nela abre uma lousa nova ou algo da estante (lousa ou PDF), e abre para todo mundo de lá
+  const tableOf = (tableId: string, me: string, verb: string) => {
+    const table = get<TableTabs & { channel_id: string; name: string; subject_id: string | null }>(
+      'SELECT id, channel_id, name, subject_id, item_id, tabs FROM study_tables WHERE id = ?',
+      tableId,
     );
     if (!table) fail(404, 'Esta mesa já foi desfeita');
-    if (getVoiceState(me)?.channelId !== table!.id) fail(403, 'Entre na mesa para abrir a lousa dela');
-    const channel = requireStudyChannel(table!.channel_id, me, P.SEND_MESSAGES);
-    let itemId = table!.item_id && get('SELECT 1 FROM study_items WHERE id = ?', table!.item_id) ? table!.item_id : null;
-    // pode abrir na mesa algo que já está na estante
+    if (getVoiceState(me)?.channelId !== table!.id) fail(403, `Entre na mesa para ${verb}`);
+    return table!;
+  };
+
+  api.post('/study/tables/:tableId/board', (req, res) => {
+    const me = uid(res);
+    const table = tableOf(req.params.tableId, me, 'abrir algo nela');
+    const channel = requireStudyChannel(table.channel_id, me, P.SEND_MESSAGES);
+    const alive = tabIdsOf(table.tabs, table.item_id).filter((id) => get('SELECT 1 FROM study_items WHERE id = ?', id));
+    let itemId: string | null = null;
     if (typeof req.body?.itemId === 'string') {
       const picked = requireItem(req.body.itemId, me, P.VIEW_CHANNEL).item;
-      if (picked.kind !== 'board') fail(400, 'Só lousas abrem na mesa');
+      if (picked.channel_id !== channel.id) fail(400, 'Isto é de outra biblioteca');
+      if (picked.personal && !picked.shared) fail(400, 'Compartilhe a sua lousa pessoal antes de abrir na mesa');
       itemId = picked.id;
+    } else if (req.body?.fresh !== true) {
+      // sem dizer o quê: a lousa da mesa (a primeira lousa aberta nela, ou uma nova)
+      itemId = alive.find((id) => get<{ kind: string }>('SELECT kind FROM study_items WHERE id = ?', id)?.kind === 'board') ?? null;
     }
     if (!itemId) {
-      itemId = createItem(channel, me, `${table!.name} · ${today()}`, table!.subject_id).id;
+      const boards = alive.filter((id) => get<{ kind: string }>('SELECT kind FROM study_items WHERE id = ?', id)?.kind === 'board').length;
+      itemId = createItem(channel, me, `${table.name}${boards ? ` ${boards + 1}` : ''} · ${today()}`, table.subject_id).id;
       shelfChanged(channel.id);
     }
-    run('UPDATE study_tables SET item_id = ? WHERE id = ?', itemId, table!.id);
+    let tabs = [...alive.filter((id) => id !== itemId), itemId];
+    // passou do limite: fecha as mais antigas (continuam na estante)
+    while (tabs.length > TABLE_TABS_MAX) tabs = tabs.slice(1);
+    // a ordem das abas é a de abertura: o que já estava aberto fica no lugar
+    if (alive.includes(itemId)) tabs = alive;
+    run('UPDATE study_tables SET item_id = ?, tabs = ?, opened_at = ? WHERE id = ?', itemId, JSON.stringify(tabs), Date.now(), table.id);
     studyChanged(channel.id);
     res.json({ itemId });
   });
 
+  // fecha uma aba da mesa (o item continua na estante); sem dizer qual, fecha todas
   api.delete('/study/tables/:tableId/board', (req, res) => {
     const me = uid(res);
-    const table = get<{ id: string; channel_id: string }>('SELECT id, channel_id FROM study_tables WHERE id = ?', req.params.tableId);
-    if (!table) fail(404, 'Esta mesa já foi desfeita');
-    if (getVoiceState(me)?.channelId !== table!.id) fail(403, 'Entre na mesa para fechar a lousa dela');
-    run('UPDATE study_tables SET item_id = NULL WHERE id = ?', table!.id);
-    studyChanged(table!.channel_id);
+    const table = tableOf(req.params.tableId, me, 'fechar o que está aberto nela');
+    const which = typeof req.query.itemId === 'string' ? req.query.itemId : null;
+    const tabs = which ? tabIdsOf(table.tabs, table.item_id).filter((id) => id !== which) : [];
+    const active = table.item_id && tabs.includes(table.item_id) ? table.item_id : (tabs.at(-1) ?? null);
+    run('UPDATE study_tables SET item_id = ?, tabs = ? WHERE id = ?', active, JSON.stringify(tabs), table.id);
+    if (which) dropBoardIfEmpty(which);
+    studyChanged(table.channel_id);
     res.json({ ok: true });
   });
 }

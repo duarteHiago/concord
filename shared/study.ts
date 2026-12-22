@@ -175,8 +175,35 @@ export interface StudyTable {
   subjectId: string | null;
   createdBy: string;
   createdAt: number;
-  /** item da estante aberto na mesa (a lousa da mesa), ou null */
+  /** o último item aberto na mesa (quem está lá vai para ele), ou null */
   itemId: string | null;
+  /** quando alguém abriu (ou chamou a mesa para) o item aberto: muda até quando é o mesmo item */
+  openedAt: number;
+  /** abas da mesa: lousas e PDFs abertos lá, na ordem em que foram abertos */
+  tabs: StudyTab[];
+}
+
+/** Uma aba da mesa: algo da estante aberto para todo mundo que está nela. */
+export interface StudyTab {
+  id: string;
+  kind: StudyItemKind;
+  title: string;
+}
+
+/** Quantas abas cabem numa mesa (abrir mais fecha a mais antiga). */
+export const TABLE_TABS_MAX = 6;
+
+/** As abas guardadas de uma mesa (JSON de ids, mais o item aberto, que sempre é uma delas). */
+export function tabIdsOf(raw: string | null | undefined, itemId: string | null | undefined): string[] {
+  let ids: string[] = [];
+  try {
+    const v = JSON.parse(raw ?? '[]');
+    if (Array.isArray(v)) ids = v.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // estragado: começa sem abas
+  }
+  if (itemId && !ids.includes(itemId)) ids.push(itemId);
+  return [...new Set(ids)];
 }
 
 export interface StudyState {

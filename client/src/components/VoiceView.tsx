@@ -29,7 +29,6 @@ import {
   VolumeX,
   MessageSquare,
   PictureInPicture2,
-  PenLine,
   Presentation,
   X,
 } from 'lucide-react';
@@ -102,16 +101,16 @@ function WatchersBadge({ people }: { people: { id: string; name: string; color: 
 /**
  * `onBack`: a sala é uma mesa de uma sala de estudo (ver store/study.ts); aparece o "‹ Biblioteca" e some o que
  * depende de um canal de verdade (o papo, a Jam, adesivos e o código compartilhado).
- * `board`: a lousa da mesa (ver components/study/BoardView.tsx): com ela aberta, o palco mostra a lousa e a galera
- * vira bolhas no canto.
+ * `workspace`: o jeito da mesa (ver components/study/TableRoom.tsx): uma barra de abas embaixo do cabeçalho e, com
+ * uma lousa ou um PDF aberto, ele ocupa o palco e a galera fica numa coluna do lado (no celular, bolhas no canto).
  */
-export interface RoomBoard {
-  open: boolean;
-  onToggle: () => void;
-  render: (bubbles: ReactNode) => ReactNode;
+export interface RoomWorkspace {
+  bar: ReactNode;
+  /** o que está aberto; null = a galera no palco, como sempre */
+  content: ReactNode | null;
 }
 
-export function VoiceView({ channel, onBack, board }: { channel: Channel; onBack?: () => void; board?: RoomBoard }) {
+export function VoiceView({ channel, onBack, workspace }: { channel: Channel; onBack?: () => void; workspace?: RoomWorkspace }) {
   const isTable = isTableId(channel.id);
   const detail = useActiveDetail()!;
   const mobile = useMobile();
@@ -183,20 +182,6 @@ export function VoiceView({ channel, onBack, board }: { channel: Channel; onBack
             <DeckQrButton />
             <PhoneCameraQrButton />
             {!isTable && <JamButton detail={detail} channel={channel} />}
-            {board && status === 'connected' && (
-              <button
-                onClick={board.onToggle}
-                aria-pressed={board.open}
-                title={board.open ? 'Voltar para a galera' : 'Abrir a lousa da mesa'}
-                className={cx(
-                  'flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-all active:scale-95',
-                  board.open ? 'bg-accent text-on-accent' : 'bg-surface-3 text-fg hover:bg-surface-4',
-                )}
-              >
-                {board.open ? <Users size={16} /> : <PenLine size={16} />}
-                {board.open ? 'Galera' : 'Lousa'}
-              </button>
-            )}
             {status === 'connected' && <ConnectionQuality onlyWhenBad={mobile} />}
             {canChat && (
               <button
@@ -216,6 +201,7 @@ export function VoiceView({ channel, onBack, board }: { channel: Channel; onBack
         </div>
 
         {channel.stage && status === 'connected' && <StageBar detail={detail} channel={channel} />}
+        {workspace && status === 'connected' && workspace.bar}
 
         <section aria-label="Palco da sala" className="relative min-h-0 flex-1 overflow-hidden rounded-[32px] bg-surface-0">
           {clipsHere ? (
@@ -231,7 +217,19 @@ export function VoiceView({ channel, onBack, board }: { channel: Channel; onBack
             </div>
           ) : (
             <>
-              {board?.open ? board.render(<BoardBubbles detail={detail} />) : <Stage detail={detail} only={channel.stage ? stageSpeakers(inRoom) : null} />}
+              {workspace?.content ? (
+                <div className="flex h-full">
+                  <div className="relative min-w-0 flex-1 overflow-hidden">
+                    {workspace.content}
+                    <div className="md:hidden">
+                      <BoardBubbles detail={detail} />
+                    </div>
+                  </div>
+                  <PeopleRail detail={detail} />
+                </div>
+              ) : (
+                <Stage detail={detail} only={channel.stage ? stageSpeakers(inRoom) : null} />
+              )}
               {!isTable && <StickerLayer channel={channel} />}
               <SoundToast />
               <ReactionLayer />
@@ -565,7 +563,23 @@ function Stage({ detail, only }: { detail: ServerDetail; only: Set<string> | nul
   );
 }
 
-/** Com a lousa da mesa aberta: a galera em bolhas menores, empilhadas no canto, por cima da lousa. */
+/** Com algo aberto na mesa (telas largas): a galera numa coluna do lado, como no FaceTime com algo compartilhado. */
+function PeopleRail({ detail }: { detail: ServerDetail }) {
+  const room = useVoice((s) => s.room);
+  useVoice((s) => s.tick);
+  if (!room) return null;
+  const everyone: Participant[] = [room.localParticipant, ...[...room.remoteParticipants.values()].filter((p) => !phoneCamOwner(p.identity))];
+  const tiles = buildTiles(everyone).filter((t) => t.kind === 'person');
+  return (
+    <aside aria-label="Quem está na mesa" className="hidden w-[108px] shrink-0 flex-col items-center gap-3 overflow-y-auto border-l border-line/60 px-2 py-4 md:flex">
+      {tiles.map((t) => (
+        <Bubble key={t.key} detail={detail} tile={t} />
+      ))}
+    </aside>
+  );
+}
+
+/** Com algo aberto na mesa (celular): a galera em bolhas menores, empilhadas no canto, por cima. */
 function BoardBubbles({ detail }: { detail: ServerDetail }) {
   const room = useVoice((s) => s.room);
   useVoice((s) => s.tick);

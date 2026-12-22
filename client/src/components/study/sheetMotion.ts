@@ -12,11 +12,11 @@ export const OPEN_MS = 480;
  * PDF) não percebe transform depois, e montado no meio da animação acharia que tem o tamanho do cartão.
  * `preload` começa a baixar o código pesado enquanto anima.
  */
-export function useSheetMotion(origin: { x: number; y: number; w: number; h: number } | null, preload?: () => unknown) {
-  const [shown, setShown] = useState(false);
+export function useSheetMotion(origin: { x: number; y: number; w: number; h: number } | null, preload?: () => unknown, instant = false) {
+  const [shown, setShown] = useState(instant);
   const closing = useRef(false);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const [settled, setSettled] = useState(reduced);
+  const [settled, setSettled] = useState(reduced || instant);
 
   useEffect(() => {
     void preload?.();
