@@ -181,11 +181,29 @@ describe('lousa: estante e sincronização', () => {
     assert.equal((await bia.post(`/study/items/${itemId}/thumb`, { dataUrl: png })).status, 200);
     assert.equal((await bia.post(`/study/items/${itemId}/thumb`, { dataUrl: 'javascript:1' })).status, 400);
 
-    // não é lousa: não aceita desenho
+    // não é lousa: desenho não entra; anotação entra, com o autor posto pelo servidor
     await emitAck(a, 'board:open', { itemId });
-    assert.equal((await emitAck(a, 'board:update', { itemId, elements: [{ id: 'q', type: 'rectangle', version: 1 }] })).ok, false);
     const opened = await emitAck(b, 'board:open', { itemId });
     assert.deepEqual(opened.files, [], 'o arquivo do PDF não vai como imagem da lousa');
+    const got = waitFor(a, 'board:update', (d) => d.itemId === itemId);
+    const grifo = { id: 'g1', type: 'highlight', version: 1, page: 2, color: '#FFD60A', rects: [{ x: 0.1, y: 0.2, w: 0.5, h: 0.03 }], excerpt: 'lei de Newton', by: ana.id };
+    const r = await emitAck(b, 'board:update', {
+      itemId,
+      elements: [{ id: 'q', type: 'rectangle', version: 1 }, grifo, { id: 'n1', type: 'note', version: 1, page: 1, x: 2, y: 0.5 }],
+    });
+    assert.equal(r.ok, true);
+    const els = (await got).elements as { id: string; by: string; text: string }[];
+    assert.deepEqual(els.map((e) => e.id), ['g1'], 'retângulo e post-it fora da página não entram');
+    assert.equal(els[0].by, bia.id, 'o autor é quem mandou');
+    // ana (dona do servidor, modera) não edita o grifo da bia, mas pode apagar
+    await emitAck(a, 'board:update', { itemId, elements: [{ ...grifo, version: 2, text: 'meu agora' }] });
+    let again = await emitAck(b, 'board:open', { itemId });
+    assert.equal((again.elements as { text: string }[])[0].text, '');
+    await emitAck(a, 'board:update', { itemId, elements: [{ ...grifo, version: 3, isDeleted: true }] });
+    again = await emitAck(b, 'board:open', { itemId });
+    const g = (again.elements as { isDeleted: boolean; by: string }[])[0];
+    assert.equal(g.isDeleted, true);
+    assert.equal(g.by, bia.id);
     const seen = waitFor(b, 'pdf:pages', (d) => (d.pages as Record<string, number>)[ana.id] === 5);
     a.emit('pdf:page', { itemId, page: 5 });
     a.emit('pdf:page', { itemId, page: 99999 });

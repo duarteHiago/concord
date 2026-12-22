@@ -2,15 +2,16 @@
 // (duas páginas, virada animada ou não). Cada um vê em que página a galera está (fotos na barra de progresso e no
 // canto de cada página) e pode "Seguir" alguém. A página de cada um vai pelo socket (pdf:page) e some quando sai.
 import './pdf.css';
-import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, ListTree, Minus, Plus, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { StudyItem } from '../../../../shared/study.ts';
+import { MARK_COLORS, newerElement, type PdfMark, type StudyItem } from '../../../../shared/study.ts';
 import { openPdf, renderPage, type PDFDocumentProxy } from '../../lib/pdf';
 import { getSocket } from '../../lib/socket';
 import { memberName, type Member } from '../../lib/types';
 import { useApp } from '../../store/app';
 import { toast } from '../../store/toast';
 import { Avatar, Spinner, cx } from '../ui';
+import { MarkSheet, MarksContext, NotesPanel, PageLayers, SelectionBar, newId, nonce, rectsOf, type MarksApi } from './PdfMarks';
 import type { ReadMode } from './PdfView';
 
 interface OpenAck {
@@ -19,6 +20,9 @@ interface OpenAck {
   item?: StudyItem;
   viewers?: string[];
   pages?: Record<string, number>;
+  elements?: PdfMark[];
+  canEdit?: boolean;
+  canModerate?: boolean;
 }
 
 function emitAck<T>(event: string, data: unknown): Promise<T> {
@@ -70,6 +74,140 @@ export default function PdfReader({
   const cb = useRef({ onItem, onViewers, onPages, onGone });
   cb.current = { onItem, onViewers, onPages, onGone };
 
+  // ---- anotações ----
+  const [marks, setMarks] = useState<Record<string, PdfMark>>({});
+  const [perm, setPerm] = useState({ edit: false, moderate: false });
+  const [fileUrl, setFileUrl] = useState<string | null>(null);
+  const [title, setTitle] = useState('PDF');
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const [placing, setPlacing] = useState(false);
+  const [panel, setPanel] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [sel, setSel] = useState<{ at: { x: number; y: number }; page: number; rects: PdfMark['rects']; excerpt: string } | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  const merge = useCallback((list: PdfMark[]) => {
+    setMarks((cur) => {
+      let next = cur;
+      for (const m of list) {
+        if (!newerElement(cur[m.id], m)) continue;
+        if (next === cur) next = { ...cur };
+        next[m.id] = m;
+      }
+      return next;
+    });
+  }, []);
+
+  /** cria ou muda uma anotação: aqui na hora, e para a galera pelo socket */
+  const put = useCallback(
+    (m: PdfMark) => {
+      const next = { ...m, version: m.version + 1, versionNonce: nonce(), at: m.at || Date.now(), by: m.by || me || '' };
+      merge([next]);
+      void emitAck<{ ok: boolean; error?: string }>('board:update', { itemId, elements: [next] }).then((r) => {
+        if (!r.ok) toast.error(r.error ?? 'A anotação não foi salva');
+      });
+      return next;
+    },
+    [itemId, merge, me],
+  );
+  const fresh = (p: Partial<PdfMark> & Pick<PdfMark, 'type' | 'page'>): PdfMark => ({
+    id: newId(),
+    version: 0,
+    versionNonce: 0,
+    isDeleted: false,
+    by: me ?? '',
+    at: Date.now(),
+    color: MARK_COLORS[0],
+    ...p,
+  });
+
+  const visible = useMemo(() => Object.values(marks).filter((m) => !m.isDeleted), [marks]);
+  const marksByPage = useMemo(() => {
+    const m = new Map<number, PdfMark[]>();
+    for (const x of visible) if (!hidden.has(x.by)) m.set(x.page, [...(m.get(x.page) ?? []), x]);
+    return m;
+  }, [visible, hidden]);
+  const opened = openId ? marks[openId] : undefined;
+
+  const marksApi: MarksApi = {
+    me,
+    members,
+    canEdit: perm.edit,
+    canModerate: perm.moderate,
+    byPage: marksByPage,
+    placing,
+    place: (pg, x, y) => {
+      setPlacing(false);
+      const m = put(fresh({ type: 'note', page: pg, x, y, text: '' }));
+      setOpenId(m.id);
+    },
+    open: (m) => setOpenId(m.id),
+  };
+
+  // texto selecionado numa página: aparece a barrinha de grifar
+  useEffect(() => {
+    if (!perm.edit) return;
+    const check = () =>
+      window.setTimeout(() => {
+        const s = window.getSelection();
+        if (!s || s.isCollapsed || !s.rangeCount) return setSel(null);
+        const range = s.getRangeAt(0);
+        const node = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+        const pageEl = node?.closest('[data-page]');
+        if (!pageEl || !root.current?.contains(pageEl)) return setSel(null);
+        const rects = rectsOf(range, pageEl);
+        const excerpt = s.toString().replace(/\s+/g, ' ').trim();
+        if (!rects.length || !excerpt) return setSel(null);
+        const b = range.getBoundingClientRect();
+        setSel({ at: { x: b.left + b.width / 2, y: b.top }, page: Number(pageEl.getAttribute('data-page')), rects, excerpt });
+      }, 10);
+    document.addEventListener('mouseup', check);
+    document.addEventListener('touchend', check);
+    document.addEventListener('keyup', check);
+    return () => {
+      document.removeEventListener('mouseup', check);
+      document.removeEventListener('touchend', check);
+      document.removeEventListener('keyup', check);
+    };
+  }, [perm.edit]);
+
+  const highlight = (color: string, comment: boolean) => {
+    if (!sel) return;
+    const m = put(fresh({ type: 'highlight', page: sel.page, rects: sel.rects, excerpt: sel.excerpt.slice(0, 600), color, text: '' }));
+    window.getSelection()?.removeAllRanges();
+    setSel(null);
+    if (comment) setOpenId(m.id);
+  };
+
+  const toggleBookmark = () => {
+    const mine = visible.find((m) => m.type === 'bookmark' && m.page === page && m.by === me);
+    if (mine) put({ ...mine, isDeleted: true });
+    else put(fresh({ type: 'bookmark', page, color: MARK_COLORS[3] }));
+  };
+
+  const exportPdf = async () => {
+    if (!fileUrl) return;
+    setExporting(true);
+    try {
+      const { exportAnnotated } = await import('../../lib/pdfExport');
+      const list = visible.filter((m) => !hidden.has(m.by));
+      const blob = await exportAnnotated(fileUrl, list, (id) => {
+        const who = members.find((m) => m.id === id);
+        return who ? memberName(who) : 'Alguém';
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${title} (anotado).pdf`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } catch {
+      toast.error('Não deu para gerar o PDF com as anotações');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // abre: entra na sala do PDF, pega o endereço do arquivo e quem já está lendo
   useEffect(() => {
     let dead = false;
@@ -84,6 +222,10 @@ export default function PdfReader({
       cb.current.onItem(r.item);
       cb.current.onViewers(r.viewers ?? []);
       cb.current.onPages(r.pages ?? {});
+      setFileUrl(r.item.fileUrl);
+      setTitle(r.item.title);
+      setPerm({ edit: !!r.canEdit, moderate: !!r.canModerate });
+      setMarks(Object.fromEntries((r.elements ?? []).map((m) => [m.id, m])));
       try {
         loaded = await openPdf(r.item.fileUrl);
         if (dead) return void loaded.destroy();
@@ -96,6 +238,7 @@ export default function PdfReader({
     });
     const onViewersEv = (d: { itemId: string; userIds: string[] }) => d.itemId === itemId && cb.current.onViewers(d.userIds);
     const onPagesEv = (d: { itemId: string; pages: Record<string, number> }) => d.itemId === itemId && cb.current.onPages(d.pages);
+    const onUpdate = (d: { itemId: string; elements: PdfMark[] }) => d.itemId === itemId && merge(d.elements);
     const onGoneEv = (d: { itemId: string; message?: string }) => {
       if (d.itemId !== itemId) return;
       toast.info(d.message ?? 'Este PDF foi apagado.');
@@ -106,23 +249,26 @@ export default function PdfReader({
         if (!r.ok) return;
         cb.current.onViewers(r.viewers ?? []);
         cb.current.onPages(r.pages ?? {});
+        merge(r.elements ?? []);
         sent.current = 0;
       });
     };
     socket?.on('board:viewers', onViewersEv);
     socket?.on('pdf:pages', onPagesEv);
+    socket?.on('board:update', onUpdate);
     socket?.on('board:gone', onGoneEv);
     socket?.io.on('reconnect', onReconnect);
     return () => {
       dead = true;
       socket?.off('board:viewers', onViewersEv);
       socket?.off('pdf:pages', onPagesEv);
+      socket?.off('board:update', onUpdate);
       socket?.off('board:gone', onGoneEv);
       socket?.io.off('reconnect', onReconnect);
       socket?.emit('board:close', { itemId });
       void loaded?.destroy();
     };
-  }, [itemId]);
+  }, [itemId, merge]);
 
   // a minha página vai para a galera (quando para de mudar)
   const sent = useRef(0);
@@ -171,9 +317,31 @@ export default function PdfReader({
       </div>
     );
 
+  const myBookmark = visible.some((m) => m.type === 'bookmark' && m.page === page && m.by === me);
   return (
-    <div className="flex h-full flex-col">
+    <MarksContext.Provider value={marksApi}>
+    <div ref={root} className="flex h-full flex-col">
       <div className="relative min-h-0 flex-1">
+        {placing && (
+          <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-surface-1 shadow-lg">
+            Toque na página para colar o post-it
+          </div>
+        )}
+        {panel && (
+          <NotesPanel
+            marks={visible}
+            hidden={hidden}
+            setHidden={setHidden}
+            exporting={exporting}
+            onExport={() => void exportPdf()}
+            onClose={() => setPanel(false)}
+            onJump={(m) => {
+              stopFollow();
+              jump.current(m.page);
+              if (window.innerWidth < 640) setPanel(false);
+            }}
+          />
+        )}
         {mode === 'scroll' ? (
           <Cascade doc={doc} ratio={ratio} page={page} onPage={setPage} jump={jump} byPage={byPage} onManual={stopFollow} />
         ) : (
@@ -189,8 +357,70 @@ export default function PdfReader({
           jump.current(n);
         }}
         onFollow={(id) => onFollow(following === id ? null : id)}
+        bookmarks={visible.filter((m) => m.type === 'bookmark' && !hidden.has(m.by))}
+        tools={
+          <>
+            {perm.edit && (
+              <>
+                <Tool on={placing} onClick={() => setPlacing((v) => !v)} label="Post-it">
+                  <StickyNote size={18} />
+                </Tool>
+                <Tool on={myBookmark} onClick={toggleBookmark} label={myBookmark ? 'Tirar o marcador' : 'Marcar esta página'}>
+                  <Bookmark size={18} fill={myBookmark ? 'currentColor' : 'none'} />
+                </Tool>
+              </>
+            )}
+            <Tool on={panel} onClick={() => setPanel((v) => !v)} label="Anotações" count={visible.length}>
+              <ListTree size={18} />
+            </Tool>
+          </>
+        }
       />
+      {sel && (
+        <SelectionBar
+          at={sel.at}
+          onPick={(c) => highlight(c, false)}
+          onNote={() => highlight(MARK_COLORS[0], true)}
+          onClose={() => {
+            window.getSelection()?.removeAllRanges();
+            setSel(null);
+          }}
+        />
+      )}
+      {opened && !opened.isDeleted && (
+        <MarkSheet
+          key={opened.id}
+          mark={opened}
+          onSave={(m) => put(m)}
+          onDelete={() => {
+            put({ ...opened, isDeleted: true });
+            setOpenId(null);
+          }}
+          onClose={() => setOpenId(null)}
+        />
+      )}
     </div>
+    </MarksContext.Provider>
+  );
+}
+
+function Tool({ on, onClick, label, count, children }: { on: boolean; onClick: () => void; label: string; count?: number; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      className={cx(
+        'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all active:scale-90',
+        on ? 'bg-accent text-white' : 'text-fg-muted hover:bg-surface-3 hover:text-fg',
+      )}
+    >
+      {children}
+      {!!count && (
+        <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-fg px-1 text-center text-[10px] leading-4 font-bold text-surface-1 tabular-nums">{count}</span>
+      )}
+    </button>
   );
 }
 
@@ -317,6 +547,7 @@ function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual }: ViewProps
           {shown.map((n) => (
             <div key={n} className="absolute left-4" style={{ top: GAP + (n - 1) * slot, width: pageW, height: pageW * ratio }}>
               <PageImage doc={doc} n={n} width={pageW} className="h-full w-full rounded-[4px] shadow-[0_1px_4px_rgb(0_0_0/0.18)]" />
+              <PageLayers doc={doc} n={n} width={pageW} />
               <Here people={byPage.get(n)} className="absolute top-2 -right-3" />
             </div>
           ))}
@@ -405,11 +636,13 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
   // deslizar o dedo vira a página
   const swipe = useRef<number | null>(null);
 
-  const face = (n: number, side: 'l' | 'r') => (
+  // `layers`: texto e anotações só nas páginas paradas (a folha que vira é só a imagem)
+  const face = (n: number, side: 'l' | 'r', layers = true) => (
     <div className="relative" style={{ width: pageW, height: pageH }}>
       {n >= 1 && n <= total ? (
         <>
           <PageImage doc={doc} n={n} width={pageW} className="h-full w-full" />
+          {layers && <PageLayers doc={doc} n={n} width={pageW} />}
           <div className={cx('pointer-events-none absolute inset-y-0 w-8', side === 'l' ? 'right-0 bg-gradient-to-l' : 'left-0 bg-gradient-to-r', 'from-black/10 to-transparent')} />
           <Here people={byPage.get(n)} className={cx('absolute top-2', side === 'l' ? 'left-2' : 'right-2')} />
         </>
@@ -427,12 +660,13 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
     <div
       ref={box}
       className="relative flex h-full items-center justify-center select-none"
-      onPointerDown={(e) => (swipe.current = e.clientX)}
+      // deslizar só com o dedo (com o mouse, arrastar é selecionar texto para grifar)
+      onPointerDown={(e) => (swipe.current = e.pointerType === 'touch' ? e.clientX : null)}
       onPointerUp={(e) => {
         if (swipe.current === null) return;
         const dx = e.clientX - swipe.current;
         swipe.current = null;
-        if (Math.abs(dx) > 50) (dx < 0 ? next : prev)();
+        if (Math.abs(dx) > 60 && window.getSelection()?.isCollapsed !== false) (dx < 0 ? next : prev)();
       }}
     >
       <div className="relative flex shadow-[0_8px_30px_rgb(0_0_0/0.18)]" style={{ perspective: 2400 }}>
@@ -445,8 +679,8 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
                 className={cx('pdf-leaf absolute top-0', flip.dir === 1 ? 'pdf-leaf-next' : 'pdf-leaf-prev')}
                 style={{ width: pageW, height: pageH, left: flip.dir === 1 ? pageW : 0, animationDuration: `${FLIP_MS}ms` }}
               >
-                <div className="pdf-leaf-face">{face(flip.dir === 1 ? start + 1 : start, flip.dir === 1 ? 'r' : 'l')}</div>
-                <div className="pdf-leaf-face pdf-leaf-back">{face(flip.dir === 1 ? flip.to : flip.to + 1, flip.dir === 1 ? 'l' : 'r')}</div>
+                <div className="pdf-leaf-face">{face(flip.dir === 1 ? start + 1 : start, flip.dir === 1 ? 'r' : 'l', false)}</div>
+                <div className="pdf-leaf-face pdf-leaf-back">{face(flip.dir === 1 ? flip.to : flip.to + 1, flip.dir === 1 ? 'l' : 'r', false)}</div>
               </div>
             )}
           </>
@@ -493,12 +727,16 @@ function Progress({
   byPage,
   onJump,
   onFollow,
+  bookmarks,
+  tools,
 }: {
   page: number;
   total: number;
   byPage: Map<number, Member[]>;
   onJump: (n: number) => void;
   onFollow: (id: string) => void;
+  bookmarks: PdfMark[];
+  tools: ReactNode;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const at = (n: number) => (total <= 1 ? 0 : ((n - 1) / (total - 1)) * 100);
@@ -508,14 +746,22 @@ function Progress({
     onJump(Math.round(f * (total - 1)) + 1);
   };
   return (
-    <div className="flex h-14 shrink-0 items-center gap-4 border-t border-line bg-surface-2/85 px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
-      <div className="w-20 shrink-0 text-[13px] font-semibold text-fg-muted tabular-nums">
+    <div className="flex h-14 shrink-0 items-center gap-3 border-t border-line bg-surface-2/85 px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+      <div className="w-16 shrink-0 text-[13px] font-semibold text-fg-muted tabular-nums sm:w-20">
         {page} <span className="font-normal text-fg-subtle">de {total}</span>
       </div>
       <div ref={track} onPointerDown={(e) => pick(e.clientX)} className="relative h-8 flex-1 cursor-pointer" role="slider" aria-valuemin={1} aria-valuemax={total} aria-valuenow={page} aria-label="Página">
         <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-surface-4">
           <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.max(1, at(page))}%` }} />
         </div>
+        {[...new Map(bookmarks.map((b) => [b.page, b])).values()].map((b) => (
+          <span
+            key={`b${b.page}`}
+            title={`Marcador na página ${b.page}`}
+            className="pointer-events-none absolute top-0 h-2.5 w-1.5 -translate-x-1/2 [clip-path:polygon(0_0,100%_0,100%_100%,50%_70%,0_100%)]"
+            style={{ left: `${at(b.page)}%`, background: b.color }}
+          />
+        ))}
         {[...byPage.entries()].map(([n, people]) =>
           people.map((m, i) => (
             <button
@@ -531,6 +777,7 @@ function Progress({
           )),
         )}
       </div>
+      <div className="flex shrink-0 items-center gap-0.5">{tools}</div>
     </div>
   );
 }
