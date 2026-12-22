@@ -1,8 +1,8 @@
 // Sala de estudo (canal 'study'): a biblioteca do servidor, no jeito dos apps do iPhone (título grande, listas em
 // grupo, controle segmentado, folhas que sobem de baixo). Três telas: a Biblioteca (meu lugar, mesas e quem está
 // estudando), os Recados (o chat do canal) e a Mesa em que estou (a tela de voz de sempre).
-import { BellOff, ChevronRight, Mic, MicOff, Lock, PenLine, Phone, Plus, Settings2, Users } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BellOff, ChevronRight, Ellipsis, Lock, Mic, MicOff, PenLine, Phone, Settings2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { P, has } from '../../../../shared/permissions.ts';
 import { TABLE_MAX, TOPIC_MAX, type StudyPerson, type StudySubject, type StudyTable } from '../../../../shared/study.ts';
 import { memberName, type Channel, type Member, type ServerDetail, type VoiceState } from '../../lib/types';
@@ -14,9 +14,10 @@ import { toast } from '../../store/toast';
 import { useVoice } from '../../store/voice';
 import { Composer, MessageFeed } from '../ChatView';
 import { MobileBackButton } from '../MobileNav';
-import { Avatar, AvatarStack, Button, Spinner, Toggle, cx } from '../ui';
+import { Avatar, AvatarStack, Button, Modal, Spinner, Toggle, cx } from '../ui';
 import { VoiceView } from '../VoiceView';
 import { BoardOverlay, EmbeddedBoard } from './BoardView';
+import { AddTile, Rail, tint } from './Rails';
 import { Shelf } from './Shelf';
 import { PomodoroPill } from './Pomodoro';
 import { SubjectIcon } from './SubjectIcon';
@@ -75,7 +76,7 @@ export function StudyView({ channel }: { channel: Channel }) {
   return (
     <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
       <BoardOverlay members={detail.members} />
-      <Header channel={channel} view={view} setView={setView} hasTable={!!tableHere} />
+      <Header channel={channel} view={view} setView={setView} />
       {view === 'chat' ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <MessageFeed channel={channel} />
@@ -138,19 +139,19 @@ function TableRoom({ channel, table, members, onBack }: { channel: Channel; tabl
 
 // ------------------------------------------------------------------ cabeçalho
 
-function Header({ channel, view, setView, hasTable }: { channel: Channel; view: View; setView: (v: View) => void; hasTable: boolean }) {
+function Header({ channel, view, setView }: { channel: Channel; view: View; setView: (v: View) => void }) {
+  const detail = useActiveDetail()!;
   const state = useStudy((s) => s.states[channel.id]);
   const seated = useStudy((s) => s.seated?.channelId === channel.id);
   const [editing, setEditing] = useState(false);
   const canManage = has(channel.permissions, P.MANAGE_CHANNELS);
-  const people = state?.people.length ?? 0;
+  const people = state?.people ?? [];
   const tables = state?.tables.length ?? 0;
-  const subtitle = people
-    ? `${people} ${people === 1 ? 'pessoa estudando' : 'pessoas estudando'}${tables ? ` · ${tables} ${tables === 1 ? 'mesa' : 'mesas'}` : ''}`
-    : tables
-      ? `${tables} ${tables === 1 ? 'mesa aberta' : 'mesas abertas'}`
-      : 'Ninguém estudando agora';
-  const segments: [View, string][] = [['library', 'Biblioteca'], ['chat', 'Recados'], ...(hasTable ? ([['table', 'Minha mesa']] as [View, string][]) : [])];
+  const faces = people.flatMap((p) => {
+    const m = detail.members.find((x) => x.id === p.userId);
+    return m ? [{ id: m.id, name: memberName(m), color: m.avatarColor, src: m.avatarUrl, frame: m.frame }] : [];
+  });
+  const parts = [people.length && `${people.length} ${people.length === 1 ? 'estudando' : 'estudando'}`, tables && `${tables} ${tables === 1 ? 'mesa' : 'mesas'}`].filter(Boolean);
 
   return (
     <header className="shrink-0 px-4 pt-4 md:px-8 md:pt-6">
@@ -159,10 +160,10 @@ function Header({ channel, view, setView, hasTable }: { channel: Channel; view: 
           <MobileBackButton />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[28px] leading-tight font-extrabold tracking-tight md:text-[34px]">{channel.name}</h1>
-            <p className="mt-0.5 flex items-center gap-1.5 text-[15px] text-fg-muted">
-              {people > 0 && <span className="h-2 w-2 rounded-full bg-ok" />}
-              {subtitle}
-            </p>
+            <div className="mt-1 flex h-6 items-center gap-2 text-[15px] text-fg-muted">
+              {faces.length > 0 && <AvatarStack people={faces} size={22} max={5} />}
+              {parts.length ? parts.join(' · ') : 'Ninguém por aqui ainda'}
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 pt-1">
             {state && <PomodoroPill channelId={channel.id} pomodoro={state.pomodoro} offset={state.offset} canControl={seated} />}
@@ -180,7 +181,12 @@ function Header({ channel, view, setView, hasTable }: { channel: Channel; view: 
         </div>
         {/* controle segmentado do iOS: um trilho cinza e o escolhido em branco, com sombra */}
         <div role="tablist" className="mt-4 mb-1 flex rounded-[10px] bg-surface-4/70 p-[3px]">
-          {segments.map(([id, label]) => (
+          {(
+            [
+              ['library', 'Biblioteca'],
+              ['chat', 'Recados'],
+            ] as const
+          ).map(([id, label]) => (
             <button
               key={id}
               role="tab"
@@ -221,6 +227,7 @@ function Library({
   const me = useApp((s) => s.me?.id);
   const now = useNow(30_000) + state.offset;
   const [newTable, setNewTable] = useState(false);
+  const [person, setPerson] = useState<string | null>(null);
   const canConnect = has(channel.permissions, P.CONNECT);
   const subjectOf = (id: string | null) => state.subjects.find((s) => s.id === id) ?? null;
   const memberOf = (id: string) => detail.members.find((m) => m.id === id);
@@ -234,51 +241,32 @@ function Library({
   }, [voiceStates, state.tables]);
   // eu primeiro, depois quem chegou antes
   const people = [...state.people].sort((a, b) => (a.userId === me ? -1 : b.userId === me ? 1 : a.since - b.since));
+  // a minha mesa vem primeiro na fileira
+  const tables = [...state.tables].sort((a, b) => (a.id === tableHere?.id ? -1 : b.id === tableHere?.id ? 1 : 0));
+  const selected = person ? state.people.find((p) => p.userId === person) : undefined;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))] md:px-8">
+    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))] md:px-8">
       <div className="mx-auto max-w-3xl space-y-7">
-        {tableHere && (
-          <button onClick={openTable} className="flex w-full items-center gap-3 rounded-[18px] bg-ok/12 p-3 text-left transition-colors hover:bg-ok/18">
-            <SubjectIcon subject={subjectOf(tableHere.subjectId)} size={36} />
-            <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold">Você está na {tableHere.name}</div>
-              <div className="text-[13px] text-fg-muted">Toque para voltar à mesa</div>
-            </div>
-            <ChevronRight size={18} className="text-fg-subtle" />
-          </button>
-        )}
+        <NowCard channel={channel} serverId={serverId} subjects={state.subjects} now={now} table={tableHere} openTable={openTable} />
 
-        <MySeat channel={channel} serverId={serverId} subjects={state.subjects} now={now} />
-
-        <Section
-          title="Mesas"
-          action={
-            canConnect && (
-              <button onClick={() => setNewTable(true)} className="flex items-center gap-1 text-[15px] font-semibold text-accent hover:opacity-80">
-                <Plus size={17} strokeWidth={2.5} /> Nova mesa
-              </button>
-            )
-          }
-          footer={state.tables.length ? null : 'Uma mesa é um cantinho com voz e tela para estudar junto. Ela some sozinha quando todo mundo sai.'}
-        >
-          {state.tables.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {state.tables.map((t) => (
-                <TableCard
-                  key={t.id}
-                  table={t}
-                  subject={subjectOf(t.subjectId)}
-                  inside={voiceStates.filter((v) => v.channelId === t.id)}
-                  members={detail.members}
-                  mine={tableHere?.id === t.id}
-                  canConnect={canConnect}
-                  onJoin={() => (tableHere?.id === t.id ? openTable() : void useStudy.getState().joinTable(serverId, t.id))}
-                />
-              ))}
-            </div>
+        <Rail title="Mesas" count={tables.length}>
+          {tables.map((t) => (
+            <TableCard
+              key={t.id}
+              table={t}
+              subject={subjectOf(t.subjectId)}
+              inside={voiceStates.filter((v) => v.channelId === t.id)}
+              members={detail.members}
+              mine={tableHere?.id === t.id}
+              canConnect={canConnect}
+              onJoin={() => (tableHere?.id === t.id ? openTable() : void useStudy.getState().joinTable(serverId, t.id))}
+            />
+          ))}
+          {canConnect && (
+            <AddTile label="Nova mesa" hint={tables.length ? undefined : 'voz e tela para estudar junto'} onClick={() => setNewTable(true)} className="h-[176px] w-[176px]" />
           )}
-        </Section>
+        </Rail>
 
         <Shelf
           channelId={channel.id}
@@ -286,21 +274,17 @@ function Library({
           canCreate={has(channel.permissions, P.SEND_MESSAGES)}
           canModerate={has(channel.permissions, P.MANAGE_MESSAGES)}
           now={now}
-          header={(title, action, footer, body) => (
-            <Section title={title} action={action} footer={footer}>
-              {body}
-            </Section>
-          )}
         />
 
-        <Section
-          title={`Na biblioteca${people.length ? ` · ${people.length}` : ''}`}
-          footer={people.length ? null : 'Quando alguém sentar, aparece aqui com o que está estudando.'}
-        >
-          {people.length > 0 && (
-            <Group>
+        <section>
+          <h2 className="mb-3 px-1 text-[20px] leading-none font-bold tracking-tight">
+            Na biblioteca
+            {people.length > 0 && <span className="ml-1.5 text-[15px] font-semibold text-fg-subtle tabular-nums">{people.length}</span>}
+          </h2>
+          {people.length ? (
+            <div className="grid grid-cols-3 gap-x-2 gap-y-4 sm:grid-cols-4 md:grid-cols-5">
               {people.map((p) => (
-                <PersonRow
+                <PersonTile
                   key={p.userId}
                   person={p}
                   member={memberOf(p.userId)}
@@ -308,13 +292,14 @@ function Library({
                   table={atTable.get(p.userId) ?? null}
                   isMe={p.userId === me}
                   now={now}
-                  canCall={canConnect}
-                  onCall={() => void useStudy.getState().call(serverId, channel.id, p.userId)}
+                  onOpen={() => setPerson(p.userId)}
                 />
               ))}
-            </Group>
+            </div>
+          ) : (
+            <EmptySeats />
           )}
-        </Section>
+        </section>
       </div>
       {newTable && (
         <NewTableSheet
@@ -327,56 +312,66 @@ function Library({
           }}
         />
       )}
+      {selected && (
+        <PersonSheet
+          person={selected}
+          member={memberOf(selected.userId)}
+          subject={subjectOf(selected.subjectId)}
+          table={atTable.get(selected.userId) ?? null}
+          isMe={selected.userId === me}
+          now={now}
+          canCall={canConnect}
+          onCall={() => {
+            setPerson(null);
+            void useStudy.getState().call(serverId, channel.id, selected.userId);
+          }}
+          onClose={() => setPerson(null)}
+        />
+      )}
     </div>
   );
 }
 
-/** Seção de lista do iOS: título pequeno em cima, conteúdo e uma nota cinza embaixo. */
-function Section({ title, action, footer, children }: { title: string; action?: ReactNode; footer?: ReactNode; children?: ReactNode }) {
+/** Ninguém sentado: cadeiras vazias em vez de um parágrafo. */
+function EmptySeats() {
   return (
-    <section>
-      <div className="mb-2 flex items-end justify-between px-1">
-        <h2 className="text-[13px] font-semibold tracking-wide text-fg-subtle uppercase">{title}</h2>
-        {action}
+    <div className="flex items-center gap-4 rounded-[22px] bg-surface-3/60 px-5 py-4">
+      <div className="flex -space-x-2">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="h-10 w-10 rounded-full border-2 border-dashed border-line bg-surface-2" style={{ opacity: 1 - i * 0.25 }} />
+        ))}
       </div>
-      {children}
-      {footer && <p className="mt-2 px-1 text-[13px] leading-snug text-fg-subtle">{footer}</p>}
-    </section>
+      <span className="text-[15px] text-fg-muted">Ninguém sentado ainda</span>
+    </div>
   );
 }
 
-/** Lista agrupada ("inset grouped"): um cartão com as linhas separadas por um fio que começa depois do ícone. */
-function Group({ children }: { children: ReactNode }) {
-  return <div className="overflow-hidden rounded-[18px] bg-surface-3 [&>*+*]:border-t [&>*+*]:border-line">{children}</div>;
-}
+// ------------------------------------------------------------------ cartão do topo
 
-function Row({ icon, children, onClick, trailing }: { icon?: ReactNode; children: ReactNode; onClick?: () => void; trailing?: ReactNode }) {
-  const body = (
-    <>
-      {icon}
-      <div className="min-w-0 flex-1">{children}</div>
-      {trailing}
-    </>
-  );
-  return onClick ? (
-    <button
-      onClick={onClick}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-surface-4/50 active:bg-surface-4"
-    >
-      {body}
-    </button>
-  ) : (
-    <div className="flex min-h-[52px] items-center gap-3 px-4 py-2">{body}</div>
-  );
-}
-
-// ------------------------------------------------------------------ meu lugar
-
-function MySeat({ channel, serverId, subjects, now }: { channel: Channel; serverId: string; subjects: StudySubject[]; now: number }) {
+/**
+ * O meu momento na biblioteca, num cartão só: em pé, escolhe a matéria e o assunto e senta; sentado, mostra há
+ * quanto tempo, e a mesa em que estou (com o atalho para voltar). As preferências ficam na folha do "⋯".
+ */
+function NowCard({
+  channel,
+  serverId,
+  subjects,
+  now,
+  table,
+  openTable,
+}: {
+  channel: Channel;
+  serverId: string;
+  subjects: StudySubject[];
+  now: number;
+  table: StudyTable | null;
+  openTable: () => void;
+}) {
   const seated = useStudy((s) => s.seated?.channelId === channel.id);
   const since = useStudy((s) => s.states[channel.id]?.people.find((p) => p.userId === useApp.getState().me?.id)?.since);
   const [status, setLocal] = useState(() => readStatus(channel.id));
   const [picking, setPicking] = useState(false);
+  const [prefs, setPrefs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState(status.topic);
   useEffect(() => {
@@ -385,6 +380,7 @@ function MySeat({ channel, serverId, subjects, now }: { channel: Channel; server
     setTopic(st.topic);
   }, [channel.id]);
   const subject = subjects.find((s) => s.id === status.subjectId) ?? null;
+  const tableSubject = table ? (subjects.find((s) => s.id === table.subjectId) ?? null) : null;
 
   // a base é sempre o que está guardado (o assunto chega com atraso e não pode desfazer a matéria escolhida antes)
   const update = (patch: Partial<typeof status>) => {
@@ -408,51 +404,69 @@ function MySeat({ channel, serverId, subjects, now }: { channel: Channel; server
   };
 
   return (
-    <Section title="Meu lugar" footer={seated ? null : 'Sentar mostra para a galera que você está estudando. Você escolhe se conta o quê.'}>
-      <Group>
-        <Row
-          icon={<SubjectIcon subject={subject} size={30} />}
-          onClick={() => setPicking(true)}
-          trailing={
-            <span className="flex items-center gap-1 text-[15px] text-fg-subtle">
-              {subject?.name ?? 'Escolher'}
-              <ChevronRight size={17} />
-            </span>
-          }
-        >
-          <span className="text-[15px]">Matéria</span>
-        </Row>
-        <Row>
+    <div className="relative overflow-hidden rounded-[26px] bg-surface-3 p-4 transition-[background] duration-500 md:p-5" style={tint(subject?.color)}>
+      <div className="flex items-center gap-3.5">
+        <button onClick={() => setPicking(true)} title="Escolher a matéria" className="shrink-0 transition-transform active:scale-90">
+          <SubjectIcon subject={subject} size={56} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-[13px] font-semibold text-fg-muted">
+            {seated ? (
+              <>
+                <span className="h-2 w-2 animate-pulse rounded-full bg-ok" />
+                Estudando · {since ? elapsed(now - since) : 'agora'}
+              </>
+            ) : (
+              <button onClick={() => setPicking(true)} className="flex items-center gap-0.5 hover:text-fg">
+                {subject?.name ?? 'Escolha a matéria'}
+                <ChevronRight size={14} />
+              </button>
+            )}
+            {status.hidden && <Lock size={12} className="text-fg-subtle" aria-label="Só aparece 'Estudando'" />}
+            {status.dnd && <BellOff size={12} className="text-fg-subtle" aria-label="Não aceita chamados" />}
+          </div>
           <input
             value={topic}
             onChange={(e) => setTopic(e.target.value.slice(0, TOPIC_MAX))}
-            placeholder="O que está estudando? (ex.: integrais)"
-            className="w-full bg-transparent text-[15px] outline-none placeholder:text-fg-subtle"
+            placeholder={seated ? 'O que está estudando?' : 'O que você vai estudar?'}
+            className="mt-0.5 w-full bg-transparent text-[20px] leading-tight font-bold tracking-tight outline-none placeholder:text-fg-subtle/80"
           />
-        </Row>
-        <Row trailing={<Toggle checked={!status.hidden} onChange={(v) => update({ hidden: !v })} />}>
-          <div className="text-[15px]">Mostrar o que estudo</div>
-          <div className="text-[13px] text-fg-subtle">{status.hidden ? 'A galera vê só "Estudando"' : 'A matéria e o assunto aparecem para a galera'}</div>
-        </Row>
-        <Row trailing={<Toggle checked={!status.dnd} onChange={(v) => update({ dnd: !v })} />}>
-          <div className="text-[15px]">Aceitar chamados</div>
-          <div className="text-[13px] text-fg-subtle">{status.dnd ? 'Ninguém consegue te chamar para conversar' : 'Alguém pode te chamar para uma mesa'}</div>
-        </Row>
-      </Group>
-      <div className="mt-3 flex items-center gap-3 px-1">
+        </div>
+        <button
+          onClick={() => setPrefs(true)}
+          title="Preferências"
+          aria-label="Preferências"
+          className="flex h-9 w-9 shrink-0 items-center justify-center self-start rounded-full bg-surface-1/60 text-fg-muted backdrop-blur transition-colors hover:text-fg"
+        >
+          <Ellipsis size={18} />
+        </button>
+      </div>
+
+      <div className="mt-4 flex items-center gap-2">
         {seated ? (
-          <>
-            <span className="flex-1 text-[13px] text-fg-subtle">{since ? `Estudando há ${elapsed(now - since)}` : 'Sentado'}</span>
-            <Button variant="secondary" onClick={() => useStudy.getState().leave()}>
-              Levantar
-            </Button>
-          </>
+          <button
+            onClick={() => useStudy.getState().leave()}
+            className="h-11 rounded-full bg-surface-1/70 px-5 text-[15px] font-semibold backdrop-blur transition-all hover:bg-surface-1 active:scale-95"
+          >
+            Levantar
+          </button>
         ) : (
-          <Button className="h-12 w-full text-[15px]" loading={busy} onClick={() => void sit()}>
-            Sentar na biblioteca
+          <Button className="h-11 rounded-full px-6 text-[15px]" loading={busy} onClick={() => void sit()}>
+            Sentar
           </Button>
         )}
+        {table && (
+          <button
+            onClick={openTable}
+            className="ml-auto flex h-11 min-w-0 items-center gap-2 rounded-full bg-ok py-1 pr-4 pl-1.5 text-[15px] font-semibold text-white shadow-sm transition-all hover:brightness-105 active:scale-95"
+          >
+            <SubjectIcon subject={tableSubject} size={32} />
+            <span className="truncate">{table.name}</span>
+            <ChevronRight size={17} className="shrink-0" />
+          </button>
+        )}
       </div>
+
       {picking && (
         <SubjectPickerSheet
           subjects={subjects}
@@ -464,7 +478,27 @@ function MySeat({ channel, serverId, subjects, now }: { channel: Channel; server
           }}
         />
       )}
-    </Section>
+      {prefs && (
+        <Modal title="Preferências" onClose={() => setPrefs(false)}>
+          <div className="overflow-hidden rounded-[18px] bg-surface-3 [&>*+*]:border-t [&>*+*]:border-line">
+            <label className="flex min-h-[56px] items-center gap-3 px-4 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px]">Mostrar o que estudo</div>
+                <div className="text-[13px] text-fg-subtle">{status.hidden ? 'A galera vê só "Estudando"' : 'A matéria e o assunto aparecem'}</div>
+              </div>
+              <Toggle checked={!status.hidden} onChange={(v) => update({ hidden: !v })} />
+            </label>
+            <label className="flex min-h-[56px] items-center gap-3 px-4 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px]">Aceitar chamados</div>
+                <div className="text-[13px] text-fg-subtle">{status.dnd ? 'Ninguém te chama para conversar' : 'Podem te chamar para uma mesa'}</div>
+              </div>
+              <Toggle checked={!status.dnd} onChange={(v) => update({ dnd: !v })} />
+            </label>
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -490,65 +524,93 @@ function TableCard({
   const speaking = useVoice((s) => (s.channelId === table.id ? s.speaking : null));
   const people = inside.flatMap((v) => {
     const m = members.find((x) => x.id === v.userId);
-    return m
-      ? [
-          {
-            id: m.id,
-            name: memberName(m),
-            color: m.avatarColor,
-            src: m.avatarUrl,
-            frame: m.frame,
-            speaking: !!speaking?.[m.id],
-          },
-        ]
-      : [];
+    return m ? [{ id: m.id, name: memberName(m), color: m.avatarColor, src: m.avatarUrl, frame: m.frame, speaking: !!speaking?.[m.id] }] : [];
   });
   const full = inside.length >= TABLE_MAX && !mine;
   const streaming = inside.some((v) => v.streaming);
+  const disabled = (!canConnect || full) && !mine;
   return (
-    <div className={cx('flex flex-col gap-3 rounded-[22px] bg-surface-3 p-4', mine && 'ring-2 ring-ok/60')}>
-      <div className="flex items-center gap-3">
-        <SubjectIcon subject={subject} size={44} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[17px] leading-tight font-semibold">{table.name}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-subtle">
-            {subject?.name ?? 'Sem matéria'}
-            {streaming && <span className="rounded-full bg-live/15 px-1.5 text-[11px] font-bold text-live">tela</span>}
-            {table.itemId && (
-              <span className="flex items-center gap-0.5 rounded-full bg-accent/12 px-1.5 text-[11px] font-bold text-accent">
-                <PenLine size={10} strokeWidth={2.6} /> lousa
-              </span>
-            )}
-          </div>
+    <button
+      onClick={onJoin}
+      disabled={disabled}
+      className={cx(
+        'relative flex h-[176px] w-[176px] shrink-0 snap-start flex-col rounded-[22px] bg-surface-3 p-3.5 text-left transition-all hover:brightness-[1.03] active:scale-[0.97] disabled:opacity-50',
+        mine && 'ring-2 ring-ok',
+      )}
+      style={tint(subject?.color ?? '#8E8E93')}
+    >
+      <div className="flex items-start justify-between">
+        <SubjectIcon subject={subject} size={46} />
+        <div className="flex flex-col items-end gap-1">
+          {mine && <span className="rounded-full bg-ok px-2 py-0.5 text-[11px] font-bold text-white">Você</span>}
+          {streaming && <span className="rounded-full bg-live/15 px-1.5 text-[11px] font-bold text-live">tela</span>}
+          {table.itemId && (
+            <span className="flex items-center gap-0.5 rounded-full bg-accent/12 px-1.5 text-[11px] font-bold text-accent">
+              <PenLine size={10} strokeWidth={2.6} /> lousa
+            </span>
+          )}
         </div>
       </div>
-      <div className="flex items-center gap-3">
-        {people.length ? (
-          <AvatarStack people={people} size={28} max={5} />
-        ) : (
-          <span className="flex items-center gap-1.5 text-[13px] text-fg-subtle">
-            <Users size={14} /> Mesa vazia
-          </span>
-        )}
-        <span className="flex-1 text-right text-[13px] text-fg-subtle tabular-nums">
-          {inside.length}/{TABLE_MAX}
-        </span>
-        <button
-          disabled={(!canConnect || full) && !mine}
-          onClick={onJoin}
-          className={cx(
-            'h-8 shrink-0 rounded-full px-4 text-[14px] font-semibold transition-all active:scale-95 disabled:opacity-40',
-            mine ? 'bg-ok text-white' : 'bg-accent text-on-accent hover:bg-accent-hover',
-          )}
-        >
-          {mine ? 'Abrir' : full ? 'Cheia' : 'Sentar'}
-        </button>
+      <div className="mt-auto">
+        <div className="line-clamp-2 text-[16px] leading-tight font-bold">{table.name}</div>
+        <div className="mt-2 flex h-7 items-center justify-between gap-2">
+          {people.length ? <AvatarStack people={people} size={26} max={4} /> : <span className="text-[13px] text-fg-subtle">Vazia</span>}
+          <span className="text-[13px] font-semibold text-fg-muted tabular-nums">{full ? 'Cheia' : `${inside.length}/${TABLE_MAX}`}</span>
+        </div>
       </div>
-    </div>
+    </button>
   );
 }
 
-function PersonRow({
+/** Quem está na biblioteca: a foto com a matéria no canto e o microfone (em call numa mesa ou em silêncio). */
+function PersonTile({
+  person,
+  member,
+  subject,
+  table,
+  isMe,
+  now,
+  onOpen,
+}: {
+  person: StudyPerson;
+  member: Member | undefined;
+  subject: StudySubject | null;
+  table: StudyTable | null;
+  isMe: boolean;
+  now: number;
+  onOpen: () => void;
+}) {
+  const name = member ? memberName(member) : 'Alguém';
+  const line = person.hidden ? 'Estudando' : person.topic || subject?.name || 'Estudando';
+  return (
+    <button onClick={onOpen} className="flex min-w-0 flex-col items-center gap-1.5 rounded-2xl p-1 text-center transition-transform active:scale-95">
+      <div className="relative">
+        <Avatar name={name} color={member?.avatarColor ?? '#888'} src={member?.avatarUrl} frame={member?.frame} size={60} />
+        {!person.hidden && subject && <SubjectIcon subject={subject} size={24} className="absolute -right-1 -bottom-1 ring-[3px] ring-surface-1" />}
+        <span
+          title={table ? `Em call na ${table.name}` : 'Estudando em silêncio'}
+          className={cx(
+            'absolute -top-0.5 -right-1 flex h-6 w-6 items-center justify-center rounded-full ring-[3px] ring-surface-1',
+            table ? 'bg-ok text-white' : 'bg-surface-4 text-fg-subtle',
+          )}
+        >
+          {table ? <Mic size={12} strokeWidth={2.6} /> : <MicOff size={12} strokeWidth={2.6} />}
+        </span>
+      </div>
+      <div className="w-full min-w-0">
+        <div className="truncate text-[13px] font-semibold">{isMe ? 'Você' : name.split(' ')[0]}</div>
+        <div className="flex items-center justify-center gap-0.5 truncate text-[12px] text-fg-subtle">
+          {person.hidden && <Lock size={10} className="shrink-0" />}
+          <span className="truncate">{line}</span>
+        </div>
+        <div className="text-[11px] text-fg-subtle/80 tabular-nums">{elapsed(now - person.since)}</div>
+      </div>
+    </button>
+  );
+}
+
+/** Tocar numa pessoa: o que ela estuda, onde está e o botão de chamar. */
+function PersonSheet({
   person,
   member,
   subject,
@@ -557,6 +619,7 @@ function PersonRow({
   now,
   canCall,
   onCall,
+  onClose,
 }: {
   person: StudyPerson;
   member: Member | undefined;
@@ -566,58 +629,47 @@ function PersonRow({
   now: number;
   canCall: boolean;
   onCall: () => void;
+  onClose: () => void;
 }) {
   const name = member ? memberName(member) : 'Alguém';
-  const line = person.hidden ? 'Estudando' : [subject?.name, person.topic].filter(Boolean).join(' · ') || 'Estudando';
   return (
-    <Row
-      icon={
-        <div className="relative">
-          <Avatar name={name} color={member?.avatarColor ?? '#888'} src={member?.avatarUrl} frame={member?.frame} size={40} />
-          {!person.hidden && subject && <SubjectIcon subject={subject} size={18} className="absolute -right-1 -bottom-1 ring-2 ring-surface-3" />}
+    <Modal onClose={onClose} width={380}>
+      <div className="flex flex-col items-center gap-3 pt-2 text-center">
+        <Avatar name={name} color={member?.avatarColor ?? '#888'} src={member?.avatarUrl} frame={member?.frame} size={84} />
+        <div>
+          <div className="text-[22px] font-bold tracking-tight">{isMe ? 'Você' : name}</div>
+          <div className="text-[15px] text-fg-muted">Estudando há {elapsed(now - person.since)}</div>
         </div>
-      }
-      trailing={
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-[13px] text-fg-subtle tabular-nums">{elapsed(now - person.since)}</span>
-          {/* em silêncio (só sentado) ou em call numa mesa: dá para ver de longe quem está conversando */}
-          {table ? (
-            <span title={`Em call na ${table.name}`} aria-label={`Em call na ${table.name}`} className="flex h-6 w-6 items-center justify-center rounded-full bg-ok/15 text-ok">
-              <Mic size={13} strokeWidth={2.4} />
-            </span>
+        {person.hidden ? (
+          <div className="flex items-center gap-1.5 rounded-full bg-surface-3 px-3 py-1.5 text-[14px] text-fg-muted">
+            <Lock size={13} /> Prefere não contar o quê
+          </div>
+        ) : (
+          <div className="flex items-center gap-2.5 rounded-[18px] bg-surface-3 px-3 py-2 text-left" style={tint(subject?.color)}>
+            <SubjectIcon subject={subject} size={36} />
+            <div>
+              <div className="text-[15px] font-semibold">{subject?.name ?? 'Sem matéria'}</div>
+              {person.topic && <div className="text-[13px] text-fg-muted">{person.topic}</div>}
+            </div>
+          </div>
+        )}
+        <div className="flex items-center gap-1.5 text-[14px] text-fg-muted">
+          {table ? <Mic size={14} className="text-ok" /> : <MicOff size={14} />}
+          {table ? `Em call na ${table.name}` : 'Estudando em silêncio'}
+        </div>
+        {!isMe &&
+          (person.dnd ? (
+            <div className="flex items-center gap-1.5 text-[14px] text-fg-subtle">
+              <BellOff size={14} /> Prefere não ser chamado agora
+            </div>
           ) : (
-            <span title="Estudando em silêncio" aria-label="Estudando em silêncio" className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-4 text-fg-subtle">
-              <MicOff size={13} strokeWidth={2.4} />
-            </span>
-          )}
-          {!isMe &&
-            (person.dnd ? (
-              <span title="Prefere não ser chamado agora" className="flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle">
-                <BellOff size={16} />
-              </span>
-            ) : (
-              canCall && (
-                <button
-                  onClick={onCall}
-                  title={`Chamar ${name} para conversar`}
-                  aria-label={`Chamar ${name} para conversar`}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-accent/12 text-accent transition-all hover:bg-accent/20 active:scale-90"
-                >
-                  <Phone size={15} />
-                </button>
-              )
-            ))}
-        </div>
-      }
-    >
-      <div className="truncate text-[15px] font-semibold">
-        {name}
-        {isMe && <span className="ml-1.5 font-normal text-fg-subtle">(você)</span>}
+            canCall && (
+              <Button className="mt-1 h-12 w-full rounded-full text-[15px]" onClick={onCall}>
+                <Phone size={17} /> Chamar para uma mesa
+              </Button>
+            )
+          ))}
       </div>
-      <div className="flex items-center gap-1 truncate text-[13px] text-fg-subtle">
-        {person.hidden && <Lock size={11} className="shrink-0" />}
-        <span className="truncate">{table ? `${line} · na ${table.name}` : line}</span>
-      </div>
-    </Row>
+    </Modal>
   );
 }

@@ -1,6 +1,6 @@
 // Estante da biblioteca: as lousas guardadas da sala, em cartões com a miniatura (como a galeria do Freeform no
 // iPhone), com filtro por matéria. Tocar abre a lousa em tela cheia (BoardView.tsx).
-import { Ellipsis, PenLine, Plus, Trash2 } from 'lucide-react';
+import { Ellipsis, PenLine, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ITEM_TITLE_MAX, type StudyItem, type StudySubject } from '../../../../shared/study.ts';
 import { useApp } from '../../store/app';
@@ -8,6 +8,7 @@ import { useShelf } from '../../store/shelf';
 import { readStatus } from '../../store/study';
 import { Button, Modal, cx } from '../ui';
 import { NewBoardSheet, SubjectGrid } from './StudySheets';
+import { AddTile, Rail } from './Rails';
 import { SubjectIcon } from './SubjectIcon';
 
 const EMPTY: StudyItem[] = [];
@@ -28,18 +29,17 @@ export function Shelf({
   canCreate,
   canModerate,
   now,
-  header,
 }: {
   channelId: string;
   subjects: StudySubject[];
   canCreate: boolean;
   canModerate: boolean;
   now: number;
-  header: (title: string, action: React.ReactNode, footer: React.ReactNode, body: React.ReactNode) => React.ReactNode;
 }) {
   const items = useShelf((s) => s.items[channelId]) ?? EMPTY;
   const me = useApp((s) => s.me?.id);
   const [filter, setFilter] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<StudyItem | null>(null);
 
@@ -57,46 +57,51 @@ export function Shelf({
     const item = await useShelf.getState().create(channelId, title, subjectId);
     if (item) useShelf.getState().show(channelId, item.id, null);
   };
+  const card = (item: StudyItem, className?: string) => (
+    <Card
+      key={item.id}
+      item={item}
+      subject={subjectOf(item.subjectId)}
+      now={now}
+      className={className}
+      canEdit={item.createdBy === me || canModerate}
+      onOpen={(el) => useShelf.getState().show(channelId, item.id, el)}
+      onMore={() => setEditing(item)}
+    />
+  );
+  const add = canCreate && <AddTile label="Nova lousa" hint={items.length ? undefined : 'desenhar junto e salvar em PDF'} onClick={() => setCreating(true)} className="aspect-[4/3] w-[168px] self-start" />;
 
   return (
     <>
-      {header(
-        `Estante${items.length ? ` · ${items.length}` : ''}`,
-        canCreate && (
-          <button onClick={() => setCreating(true)} className="flex items-center gap-1 text-[15px] font-semibold text-accent hover:opacity-80">
-            <Plus size={17} strokeWidth={2.5} /> Nova lousa
-          </button>
-        ),
-        items.length ? null : 'Lousas para desenhar, escrever e colar imagens com a galera, ao mesmo tempo. Ficam guardadas aqui e saem em PDF.',
-        items.length > 0 && (
-          <div className="space-y-3">
-            {used.length > 1 && (
-              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-                <Chip on={filter === null} onClick={() => setFilter(null)}>
-                  Todas
+      {expanded ? (
+        <section>
+          <div className="mb-2.5 flex items-end justify-between px-1">
+            <h2 className="text-[20px] leading-none font-bold tracking-tight">Estante</h2>
+            <button onClick={() => setExpanded(false)} className="text-[15px] font-medium text-accent hover:opacity-80">
+              Mostrar menos
+            </button>
+          </div>
+          {used.length > 1 && (
+            <div className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1">
+              <Chip on={filter === null} onClick={() => setFilter(null)}>
+                Todas
+              </Chip>
+              {used.map((s) => (
+                <Chip key={s.id} on={filter === s.id} onClick={() => setFilter(filter === s.id ? null : s.id)} color={s.color}>
+                  {s.name}
                 </Chip>
-                {used.map((s) => (
-                  <Chip key={s.id} on={filter === s.id} onClick={() => setFilter(filter === s.id ? null : s.id)} color={s.color}>
-                    {s.name}
-                  </Chip>
-                ))}
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {shown.map((item) => (
-                <Card
-                  key={item.id}
-                  item={item}
-                  subject={subjectOf(item.subjectId)}
-                  now={now}
-                  canEdit={item.createdBy === me || canModerate}
-                  onOpen={(el) => useShelf.getState().show(channelId, item.id, el)}
-                  onMore={() => setEditing(item)}
-                />
               ))}
             </div>
-          </div>
-        ),
+          )}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">{shown.map((i) => card(i))}</div>
+        </section>
+      ) : (
+        (items.length > 0 || canCreate) && (
+          <Rail title="Estante" count={items.length} onMore={items.length > 4 ? () => setExpanded(true) : undefined}>
+            {items.map((i) => card(i, 'w-[168px] shrink-0 snap-start'))}
+            {add}
+          </Rail>
+        )
       )}
       {creating && <NewBoardSheet subjects={subjects} initialSubject={readStatus(channelId).subjectId} onClose={() => setCreating(false)} onCreate={create} />}
       {editing && <ItemSheet channelId={channelId} item={editing} subjects={subjects} onClose={() => setEditing(null)} />}
@@ -127,7 +132,9 @@ function Card({
   canEdit,
   onOpen,
   onMore,
+  className,
 }: {
+  className?: string;
   item: StudyItem;
   subject: StudySubject | null;
   now: number;
@@ -136,7 +143,7 @@ function Card({
   onMore: () => void;
 }) {
   return (
-    <div className="group relative">
+    <div className={cx('group relative', className)}>
       <button onClick={(e) => onOpen(e.currentTarget.firstElementChild ?? e.currentTarget)} className="block w-full text-left transition-transform duration-200 active:scale-[0.97]">
         <div className="relative aspect-[4/3] overflow-hidden rounded-[18px] bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.06)]">
           {item.thumb ? (
