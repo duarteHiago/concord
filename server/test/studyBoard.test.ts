@@ -119,6 +119,47 @@ describe('lousa: estante e sincronização', () => {
     assert.equal(st.byKind.study, 0);
   });
 
+  it('lousa pessoal: começa só dela; mostrando, a galera vê sem mexer; escondendo, quem olhava sai', async () => {
+    const { ana, bia, fora, channelId, a, b } = await setup();
+    const mine = (await bia.post(`/channels/${channelId}/study/my-board`, {})).body;
+    assert.equal(mine.personal, true);
+    assert.equal(mine.shared, false);
+    assert.equal((await bia.post(`/channels/${channelId}/study/my-board`, {})).body.id, mine.id, 'sempre a mesma');
+    assert.equal((await fora.post(`/channels/${channelId}/study/my-board`, {})).status, 404);
+    assert.equal((await ana.get(`/channels/${channelId}/study/items`)).body.length, 0, 'não vai para a estante');
+    // escondida: nem a dona do servidor abre
+    assert.equal((await emitAck(a, 'board:open', { itemId: mine.id })).ok, false);
+    assert.equal((await ana.patch(`/study/items/${mine.id}`, { shared: true })).status, 404);
+
+    await emitAck(b, 'study:enter', { channelId, status: {} });
+    const listed = waitFor(a, 'study:state', (s) => (s.people as { board: string | null }[]).some((p) => p.board === mine.id));
+    await emitAck(a, 'study:enter', { channelId, status: {} });
+    assert.equal((await bia.patch(`/study/items/${mine.id}`, { shared: true })).status, 200);
+    await listed;
+
+    const opened = await emitAck(a, 'board:open', { itemId: mine.id });
+    assert.equal(opened.ok, true);
+    assert.equal(opened.canEdit, false);
+    assert.equal((await emitAck(a, 'board:update', { itemId: mine.id, elements: [{ id: 'z', type: 'rectangle', version: 1 }] })).ok, false);
+    assert.equal((await upload(ana, mine.id, 'imagem-da-ana-1', PNG)).status, 403);
+    assert.equal((await ana.del(`/study/items/${mine.id}`)).status, 403);
+
+    await emitAck(b, 'board:open', { itemId: mine.id });
+    const got = waitFor(a, 'board:update', (d) => d.itemId === mine.id);
+    assert.equal((await emitAck(b, 'board:update', { itemId: mine.id, elements: [{ id: 'r', type: 'rectangle', version: 1 }] })).ok, true);
+    await got;
+
+    const kicked = waitFor(a, 'board:gone', (d) => d.itemId === mine.id);
+    assert.equal((await bia.patch(`/study/items/${mine.id}`, { shared: false })).status, 200);
+    await kicked;
+    assert.equal((await emitAck(a, 'board:open', { itemId: mine.id })).ok, false);
+
+    // pôr na estante: vira lousa da sala, e a próxima "minha lousa" é outra
+    assert.equal((await bia.patch(`/study/items/${mine.id}`, { toShelf: true })).status, 200);
+    assert.deepEqual((await ana.get(`/channels/${channelId}/study/items`)).body.map((i: { id: string }) => i.id), [mine.id]);
+    assert.notEqual((await bia.post(`/channels/${channelId}/study/my-board`, {})).body.id, mine.id);
+  });
+
   it('lousa da mesa: só quem está na mesa abre', async () => {
     const { ana, channelId } = await setup();
     const t = (await ana.post(`/channels/${channelId}/study/tables`, { subjectId: 'exatas' })).body;

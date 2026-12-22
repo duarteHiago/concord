@@ -218,9 +218,9 @@ export default function BoardCanvas({
     const onFile = (d: { itemId: string; file: { key: string; url: string; mime: string } }) => {
       if (d.itemId === itemId) void addRemoteFiles(api, [d.file]);
     };
-    const onGoneEv = (d: { itemId: string }) => {
+    const onGoneEv = (d: { itemId: string; message?: string }) => {
       if (d.itemId !== itemId) return;
-      toast.info('Esta lousa foi apagada.');
+      toast.info(d.message ?? 'Esta lousa foi apagada.');
       callbacks.current.onGone();
     };
     // reconectou (queda de rede): abre de novo e pega o que perdeu

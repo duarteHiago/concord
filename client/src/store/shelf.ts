@@ -20,6 +20,10 @@ interface ShelfStore {
   rename: (channelId: string, itemId: string, patch: { title?: string; subjectId?: string | null }) => Promise<boolean>;
   remove: (channelId: string, itemId: string) => Promise<boolean>;
   show: (channelId: string, itemId: string, from?: Element | null) => void;
+  /** a minha lousa pessoal desta biblioteca (o servidor cria na primeira vez) */
+  openMine: (channelId: string, from?: Element | null) => Promise<void>;
+  setShared: (itemId: string, shared: boolean) => Promise<boolean>;
+  toShelf: (channelId: string, itemId: string) => Promise<boolean>;
   close: () => void;
 }
 
@@ -75,6 +79,36 @@ export const useShelf = create<ShelfStore>((set, get) => ({
   show: (channelId, itemId, from) => {
     const r = from?.getBoundingClientRect();
     set({ open: { itemId, channelId, origin: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null } });
+  },
+
+  openMine: async (channelId, from) => {
+    try {
+      const item = await api.post<StudyItem>(`/channels/${channelId}/study/my-board`, {});
+      get().show(channelId, item.id, from);
+    } catch (err) {
+      toast.error(err);
+    }
+  },
+
+  setShared: async (itemId, shared) => {
+    try {
+      await api.patch(`/study/items/${itemId}`, { shared });
+      return true;
+    } catch (err) {
+      toast.error(err);
+      return false;
+    }
+  },
+
+  toShelf: async (channelId, itemId) => {
+    try {
+      await api.patch(`/study/items/${itemId}`, { toShelf: true });
+      void get().load(channelId);
+      return true;
+    } catch (err) {
+      toast.error(err);
+      return false;
+    }
   },
 
   close: () => {

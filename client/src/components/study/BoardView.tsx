@@ -1,12 +1,14 @@
 // Moldura da lousa: em tela cheia (abre crescendo a partir do cartão da estante, como um app no iPhone, e fecha
 // voltando para ele) ou dentro do palco de uma mesa, com a galera em bolhas por cima. O Excalidraw em si fica em
 // BoardCanvas.tsx e só baixa quando alguém abre uma lousa.
-import { ChevronLeft, FileDown } from 'lucide-react';
+import { BookPlus, ChevronLeft, Eye, EyeOff, FileDown } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackHandler } from '../../lib/backStack';
 import { memberName, type Member } from '../../lib/types';
+import { useApp } from '../../store/app';
 import { useShelf } from '../../store/shelf';
+import { toast } from '../../store/toast';
 import { useStudy } from '../../store/study';
 import { AvatarStack, Spinner, cx } from '../ui';
 import type { BoardController, BoardInfo } from './BoardCanvas';
@@ -81,6 +83,12 @@ function FullBoard({
   const [viewers, setViewers] = useState<string[]>([]);
   const controller = useRef<BoardController | null>(null);
   const subject = subjects?.find((x) => x.id === info?.item.subjectId) ?? null;
+  const me = useApp((s) => s.me?.id);
+  // lousa pessoal: a minha (com o "mostrar para a galera") ou a de alguém (só para ver)
+  const personal = !!info?.item.personal;
+  const mine = personal && info?.item.createdBy === me;
+  const owner = personal && !mine ? members.find((m) => m.id === info?.item.createdBy) : undefined;
+  const [busy, setBusy] = useState(false);
   const closing = useRef(false);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // O Excalidraw mede a área quando monta (e não percebe transform depois): montado no meio da animação, ele
@@ -130,19 +138,62 @@ function FullBoard({
           className="relative z-10 flex h-9 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2.5 text-[17px] leading-none font-medium text-accent transition-colors hover:bg-accent/10"
         >
           <ChevronLeft size={22} strokeWidth={2.4} className="-ml-0.5" />
-          Estante
+          {personal ? 'Voltar' : 'Estante'}
         </button>
-        <div className="pointer-events-none absolute inset-x-32 text-center leading-tight">
-          <div className="truncate text-[16px] font-semibold">{info?.item.title ?? 'Lousa'}</div>
+        <div className="pointer-events-none absolute inset-x-28 text-center leading-tight sm:inset-x-48">
+          <div className="truncate text-[16px] font-semibold">
+            {mine ? 'Minha lousa' : owner ? `Lousa de ${memberName(owner).split(' ')[0]}` : (info?.item.title ?? 'Lousa')}
+          </div>
           {info && (
             <div className="flex items-center justify-center gap-1 truncate text-[12px] text-fg-subtle">
               {subject && <SubjectIcon subject={subject} size={13} />}
-              {[subject?.name, 'na Estante', !info.canEdit && 'só para ver'].filter(Boolean).join(' · ')}
+              {mine
+                ? info.item.shared
+                  ? 'A biblioteca pode ver'
+                  : 'Só você vê'
+                : [subject?.name, !personal && 'na Estante', !info.canEdit && 'só para ver'].filter(Boolean).join(' · ')}
             </div>
           )}
         </div>
         <div className="ml-auto flex items-center gap-2">
           <Viewers ids={viewers} members={members} />
+          {mine && info && (
+            <>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  const next = !info.item.shared;
+                  if (await useShelf.getState().setShared(info.item.id, next)) setInfo({ ...info, item: { ...info.item, shared: next } });
+                  setBusy(false);
+                }}
+                title={info.item.shared ? 'Esconder da biblioteca' : 'Deixar quem está na biblioteca ver'}
+                className={cx(
+                  'flex h-9 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold transition-all active:scale-95 disabled:opacity-60',
+                  info.item.shared ? 'bg-accent text-white' : 'bg-surface-3 text-fg-muted hover:text-fg',
+                )}
+              >
+                {info.item.shared ? <Eye size={16} /> : <EyeOff size={16} />}
+                <span className="hidden sm:inline">{info.item.shared ? 'Mostrando' : 'Mostrar'}</span>
+              </button>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  if (await useShelf.getState().toShelf(channelId, info.item.id)) {
+                    setInfo({ ...info, item: { ...info.item, personal: false, shared: false } });
+                    toast.success('Foi para a Estante. A próxima "Minha lousa" começa em branco.');
+                  }
+                  setBusy(false);
+                }}
+                title="Pôr na Estante (vira uma lousa da sala)"
+                aria-label="Pôr na Estante"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-accent transition-colors hover:bg-accent/10 disabled:opacity-60"
+              >
+                <BookPlus size={19} />
+              </button>
+            </>
+          )}
           <PdfButton onClick={() => void controller.current?.exportPdf()} />
         </div>
       </header>

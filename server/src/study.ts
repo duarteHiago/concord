@@ -78,6 +78,12 @@ function tablesOf(channelId: string) {
 }
 
 export function studyState(channelId: string): StudyState & { now: number } {
+  // lousas pessoais que a pessoa deixou a galera ver
+  const boards = new Map(
+    all<{ id: string; created_by: string }>('SELECT id, created_by FROM study_items WHERE channel_id = ? AND personal = 1 AND shared = 1', channelId).map(
+      (r) => [r.created_by, r.id],
+    ),
+  );
   const people: StudyPerson[] = [...(seats.get(channelId) ?? new Map<string, Seat>()).entries()].map(([userId, s]) => ({
     userId,
     // escondido: o servidor nem manda a matéria e o assunto
@@ -86,6 +92,7 @@ export function studyState(channelId: string): StudyState & { now: number } {
     hidden: s.status.hidden,
     dnd: s.status.dnd,
     since: s.since,
+    board: boards.get(userId) ?? null,
   }));
   return {
     channelId,

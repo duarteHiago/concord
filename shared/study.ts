@@ -165,6 +165,8 @@ export interface StudyPerson {
   dnd: boolean;
   /** sentou na biblioteca em (ms) */
   since: number;
+  /** a lousa pessoal, quando a pessoa deixou a galera ver */
+  board: string | null;
 }
 
 export interface StudyTable {
@@ -208,6 +210,9 @@ export interface StudyItem {
   updatedAt: number;
   /** data URL da miniatura (ou null enquanto ninguém desenhou) */
   thumb: string | null;
+  /** lousa pessoal (não aparece na estante) e se a galera pode ver */
+  personal: boolean;
+  shared: boolean;
 }
 
 /** Elementos que a lousa não aceita: embutir sites (iframe) abriria qualquer página dentro do app. */
