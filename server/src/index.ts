@@ -72,6 +72,8 @@ app.use('/api', (_req, res) => {
 if (existsSync(config.publicDir)) {
   // modelos de IA e outros arquivos de terceiros: o caminho tem a versão, então podem ficar no cache para sempre
   app.use('/vendor', express.static(join(config.publicDir, 'vendor'), { maxAge: '365d', immutable: true, index: false, fallthrough: false }));
+  // fontes da lousa (Excalidraw): os nomes têm o hash do conteúdo
+  app.use('/excalidraw', express.static(join(config.publicDir, 'excalidraw'), { maxAge: '365d', immutable: true, index: false, fallthrough: false }));
   // O service worker e o script que o registra decidem quando o app atualiza: o navegador e o Cloudflare
   // precisam conferir a versão a cada vez. Com max-age, o Cloudflare guardava a cópia antiga por horas e a
   // atualização (e qualquer correção nele) demorava a chegar.

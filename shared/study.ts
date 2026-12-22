@@ -173,6 +173,8 @@ export interface StudyTable {
   subjectId: string | null;
   createdBy: string;
   createdAt: number;
+  /** item da estante aberto na mesa (a lousa da mesa), ou null */
+  itemId: string | null;
 }
 
 export interface StudyState {
@@ -181,4 +183,49 @@ export interface StudyState {
   people: StudyPerson[];
   tables: StudyTable[];
   pomodoro: Pomodoro | null;
+}
+
+// ---- Estante: material da biblioteca (lousas agora; PDFs depois) ----
+export type StudyItemKind = 'board';
+export const ITEM_TITLE_MAX = 60;
+/** Itens na estante de uma biblioteca. */
+export const MAX_ITEMS = 200;
+/** Lousa: quantos elementos e quanto texto (JSON) cabem. */
+export const BOARD_MAX_ELEMENTS = 6000;
+export const BOARD_MAX_BYTES = 3 * 1024 * 1024;
+/** Imagem colada na lousa. */
+export const BOARD_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** Miniatura da lousa (PNG em data URL, feita pelo app). */
+export const THUMB_MAX_CHARS = 120_000;
+
+export interface StudyItem {
+  id: string;
+  kind: StudyItemKind;
+  title: string;
+  subjectId: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  /** data URL da miniatura (ou null enquanto ninguém desenhou) */
+  thumb: string | null;
+}
+
+/** Elementos que a lousa não aceita: embutir sites (iframe) abriria qualquer página dentro do app. */
+export const BLOCKED_ELEMENT_TYPES = new Set(['embeddable', 'iframe']);
+
+/** Elemento de lousa que veio de fora: precisa ter id e versão; tira link que não é http(s) e tipos bloqueados. */
+export function cleanBoardElement(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const el = raw as Record<string, unknown>;
+  if (typeof el.id !== 'string' || el.id.length > 64 || typeof el.type !== 'string' || BLOCKED_ELEMENT_TYPES.has(el.type)) return null;
+  if (typeof el.version !== 'number' || !Number.isFinite(el.version)) return null;
+  if (el.link != null && (typeof el.link !== 'string' || !/^https?:\/\//i.test(el.link))) return { ...el, link: null };
+  return el;
+}
+
+/** Junta duas versões de um elemento: vale a de versão maior; empate, a de versionNonce menor (todos chegam ao mesmo). */
+export function newerElement(a: { version: number; versionNonce?: unknown } | undefined, b: { version: number; versionNonce?: unknown }) {
+  if (!a) return true;
+  if (b.version !== a.version) return b.version > a.version;
+  return Number(b.versionNonce ?? 0) < Number(a.versionNonce ?? 0);
 }

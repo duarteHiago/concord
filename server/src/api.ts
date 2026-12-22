@@ -94,6 +94,7 @@ import { registerOAuthAppRoutes } from './oauth.ts';
 import { signFileUrl } from './fileLinks.ts';
 import { registerForumRoutes } from './forum.ts';
 import { dropStudyChannel, registerStudyRoutes, studyEnabled } from './study.ts';
+import { dropStudyShelf, registerBoardRoutes } from './studyBoard.ts';
 import { highlightsEnabled, registerHighlightRoutes, removeClipComment } from './highlights.ts';
 import { allLevelUsers, effectiveLevel, markRead, recordMentions, registerUnreadRoutes } from './unreads.ts';
 import { absoluteUrl, pushPreview, pushTo, registerPushRoutes } from './push.ts';
@@ -2038,7 +2039,10 @@ api.delete('/channels/:id', (req, res) => {
   for (const v of voiceStatesFor(channel.server_id).filter((v) => v.channelId === channel.id)) {
     dropVoice(v.userId, 'A sala foi apagada.');
   }
-  if (channel.type === 'study') dropStudyChannel(channel.id);
+  if (channel.type === 'study') {
+    dropStudyChannel(channel.id);
+    dropStudyShelf(channel.id);
+  }
   run('DELETE FROM channels WHERE id = ?', channel.id);
   forgetChannelRules(channel.server_id, channel.id);
   // era a sala AFK do servidor: a função desliga (ninguém é movido para uma sala que não existe)
@@ -4163,6 +4167,7 @@ api.get('/me/claimed-patches', (_req, res) => {
 
 registerForumRoutes(api, authorJson);
 registerStudyRoutes(api);
+registerBoardRoutes(api);
 registerHighlightRoutes(api, authorJson);
 registerUnreadRoutes(api);
 registerThreadRoutes(api);
@@ -4221,7 +4226,7 @@ api.patch('/servers/:id/storage', (req, res) => {
 api.delete('/servers/:id/storage/:kind/:fileId', (req, res) => {
   const me = uid(res);
   const server = requireServerPerm(req.params.id, me, P.MANAGE_MESSAGES);
-  if (req.params.kind !== 'attachment' && req.params.kind !== 'clip') fail(400, 'Só anexos e clipes saem por aqui');
+  if (req.params.kind !== 'attachment' && req.params.kind !== 'clip' && req.params.kind !== 'study') fail(400, 'Só anexos, clipes e material de estudo saem por aqui');
   const f = serverFiles(server.id).find((x) => x.kind === req.params.kind && x.id === req.params.fileId) ?? fail(404, 'Arquivo não encontrado');
   removeStoredFile(f!);
   audit(server.id, me, 'file_remove', { target: { type: 'file', id: f!.id, name: f!.name } });

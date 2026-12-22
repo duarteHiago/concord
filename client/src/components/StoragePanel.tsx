@@ -1,6 +1,6 @@
 // Configurações do servidor → Armazenamento: quanto o servidor ocupa, o prazo dos anexos e clipes e o que vai sair
 // (regras em server/src/storage.ts). Só quem gerencia o servidor vê; quem pode apagar mensagens libera espaço aqui.
-import { ChevronDown, Clapperboard, File, Image, Music2, Sticker, Trash2 } from 'lucide-react';
+import { ChevronDown, Clapperboard, File, Image, Music2, Sticker, Trash2, BookOpen } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { P, has } from '../../../shared/permissions.ts';
@@ -10,7 +10,7 @@ import { toast } from '../store/toast';
 import { formatSize } from './Attachments';
 import { Button, Spinner, cx } from './ui';
 
-type Kind = 'attachment' | 'clip' | 'sticker' | 'sound' | 'icon';
+type Kind = 'attachment' | 'clip' | 'sticker' | 'sound' | 'icon' | 'study';
 interface StoredFile {
   kind: Kind;
   id: string;
@@ -37,6 +37,7 @@ const KINDS: { id: Kind; label: string; color: string; icon: typeof File }[] = [
   { id: 'clip', label: 'Clipes', color: '#f4a261', icon: Clapperboard },
   { id: 'sticker', label: 'Stickers', color: '#2a9d8f', icon: Sticker },
   { id: 'sound', label: 'Sons', color: '#9b5de5', icon: Music2 },
+  { id: 'study', label: 'Estudo', color: '#FF9500', icon: BookOpen },
   { id: 'icon', label: 'Ícone', color: 'var(--color-fg-subtle)', icon: File },
 ];
 const kindInfo = (k: Kind) => KINDS.find((x) => x.id === k)!;
@@ -112,7 +113,7 @@ export function StoragePanel({ detail }: { detail: ServerDetail }) {
             {ch && ` · #${ch}`} · {extra}
           </span>
         </span>
-        {canRemove && (f.kind === 'attachment' || f.kind === 'clip') && (
+        {canRemove && (f.kind === 'attachment' || f.kind === 'clip' || f.kind === 'study') && (
           <button
             title="Apagar agora"
             aria-label={`Apagar ${f.name}`}

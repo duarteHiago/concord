@@ -1,18 +1,23 @@
 // Sala de estudo (canal 'study'): a biblioteca do servidor, no jeito dos apps do iPhone (título grande, listas em
 // grupo, controle segmentado, folhas que sobem de baixo). Três telas: a Biblioteca (meu lugar, mesas e quem está
 // estudando), os Recados (o chat do canal) e a Mesa em que estou (a tela de voz de sempre).
-import { BellOff, ChevronRight, Mic, MicOff, Lock, Phone, Plus, Settings2, Users } from 'lucide-react';
+import { BellOff, ChevronRight, Mic, MicOff, Lock, PenLine, Phone, Plus, Settings2, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { P, has } from '../../../../shared/permissions.ts';
 import { TABLE_MAX, TOPIC_MAX, type StudyPerson, type StudySubject, type StudyTable } from '../../../../shared/study.ts';
 import { memberName, type Channel, type Member, type ServerDetail, type VoiceState } from '../../lib/types';
 import { useActiveDetail, useApp } from '../../store/app';
+import { api } from '../../lib/api';
+import { useShelf } from '../../store/shelf';
 import { readStatus, useMyTable, useStudy, voiceChannelOf } from '../../store/study';
+import { toast } from '../../store/toast';
 import { useVoice } from '../../store/voice';
 import { Composer, MessageFeed } from '../ChatView';
 import { MobileBackButton } from '../MobileNav';
 import { Avatar, AvatarStack, Button, Spinner, Toggle, cx } from '../ui';
 import { VoiceView } from '../VoiceView';
+import { BoardOverlay, EmbeddedBoard } from './BoardView';
+import { Shelf } from './Shelf';
 import { PomodoroPill } from './Pomodoro';
 import { SubjectIcon } from './SubjectIcon';
 import { NewTableSheet, SubjectPickerSheet, SubjectsEditorSheet } from './StudySheets';
@@ -59,13 +64,17 @@ export function StudyView({ channel }: { channel: Channel }) {
     lastTable.current = id;
   }, [tableHere?.id]);
 
+  // a lousa aberta da estante não sobrevive a sair da sala
+  useEffect(() => () => useShelf.getState().close(), [channel.id]);
+
   if (view === 'table' && tableHere) {
     const synthetic = voiceChannelOf(detail, tableHere.id);
-    if (synthetic) return <VoiceView channel={synthetic} onBack={() => setView('library')} />;
+    if (synthetic) return <TableRoom channel={synthetic} table={tableHere} members={detail.members} onBack={() => setView('library')} />;
   }
 
   return (
     <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
+      <BoardOverlay members={detail.members} />
       <Header channel={channel} view={view} setView={setView} hasTable={!!tableHere} />
       {view === 'chat' ? (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -80,6 +89,50 @@ export function StudyView({ channel }: { channel: Channel }) {
         <Library detail={detail} channel={channel} serverId={serverId} tableHere={tableHere} openTable={() => setView('table')} />
       )}
     </main>
+  );
+}
+
+// ------------------------------------------------------------------ mesa
+
+/**
+ * A mesa em que estou: a tela de voz de sempre e, quando alguém abre a lousa da mesa, ela aparece no palco para
+ * todo mundo de lá (cada um pode voltar para a galera e abrir de novo pelo botão).
+ */
+function TableRoom({ channel, table, members, onBack }: { channel: Channel; table: StudyTable; members: Member[]; onBack: () => void }) {
+  const [hidden, setHidden] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const itemId = table.itemId;
+  // lousa nova na mesa: aparece para todo mundo, mesmo quem tinha voltado para a galera
+  const last = useRef(itemId);
+  useEffect(() => {
+    if (itemId && itemId !== last.current) setHidden(false);
+    last.current = itemId;
+  }, [itemId]);
+
+  const toggle = async () => {
+    if (itemId) return setHidden((h) => !h);
+    if (opening) return;
+    setOpening(true);
+    try {
+      await api.post(`/study/tables/${table.id}/board`, {});
+      setHidden(false);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <VoiceView
+      channel={channel}
+      onBack={onBack}
+      board={{
+        open: !!itemId && !hidden,
+        onToggle: () => void toggle(),
+        render: (bubbles) => <EmbeddedBoard key={itemId} itemId={itemId!} members={members} overlay={bubbles} onGone={() => setHidden(true)} />,
+      }}
+    />
   );
 }
 
@@ -226,6 +279,19 @@ function Library({
             </div>
           )}
         </Section>
+
+        <Shelf
+          channelId={channel.id}
+          subjects={state.subjects}
+          canCreate={has(channel.permissions, P.SEND_MESSAGES)}
+          canModerate={has(channel.permissions, P.MANAGE_MESSAGES)}
+          now={now}
+          header={(title, action, footer, body) => (
+            <Section title={title} action={action} footer={footer}>
+              {body}
+            </Section>
+          )}
+        />
 
         <Section
           title={`Na biblioteca${people.length ? ` · ${people.length}` : ''}`}
@@ -448,6 +514,11 @@ function TableCard({
           <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-subtle">
             {subject?.name ?? 'Sem matéria'}
             {streaming && <span className="rounded-full bg-live/15 px-1.5 text-[11px] font-bold text-live">tela</span>}
+            {table.itemId && (
+              <span className="flex items-center gap-0.5 rounded-full bg-accent/12 px-1.5 text-[11px] font-bold text-accent">
+                <PenLine size={10} strokeWidth={2.6} /> lousa
+              </span>
+            )}
           </div>
         </div>
       </div>

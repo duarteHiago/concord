@@ -29,6 +29,7 @@ import {
   VolumeX,
   MessageSquare,
   PictureInPicture2,
+  PenLine,
   Presentation,
   X,
 } from 'lucide-react';
@@ -101,8 +102,16 @@ function WatchersBadge({ people }: { people: { id: string; name: string; color: 
 /**
  * `onBack`: a sala é uma mesa de uma sala de estudo (ver store/study.ts); aparece o "‹ Biblioteca" e some o que
  * depende de um canal de verdade (o papo, a Jam, adesivos e o código compartilhado).
+ * `board`: a lousa da mesa (ver components/study/BoardView.tsx): com ela aberta, o palco mostra a lousa e a galera
+ * vira bolhas no canto.
  */
-export function VoiceView({ channel, onBack }: { channel: Channel; onBack?: () => void }) {
+export interface RoomBoard {
+  open: boolean;
+  onToggle: () => void;
+  render: (bubbles: ReactNode) => ReactNode;
+}
+
+export function VoiceView({ channel, onBack, board }: { channel: Channel; onBack?: () => void; board?: RoomBoard }) {
   const isTable = isTableId(channel.id);
   const detail = useActiveDetail()!;
   const mobile = useMobile();
@@ -174,6 +183,20 @@ export function VoiceView({ channel, onBack }: { channel: Channel; onBack?: () =
             <DeckQrButton />
             <PhoneCameraQrButton />
             {!isTable && <JamButton detail={detail} channel={channel} />}
+            {board && status === 'connected' && (
+              <button
+                onClick={board.onToggle}
+                aria-pressed={board.open}
+                title={board.open ? 'Voltar para a galera' : 'Abrir a lousa da mesa'}
+                className={cx(
+                  'flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-all active:scale-95',
+                  board.open ? 'bg-accent text-on-accent' : 'bg-surface-3 text-fg hover:bg-surface-4',
+                )}
+              >
+                {board.open ? <Users size={16} /> : <PenLine size={16} />}
+                {board.open ? 'Galera' : 'Lousa'}
+              </button>
+            )}
             {status === 'connected' && <ConnectionQuality onlyWhenBad={mobile} />}
             {canChat && (
               <button
@@ -208,7 +231,7 @@ export function VoiceView({ channel, onBack }: { channel: Channel; onBack?: () =
             </div>
           ) : (
             <>
-              <Stage detail={detail} only={channel.stage ? stageSpeakers(inRoom) : null} />
+              {board?.open ? board.render(<BoardBubbles detail={detail} />) : <Stage detail={detail} only={channel.stage ? stageSpeakers(inRoom) : null} />}
               {!isTable && <StickerLayer channel={channel} />}
               <SoundToast />
               <ReactionLayer />
@@ -536,6 +559,24 @@ function Stage({ detail, only }: { detail: ServerDetail; only: Set<string> | nul
           <div key={t.key} className="aspect-video">
             <Tile detail={detail} tile={t} viewers={t.kind === 'screen' ? viewersFor(tiles, t) : undefined} onClick={() => setFocus(t.key)} />
           </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Com a lousa da mesa aberta: a galera em bolhas menores, empilhadas no canto, por cima da lousa. */
+function BoardBubbles({ detail }: { detail: ServerDetail }) {
+  const room = useVoice((s) => s.room);
+  useVoice((s) => s.tick);
+  if (!room) return null;
+  const everyone: Participant[] = [room.localParticipant, ...[...room.remoteParticipants.values()].filter((p) => !phoneCamOwner(p.identity))];
+  const tiles = buildTiles(everyone).filter((t) => t.kind === 'person');
+  return (
+    <div className="pointer-events-none absolute top-16 right-3 bottom-16 z-10 flex flex-col items-end">
+      <div className="pointer-events-auto flex max-h-full origin-top-right scale-[0.78] flex-col gap-2 overflow-y-auto p-1">
+        {tiles.map((t) => (
+          <Bubble key={t.key} detail={detail} tile={t} />
         ))}
       </div>
     </div>

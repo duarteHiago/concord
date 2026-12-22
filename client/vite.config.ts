@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { cpSync, readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -21,9 +21,64 @@ function buildCommit() {
   }
 }
 
+/**
+ * Fontes da lousa (Excalidraw): a CSP só deixa carregar fonte do próprio site, então elas vão junto no build, em
+ * /excalidraw/fonts/ (ver components/study/BoardCanvas.tsx). Ficam fora do cache do service worker (14 MB, quase
+ * todas de chinês/japonês): o navegador baixa só as que a lousa usar.
+ */
+function excalidrawFonts(): Plugin {
+  return {
+    name: 'concord-excalidraw-fonts',
+    apply: 'build',
+    writeBundle(options) {
+      const out = options.dir ?? 'dist';
+      cpSync(new URL('./node_modules/@excalidraw/excalidraw/dist/prod/fonts', import.meta.url), `${out}/excalidraw/fonts`, { recursive: true });
+    },
+  };
+}
+
+/**
+ * Pedaços do build que só a lousa usa (o Excalidraw e o que vem com ele: mermaid, katex...). Ficam fora do cache do
+ * service worker: quem nunca abre uma lousa não baixa nada disso. Conta pelo grafo: o que dá para alcançar a partir
+ * do BoardCanvas e não dá a partir do resto do app sem passar por ele.
+ */
+const boardOnly = new Set<string>();
+function boardChunks(): Plugin {
+  return {
+    name: 'concord-board-chunks',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
+      const byName = new Map(chunks.map((c) => [c.fileName, c]));
+      const board = chunks.find((c) => c.facadeModuleId?.endsWith('/components/study/BoardCanvas.tsx'));
+      if (!board) return;
+      const walk = (start: string[], stop: string | null) => {
+        const seen = new Set<string>();
+        const stack = [...start];
+        while (stack.length) {
+          const f = stack.pop()!;
+          if (seen.has(f) || f === stop) continue;
+          seen.add(f);
+          const c = byName.get(f);
+          if (c) stack.push(...c.imports, ...c.dynamicImports);
+        }
+        return seen;
+      };
+      const app = walk(chunks.filter((c) => c.isEntry).map((c) => c.fileName), board.fileName);
+      for (const f of walk([board.fileName], null)) {
+        if (app.has(f)) continue;
+        boardOnly.add(f);
+        for (const css of byName.get(f)?.viteMetadata?.importedCss ?? []) boardOnly.add(css);
+      }
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    excalidrawFonts(),
+    boardChunks(),
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
@@ -31,6 +86,9 @@ export default defineConfig({
         // push no celular: recebe a notificação e o toque nela (ver public/push-sw.js e server/src/push.ts)
         importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // a lousa (Excalidraw) e as fontes dela só baixam quando alguém abre uma lousa
+        globIgnores: ['**/excalidraw/**'],
+        manifestTransforms: [async (entries) => ({ manifest: entries.filter((e) => !boardOnly.has(e.url)), warnings: [] })],
         navigateFallback: '/index.html',
         // Navegação para estes caminhos vai para a rede. O resto recebe o app guardado no cache (navigateFallback),
         // então tudo que não é o app precisa estar aqui: sem isso o service worker devolve o app no lugar.
