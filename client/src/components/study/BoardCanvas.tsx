@@ -26,6 +26,18 @@ declare global {
 // fontes do próprio site (a CSP não deixa buscar no unpkg): no build, o vite.config.ts copia para /excalidraw/
 window.EXCALIDRAW_ASSET_PATH = import.meta.env.DEV ? '/node_modules/@excalidraw/excalidraw/dist/prod/' : '/excalidraw/';
 
+
+/** data:image/png;base64,... em Blob, sem passar pela rede. */
+function dataURLToBlob(dataURL: string): Blob {
+  const [head, body = ''] = dataURL.split(',', 2);
+  const mime = /^data:([^;,]+)/.exec(head)?.[1] ?? 'application/octet-stream';
+  if (!/;base64/.test(head)) return new Blob([decodeURIComponent(body)], { type: mime });
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
 export interface BoardController {
   exportPdf: () => Promise<void>;
 }
@@ -309,7 +321,8 @@ export default function BoardCanvas({
   async function uploadFile(f: BinaryFileData) {
     uploaded.current.add(f.id);
     try {
-      const blob = await (await fetch(f.dataURL)).blob();
+      // sem fetch(): a política de segurança do app (connect-src) bloqueia data: e a imagem nunca saía daqui
+      const blob = dataURLToBlob(f.dataURL);
       const token = getToken();
       const res = await fetch(`/api/study/items/${itemId}/files?key=${encodeURIComponent(f.id)}`, {
         method: 'POST',
