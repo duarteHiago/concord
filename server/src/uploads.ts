@@ -104,6 +104,13 @@ export function saveAttachment(owner: string, body: unknown, fileName: string): 
   return { url: store('files', owner, buf, ext, 16), image: false };
 }
 
+/** PDF da estante da sala de estudo: só PDF de verdade (pela assinatura), nome aleatório longo como os anexos. */
+export function saveStudyPdf(owner: string, buf: Buffer, max: number): string {
+  if (buf.length > max) fail(413, `PDF muito grande (máx. ${max / MB} MB)`);
+  if (buf.length < 8 || buf.toString('ascii', 0, 5) !== '%PDF-') fail(400, 'Isso não é um PDF');
+  return store('files', owner, buf, 'pdf', 16);
+}
+
 /** Clipe do feed: só MP4 de verdade (pela assinatura dos bytes). Nome aleatório longo, como os anexos. */
 export function saveHighlightVideo(owner: string, buf: Buffer): { url: string; buf: Buffer } {
   if (buf.length > LIMITS.highlights) fail(413, `Arquivo muito grande (máx. ${LIMITS.highlights / MB} MB)`);

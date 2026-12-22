@@ -12,6 +12,8 @@ import {
   BOARD_MAX_ELEMENTS,
   ITEM_TITLE_MAX,
   MAX_ITEMS,
+  PDF_MAX_BYTES,
+  PDF_MAX_PAGES,
   THUMB_MAX_CHARS,
   cleanBoardElement,
   newerElement,
@@ -25,14 +27,14 @@ import { requireKidsText } from './kids.ts';
 import { emitToChannel, getVoiceState } from './realtime.ts';
 import { limiter } from './recovery.ts';
 import { bytesOf, makeRoom } from './storage.ts';
-import { saveImage, removeUpload } from './uploads.ts';
+import { saveImage, saveStudyPdf, removeUpload, cleanFileName } from './uploads.ts';
 import { studyEnabled, studyChanged, subjectsOf } from './study.ts';
 
 interface ItemRow {
   id: string;
   channel_id: string;
   server_id: string;
-  kind: 'board';
+  kind: 'board' | 'pdf';
   title: string;
   subject_id: string | null;
   created_by: string;
@@ -42,6 +44,7 @@ interface ItemRow {
   thumb: string | null;
   personal: number;
   shared: number;
+  pages: number | null;
 }
 
 interface FileRow {
@@ -65,7 +68,15 @@ const itemJson = (r: ItemRow): StudyItem => ({
   thumb: r.thumb,
   personal: !!r.personal,
   shared: !!r.shared,
+  fileUrl: r.kind === 'pdf' ? docUrl(r.id) : null,
+  pages: r.pages ?? null,
 });
+
+/** O arquivo de um PDF da estante (guardado em study_files com a chave "document"). */
+function docUrl(itemId: string) {
+  const f = get<{ url: string }>("SELECT url FROM study_files WHERE item_id = ? AND file_key = 'document'", itemId);
+  return f ? signFileUrl(f.url) : null;
+}
 
 const fileJson = (f: FileRow) => ({ key: f.file_key, url: signFileUrl(f.url), mime: f.mime });
 
@@ -123,7 +134,13 @@ function today() {
 
 const shelfCount = (channelId: string) => get<{ n: number }>('SELECT COUNT(*) AS n FROM study_items WHERE channel_id = ? AND personal = 0', channelId)!.n;
 
-export function createItem(channel: ChannelRow, userId: string, titleRaw: unknown, subjectRaw: unknown, personal = false): StudyItem {
+export function createItem(
+  channel: ChannelRow,
+  userId: string,
+  titleRaw: unknown,
+  subjectRaw: unknown,
+  { personal = false, kind = 'board', pages = null }: { personal?: boolean; kind?: ItemRow['kind']; pages?: number | null } = {},
+): ItemRow {
   if (!createRate(userId)) fail(429, 'Muita coisa nova em pouco tempo. Espere um pouco.');
   if (!personal && shelfCount(channel.id) >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes de criar outro.');
   const subject = subjectsOf(channel.id).find((s) => s.id === subjectRaw) ?? null;
@@ -134,7 +151,7 @@ export function createItem(channel: ChannelRow, userId: string, titleRaw: unknow
     id: randomUUID(),
     channel_id: channel.id,
     server_id: channel.server_id,
-    kind: 'board',
+    kind,
     title,
     subject_id: subject?.id ?? null,
     created_by: userId,
@@ -144,9 +161,10 @@ export function createItem(channel: ChannelRow, userId: string, titleRaw: unknow
     thumb: null,
     personal: personal ? 1 : 0,
     shared: 0,
+    pages,
   };
   run(
-    'INSERT INTO study_items (id, channel_id, server_id, kind, title, subject_id, created_by, created_at, updated_at, scene, personal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO study_items (id, channel_id, server_id, kind, title, subject_id, created_by, created_at, updated_at, scene, personal, pages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     row.id,
     row.channel_id,
     row.server_id,
@@ -158,9 +176,9 @@ export function createItem(channel: ChannelRow, userId: string, titleRaw: unknow
     row.updated_at,
     row.scene,
     row.personal,
+    row.pages,
   );
-  if (!personal) shelfChanged(channel.id);
-  return itemJson(row);
+  return row;
 }
 
 function deleteItem(item: ItemRow) {
@@ -200,6 +218,8 @@ interface LiveBoard {
   timer: NodeJS.Timeout | null;
   /** pessoa -> conexões com a lousa aberta */
   viewers: Map<string, Set<string>>;
+  /** PDF: em que página cada pessoa está (vai e some, nada fica guardado) */
+  pages: Map<string, number>;
 }
 
 const live = new Map<string, LiveBoard>();
@@ -218,7 +238,7 @@ function loadBoard(item: ItemRow): LiveBoard {
   } catch {
     // cena estragada: começa vazia
   }
-  b = { elements, bytes: item.scene.length, timer: null, viewers: new Map() };
+  b = { elements, bytes: item.scene.length, timer: null, viewers: new Map(), pages: new Map() };
   live.set(item.id, b);
   return b;
 }
@@ -244,6 +264,9 @@ function emitViewers(itemId: string) {
   io?.to(room(itemId)).emit('board:viewers', { itemId, userIds: viewersOf(itemId) });
 }
 
+const pagesOf = (itemId: string) => Object.fromEntries(live.get(itemId)?.pages ?? []);
+const emitPages = (itemId: string) => io?.to(room(itemId)).emit('pdf:pages', { itemId, pages: pagesOf(itemId) });
+
 /** A dona fechou a lousa pessoal: quem estava olhando sai dela na hora (e para de receber as mudanças). */
 async function kickViewers(itemId: string, ownerId: string) {
   if (!io) return;
@@ -254,6 +277,7 @@ async function kickViewers(itemId: string, ownerId: string) {
     s.leave(room(itemId));
     s.emit('board:gone', { itemId, message: 'A pessoa fechou a lousa dela.' });
     b?.viewers.delete(who);
+    b?.pages.delete(who);
   }
   emitViewers(itemId);
 }
@@ -297,7 +321,10 @@ export function registerBoards(socket: Socket, userId: string) {
     const b = live.get(itemId);
     const conns = b?.viewers.get(userId);
     conns?.delete(socket.id);
-    if (b && conns && !conns.size) b.viewers.delete(userId);
+    if (b && conns && !conns.size) {
+      b.viewers.delete(userId);
+      if (b.pages.delete(userId)) emitPages(itemId);
+    }
     if (b && !b.viewers.size && !b.timer) live.delete(itemId);
     emitViewers(itemId);
   };
@@ -313,7 +340,15 @@ export function registerBoards(socket: Socket, userId: string) {
       b.viewers.set(userId, conns);
       emitViewers(item.id);
       const files = all<FileRow>('SELECT * FROM study_files WHERE item_id = ?', item.id).map(fileJson);
-      return { ok: true, item: itemJson(item), elements: [...b.elements.values()], files, canEdit: canEditItem(item, userId, perms), viewers: viewersOf(item.id) };
+      return {
+        ok: true,
+        item: itemJson(item),
+        elements: [...b.elements.values()],
+        files: files.filter((f) => f.key !== 'document'),
+        canEdit: canEditItem(item, userId, perms),
+        viewers: viewersOf(item.id),
+        pages: pagesOf(item.id),
+      };
     }),
   );
 
@@ -326,6 +361,7 @@ export function registerBoards(socket: Socket, userId: string) {
       if (!updateRate()) fail(429, 'Calma: muitas mudanças em pouco tempo.');
       if (typeof data?.itemId !== 'string' || !open.has(data.itemId)) fail(409, 'Abra a lousa primeiro');
       const { item } = requireItem(data.itemId, userId, P.SEND_MESSAGES);
+      if (item.kind !== 'board') fail(400, 'Isso não é uma lousa');
       if (!Array.isArray(data.elements) || data.elements.length > 2000) fail(400, 'Mudança inválida');
       const b = loadBoard(item);
       const accepted: Record<string, unknown>[] = [];
@@ -362,6 +398,18 @@ export function registerBoards(socket: Socket, userId: string) {
     socket.to(room(data.itemId)).volatile.emit('board:pointer', { itemId: data.itemId, userId, x, y, down: data.down === true });
   });
 
+  // PDF: a página em que estou (para a galera ver onde cada um está e para quem me segue)
+  const pageRate = rate(30, 5_000);
+  socket.on('pdf:page', (data: { itemId?: unknown; page?: unknown }) => {
+    if (typeof data?.itemId !== 'string' || !socket.rooms.has(room(data.itemId)) || !pageRate()) return;
+    const page = Number(data.page);
+    const b = live.get(data.itemId);
+    if (!b || !Number.isInteger(page) || page < 1 || page > PDF_MAX_PAGES) return;
+    if (b.pages.get(userId) === page) return;
+    b.pages.set(userId, page);
+    emitPages(data.itemId);
+  });
+
   socket.on('board:thumb', (data: { itemId?: unknown; dataUrl?: unknown }) => {
     try {
       if (typeof data?.itemId !== 'string' || !open.has(data.itemId) || !thumbRate()) return;
@@ -392,13 +440,65 @@ export function registerBoardRoutes(api: Router) {
     const me = uid(res);
     const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
     const mine = get<ItemRow>('SELECT * FROM study_items WHERE channel_id = ? AND personal = 1 AND created_by = ?', channel.id, me);
-    res.json(mine ? itemJson(mine) : createItem(channel, me, 'Minha lousa', null, true));
+    res.json(itemJson(mine ?? createItem(channel, me, 'Minha lousa', null, { personal: true })));
   });
 
   api.post('/channels/:id/study/items', (req, res) => {
     const me = uid(res);
     const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
-    res.json(createItem(channel, me, req.body?.title, req.body?.subjectId));
+    const row = createItem(channel, me, req.body?.title, req.body?.subjectId);
+    shelfChanged(channel.id);
+    res.json(itemJson(row));
+  });
+
+  // PDF para ler junto: o app manda os bytes; o nome e quantas páginas vêm no endereço
+  const pdfBody = express.raw({ type: () => true, limit: PDF_MAX_BYTES + 1024 });
+  api.post('/channels/:id/study/pdfs', pdfBody, (req, res) => {
+    const me = uid(res);
+    const channel = requireStudyChannel(req.params.id, me, P.SEND_MESSAGES);
+    if (!Buffer.isBuffer(req.body) || !req.body.length) fail(400, 'Envie um PDF');
+    const size = bytesOf(req.body);
+    if (size > PDF_MAX_BYTES) fail(413, `PDF muito grande (máx. ${PDF_MAX_BYTES / 1024 / 1024} MB)`);
+    if (shelfCount(channel.id) >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes de criar outro.');
+    const pagesRaw = Number(req.query.pages);
+    const pages = Number.isInteger(pagesRaw) && pagesRaw >= 1 && pagesRaw <= PDF_MAX_PAGES ? pagesRaw : null;
+    const name = cleanFileName(req.query.name).replace(/\.pdf$/i, '');
+    makeRoom(channel.server_id, size);
+    const url = saveStudyPdf(me, req.body, PDF_MAX_BYTES);
+    let row: ItemRow;
+    try {
+      row = createItem(channel, me, name === 'arquivo' ? '' : name, req.query.subjectId, { kind: 'pdf', pages });
+    } catch (err) {
+      removeUpload(url);
+      throw err;
+    }
+    run(
+      'INSERT INTO study_files (id, item_id, server_id, file_key, name, url, mime, size, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      randomUUID(),
+      row.id,
+      channel.server_id,
+      'document',
+      `PDF "${row.title}"`,
+      url,
+      'application/pdf',
+      size,
+      me,
+      Date.now(),
+    );
+    shelfChanged(channel.id);
+    res.json(itemJson(row));
+  });
+
+  // miniatura feita pelo app (a primeira página do PDF)
+  api.post('/study/items/:itemId/thumb', (req, res) => {
+    const me = uid(res);
+    const { item } = requireItem(req.params.itemId, me, P.SEND_MESSAGES);
+    if (item.created_by !== me) fail(403, 'Só quem enviou muda a capa');
+    const url = req.body?.dataUrl;
+    if (typeof url !== 'string' || url.length > THUMB_MAX_CHARS || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) fail(400, 'Imagem inválida');
+    run('UPDATE study_items SET thumb = ? WHERE id = ?', url, item.id);
+    shelfChanged(item.channel_id);
+    res.json({ ok: true });
   });
 
   api.patch('/study/items/:itemId', (req, res) => {
@@ -484,8 +584,15 @@ export function registerBoardRoutes(api: Router) {
     const channel = requireStudyChannel(table!.channel_id, me, P.SEND_MESSAGES);
     let itemId = table!.item_id && get('SELECT 1 FROM study_items WHERE id = ?', table!.item_id) ? table!.item_id : null;
     // pode abrir na mesa algo que já está na estante
-    if (typeof req.body?.itemId === 'string') itemId = requireItem(req.body.itemId, me, P.VIEW_CHANNEL).item.id;
-    if (!itemId) itemId = createItem(channel, me, `${table!.name} · ${today()}`, table!.subject_id).id;
+    if (typeof req.body?.itemId === 'string') {
+      const picked = requireItem(req.body.itemId, me, P.VIEW_CHANNEL).item;
+      if (picked.kind !== 'board') fail(400, 'Só lousas abrem na mesa');
+      itemId = picked.id;
+    }
+    if (!itemId) {
+      itemId = createItem(channel, me, `${table!.name} · ${today()}`, table!.subject_id).id;
+      shelfChanged(channel.id);
+    }
     run('UPDATE study_tables SET item_id = ? WHERE id = ?', itemId, table!.id);
     studyChanged(channel.id);
     res.json({ itemId });

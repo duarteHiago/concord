@@ -4,7 +4,6 @@
 import { BookPlus, ChevronLeft, Eye, EyeOff, FileDown } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useBackHandler } from '../../lib/backStack';
 import { memberName, type Member } from '../../lib/types';
 import { useApp } from '../../store/app';
 import { useShelf } from '../../store/shelf';
@@ -12,16 +11,16 @@ import { toast } from '../../store/toast';
 import { useStudy } from '../../store/study';
 import { AvatarStack, Spinner, cx } from '../ui';
 import type { BoardController, BoardInfo } from './BoardCanvas';
+import { FullPdf } from './PdfView';
+import { useSheetMotion } from './sheetMotion';
 import { SubjectIcon } from './SubjectIcon';
 
 const loadCanvas = () => import('./BoardCanvas');
 const BoardCanvas = lazy(loadCanvas);
 
-const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-const OPEN_MS = 480;
 
 /** Quem está com a lousa aberta, em fotinhas sobrepostas. */
-function Viewers({ ids, members }: { ids: string[]; members: Member[] }) {
+export function Viewers({ ids, members }: { ids: string[]; members: Member[] }) {
   const people = ids.flatMap((id) => {
     const m = members.find((x) => x.id === id);
     return m ? [{ id, name: memberName(m), color: m.avatarColor, src: m.avatarUrl, frame: m.frame }] : [];
@@ -63,7 +62,14 @@ function Loading() {
 export function BoardOverlay({ members }: { members: Member[] }) {
   const open = useShelf((s) => s.open);
   if (!open) return null;
-  return createPortal(<FullBoard key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} members={members} />, document.body);
+  return createPortal(
+    open.kind === 'pdf' ? (
+      <FullPdf key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} members={members} />
+    ) : (
+      <FullBoard key={open.itemId} itemId={open.itemId} channelId={open.channelId} origin={open.origin} members={members} />
+    ),
+    document.body,
+  );
 }
 
 function FullBoard({
@@ -78,7 +84,6 @@ function FullBoard({
   members: Member[];
 }) {
   const subjects = useStudy((s) => s.states[channelId]?.subjects);
-  const [shown, setShown] = useState(false);
   const [info, setInfo] = useState<BoardInfo | null>(null);
   const [viewers, setViewers] = useState<string[]>([]);
   const controller = useRef<BoardController | null>(null);
@@ -89,45 +94,7 @@ function FullBoard({
   const mine = personal && info?.item.createdBy === me;
   const owner = personal && !mine ? members.find((m) => m.id === info?.item.createdBy) : undefined;
   const [busy, setBusy] = useState(false);
-  const closing = useRef(false);
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // O Excalidraw mede a área quando monta (e não percebe transform depois): montado no meio da animação, ele
-  // achava que a lousa tinha o tamanho do cartão (só um cantinho desenhava e virava a versão de celular).
-  // Então ele só entra quando a lousa termina de crescer; o código já vai baixando enquanto isso.
-  const [settled, setSettled] = useState(reduced);
-
-  useEffect(() => {
-    void loadCanvas();
-    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
-    const t = window.setTimeout(() => setSettled(true), OPEN_MS + 40);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(t);
-    };
-  }, []);
-
-  const close = () => {
-    if (closing.current) return;
-    closing.current = true;
-    setShown(false);
-    window.setTimeout(() => useShelf.getState().close(), reduced ? 0 : OPEN_MS - 80);
-  };
-  useBackHandler(true, close);
-
-  const W = window.innerWidth;
-  const H = window.innerHeight;
-  // fechado: do tamanho e no lugar do cartão (cantos redondos proporcionais); aberto: a tela toda
-  const from = origin && !reduced ? `translate(${origin.x}px, ${origin.y}px) scale(${origin.w / W}, ${origin.h / H})` : 'scale(0.96)';
-  const style = {
-    transformOrigin: '0 0',
-    transform: shown ? 'none' : from,
-    opacity: shown ? 1 : origin ? 0.4 : 0,
-    borderRadius: shown ? 0 : 22 * (origin ? W / origin.w : 1),
-    // voltando para o cartão, só some no finzinho (senão parece que apaga em vez de encolher)
-    transition: reduced
-      ? 'none'
-      : `transform ${OPEN_MS}ms ${EASE}, border-radius ${OPEN_MS}ms ${EASE}, opacity ${closing.current ? `160ms ease ${OPEN_MS - 240}ms` : `${OPEN_MS * 0.5}ms ease`}`,
-  };
+  const { style, settled, close } = useSheetMotion(origin, loadCanvas);
 
   return (
     <div className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-surface-1 shadow-2xl" style={style} role="dialog" aria-label={info?.item.title ?? 'Lousa'}>

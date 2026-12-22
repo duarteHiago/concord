@@ -160,6 +160,44 @@ describe('lousa: estante e sincronização', () => {
     assert.notEqual((await bia.post(`/channels/${channelId}/study/my-board`, {})).body.id, mine.id);
   });
 
+  it('PDF: só PDF de verdade, conta no espaço, cada um aparece na página em que está', async () => {
+    const { ana, bia, fora, serverId, channelId, a, b } = await setup();
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+    assert.equal((await sendPdf(bia, channelId, 'nada.pdf', 3, Buffer.from('<html>'))).status, 400);
+    assert.equal((await sendPdf(fora, channelId, 'x.pdf', 3, pdf)).status, 404);
+    const up = await sendPdf(bia, channelId, 'Apostila de Física.pdf', 12, pdf);
+    assert.equal(up.status, 200);
+    assert.equal(up.body.kind, 'pdf');
+    assert.equal(up.body.title, 'Apostila de Física');
+    assert.equal(up.body.pages, 12);
+    assert.match(up.body.fileUrl, /^\/uploads\/files\/.+\.pdf\?/);
+    const itemId = up.body.id as string;
+    assert.equal((await ana.get(`/servers/${serverId}/storage`)).body.byKind.study, pdf.length);
+    assert.equal((await ana.get(`/channels/${channelId}/study/items`)).body[0].fileUrl !== null, true);
+
+    // capa: só quem enviou
+    const png = `data:image/png;base64,${PNG.toString('base64')}`;
+    assert.equal((await ana.post(`/study/items/${itemId}/thumb`, { dataUrl: png })).status, 403);
+    assert.equal((await bia.post(`/study/items/${itemId}/thumb`, { dataUrl: png })).status, 200);
+    assert.equal((await bia.post(`/study/items/${itemId}/thumb`, { dataUrl: 'javascript:1' })).status, 400);
+
+    // não é lousa: não aceita desenho
+    await emitAck(a, 'board:open', { itemId });
+    assert.equal((await emitAck(a, 'board:update', { itemId, elements: [{ id: 'q', type: 'rectangle', version: 1 }] })).ok, false);
+    const opened = await emitAck(b, 'board:open', { itemId });
+    assert.deepEqual(opened.files, [], 'o arquivo do PDF não vai como imagem da lousa');
+    const seen = waitFor(b, 'pdf:pages', (d) => (d.pages as Record<string, number>)[ana.id] === 5);
+    a.emit('pdf:page', { itemId, page: 5 });
+    a.emit('pdf:page', { itemId, page: 99999 });
+    await seen;
+    const gone = waitFor(b, 'pdf:pages', (d) => !(ana.id in (d.pages as Record<string, number>)));
+    a.emit('board:close', { itemId });
+    await gone;
+
+    assert.equal((await bia.del(`/study/items/${itemId}`)).status, 200);
+    assert.equal((await ana.get(`/servers/${serverId}/storage`)).body.byKind.study, 0);
+  });
+
   it('lousa da mesa: só quem está na mesa abre', async () => {
     const { ana, channelId } = await setup();
     const t = (await ana.post(`/channels/${channelId}/study/tables`, { subjectId: 'exatas' })).body;
@@ -172,6 +210,16 @@ async function upload(c: Client, itemId: string, key: string, body: Buffer) {
   const res = await fetch(`${c.base}/api/study/items/${itemId}/files?key=${encodeURIComponent(key)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${c.token}` },
+    body: new Uint8Array(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+async function sendPdf(c: Client, channelId: string, name: string, pages: number, body: Buffer) {
+  const res = await fetch(`${c.base}/api/channels/${channelId}/study/pdfs?name=${encodeURIComponent(name)}&pages=${pages}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/pdf', authorization: `Bearer ${c.token}` },
     body: new Uint8Array(body),
   });
   const text = await res.text();

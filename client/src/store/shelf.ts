@@ -1,13 +1,14 @@
 // Estante da sala de estudo (ver server/src/studyBoard.ts): as lousas guardadas de cada biblioteca e a que está
 // aberta agora em tela cheia. O que acontece dentro de uma lousa aberta fica em components/study/BoardCanvas.tsx.
 import { create } from 'zustand';
-import type { StudyItem } from '../../../shared/study.ts';
-import { api } from '../lib/api';
+import { PDF_MAX_BYTES, type StudyItem, type StudyItemKind } from '../../../shared/study.ts';
+import { api, getToken } from '../lib/api';
 import { toast } from './toast';
 
 export interface OpenBoard {
   itemId: string;
   channelId: string;
+  kind: StudyItemKind;
   /** onde estava o cartão (a lousa abre crescendo a partir dele, como um app no iPhone) */
   origin: { x: number; y: number; w: number; h: number } | null;
 }
@@ -23,6 +24,10 @@ interface ShelfStore {
   /** a minha lousa pessoal desta biblioteca (o servidor cria na primeira vez) */
   openMine: (channelId: string, from?: Element | null) => Promise<void>;
   setShared: (itemId: string, shared: boolean) => Promise<boolean>;
+  /** envia um PDF para a estante (conta as páginas e faz a capa aqui mesmo, antes de subir) */
+  uploadPdf: (channelId: string, file: File, subjectId: string | null) => Promise<StudyItem | null>;
+  /** nome do PDF que está subindo agora (para o cartão de "enviando") */
+  uploading: string | null;
   toShelf: (channelId: string, itemId: string) => Promise<boolean>;
   close: () => void;
 }
@@ -30,6 +35,7 @@ interface ShelfStore {
 export const useShelf = create<ShelfStore>((set, get) => ({
   items: {},
   open: null,
+  uploading: null,
 
   load: async (channelId) => {
     try {
@@ -78,7 +84,8 @@ export const useShelf = create<ShelfStore>((set, get) => ({
 
   show: (channelId, itemId, from) => {
     const r = from?.getBoundingClientRect();
-    set({ open: { itemId, channelId, origin: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null } });
+    const kind = get().items[channelId]?.find((i) => i.id === itemId)?.kind ?? 'board';
+    set({ open: { itemId, channelId, kind, origin: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null } });
   },
 
   openMine: async (channelId, from) => {
@@ -97,6 +104,43 @@ export const useShelf = create<ShelfStore>((set, get) => ({
     } catch (err) {
       toast.error(err);
       return false;
+    }
+  },
+
+  uploadPdf: async (channelId, file, subjectId) => {
+    if (get().uploading) return null;
+    if (file.size > PDF_MAX_BYTES) {
+      toast.error(`PDF muito grande (máx. ${PDF_MAX_BYTES / 1024 / 1024} MB)`);
+      return null;
+    }
+    set({ uploading: file.name });
+    try {
+      const data = await file.arrayBuffer();
+      const { inspectPdf } = await import('../lib/pdf');
+      const info = await inspectPdf(data).catch(() => {
+        throw new Error('Não deu para abrir este PDF (está protegido ou estragado?)');
+      });
+      const token = getToken();
+      const q = new URLSearchParams({ name: file.name, pages: String(info.pages), ...(subjectId ? { subjectId } : {}) });
+      const res = await fetch(`/api/channels/${channelId}/study/pdfs?${q}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/pdf', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: data,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `Erro ${res.status}`);
+      const item = body as StudyItem;
+      if (info.thumb) {
+        await api.post(`/study/items/${item.id}/thumb`, { dataUrl: info.thumb }).catch(() => {});
+        item.thumb = info.thumb;
+      }
+      set((s) => ({ items: { ...s.items, [channelId]: [item, ...(s.items[channelId] ?? []).filter((i) => i.id !== item.id)] } }));
+      return item;
+    } catch (err) {
+      toast.error(err);
+      return null;
+    } finally {
+      set({ uploading: null });
     }
   },
 

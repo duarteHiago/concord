@@ -1,12 +1,12 @@
 // Estante da biblioteca: as lousas guardadas da sala, em cartões com a miniatura (como a galeria do Freeform no
 // iPhone), com filtro por matéria. Tocar abre a lousa em tela cheia (BoardView.tsx).
-import { Ellipsis, PenLine, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Ellipsis, FileText, PenLine, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ITEM_TITLE_MAX, type StudyItem, type StudySubject } from '../../../../shared/study.ts';
 import { useApp } from '../../store/app';
 import { useShelf } from '../../store/shelf';
 import { readStatus } from '../../store/study';
-import { Button, Modal, cx } from '../ui';
+import { Button, Modal, Spinner, cx } from '../ui';
 import { NewBoardSheet, SubjectGrid } from './StudySheets';
 import { AddTile, Rail } from './Rails';
 import { SubjectIcon } from './SubjectIcon';
@@ -42,6 +42,8 @@ export function Shelf({
   const [expanded, setExpanded] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<StudyItem | null>(null);
+  const uploading = useShelf((s) => s.uploading);
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void useShelf.getState().load(channelId);
@@ -69,7 +71,42 @@ export function Shelf({
       onMore={() => setEditing(item)}
     />
   );
-  const add = canCreate && <AddTile label="Nova lousa" hint={items.length ? undefined : 'desenhar junto e salvar em PDF'} onClick={() => setCreating(true)} className="aspect-[4/3] w-[168px] self-start" />;
+  const sendPdf = async (file: File | undefined) => {
+    if (!file) return;
+    const item = await useShelf.getState().uploadPdf(channelId, file, readStatus(channelId).subjectId);
+    if (item) useShelf.getState().show(channelId, item.id, null);
+  };
+  const add = canCreate && (
+    <>
+      {uploading && (
+        <div className="w-[168px] shrink-0 snap-start self-start">
+          <div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-[18px] bg-surface-3">
+            <Spinner />
+            <span className="text-[12px] text-fg-subtle">Enviando…</span>
+          </div>
+          <div className="mt-2 truncate px-1 text-[15px] font-semibold text-fg-muted">{uploading.replace(/\.pdf$/i, '')}</div>
+        </div>
+      )}
+      <AddTile label="Nova lousa" hint={items.length ? undefined : 'desenhar junto e salvar em PDF'} onClick={() => setCreating(true)} className="aspect-[4/3] w-[168px] self-start" />
+      <AddTile
+        label="Enviar PDF"
+        hint={items.length ? undefined : 'ler junto, página por página'}
+        icon={<FileText size={20} strokeWidth={2.2} />}
+        onClick={() => picker.current?.click()}
+        className="aspect-[4/3] w-[168px] self-start"
+      />
+      <input
+        ref={picker}
+        type="file"
+        accept="application/pdf,.pdf"
+        hidden
+        onChange={(e) => {
+          void sendPdf(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+    </>
+  );
 
   return (
     <>
@@ -147,11 +184,21 @@ function Card({
       <button onClick={(e) => onOpen(e.currentTarget.firstElementChild ?? e.currentTarget)} className="block w-full text-left transition-transform duration-200 active:scale-[0.97]">
         <div className="relative aspect-[4/3] overflow-hidden rounded-[18px] bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.06)]">
           {item.thumb ? (
-            <img src={item.thumb} alt="" draggable={false} className="h-full w-full object-contain p-2" />
+            <img
+              src={item.thumb}
+              alt=""
+              draggable={false}
+              className={cx('h-full w-full', item.kind === 'pdf' ? 'object-cover object-top' : 'object-contain p-2')}
+            />
           ) : (
             <div className="flex h-full items-center justify-center text-neutral-300">
-              <PenLine size={34} strokeWidth={1.5} />
+              {item.kind === 'pdf' ? <FileText size={34} strokeWidth={1.5} /> : <PenLine size={34} strokeWidth={1.5} />}
             </div>
+          )}
+          {item.kind === 'pdf' && (
+            <span className="absolute bottom-2 left-2 rounded-[6px] bg-black/60 px-1.5 py-0.5 text-[11px] font-bold text-white backdrop-blur">
+              PDF{item.pages ? ` · ${item.pages} p.` : ''}
+            </span>
           )}
           {subject && (
             <span className="absolute top-2 left-2">
@@ -190,7 +237,7 @@ function ItemSheet({ channelId, item, subjects, onClose }: { channelId: string; 
   };
   return (
     <Modal
-      title="Lousa"
+      title={item.kind === 'pdf' ? 'PDF' : 'Lousa'}
       onClose={onClose}
       footer={
         confirm ? (
@@ -216,7 +263,9 @@ function ItemSheet({ channelId, item, subjects, onClose }: { channelId: string; 
       }
     >
       {confirm ? (
-        <p className="text-[15px] text-fg-muted">A lousa e as imagens dela saem da estante para todo mundo. Não dá para desfazer.</p>
+        <p className="text-[15px] text-fg-muted">
+          {item.kind === 'pdf' ? 'O PDF sai da estante para todo mundo.' : 'A lousa e as imagens dela saem da estante para todo mundo.'} Não dá para desfazer.
+        </p>
       ) : (
         <div className="space-y-4">
           <input
