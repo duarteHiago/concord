@@ -7,6 +7,7 @@ import { P, has } from '../../../../shared/permissions.ts';
 import { TABLE_MAX, TOPIC_MAX, type StudyPerson, type StudySubject, type StudyTable } from '../../../../shared/study.ts';
 import { memberName, type Channel, type Member, type ServerDetail, type VoiceState } from '../../lib/types';
 import { useActiveDetail, useApp } from '../../store/app';
+import { useNotebooks } from '../../store/notebooks';
 import { useShelf } from '../../store/shelf';
 import { readStatus, useMyTable, useStudy, voiceChannelOf } from '../../store/study';
 import { useVoice } from '../../store/voice';
@@ -14,6 +15,7 @@ import { Composer, MessageFeed } from '../ChatView';
 import { MobileBackButton } from '../MobileNav';
 import { Avatar, AvatarStack, Button, Modal, Spinner, Toggle, cx } from '../ui';
 import { BoardOverlay } from './BoardView';
+import { NotebookOverlay } from './NotebookView';
 import { AddTile, Rail, tint } from './Rails';
 import { Shelf } from './Shelf';
 import { PomodoroPill } from './Pomodoro';
@@ -64,7 +66,13 @@ export function StudyView({ channel }: { channel: Channel }) {
   }, [tableHere?.id]);
 
   // a lousa aberta da estante não sobrevive a sair da sala
-  useEffect(() => () => useShelf.getState().close(), [channel.id]);
+  useEffect(
+    () => () => {
+      useShelf.getState().close();
+      useNotebooks.getState().close();
+    },
+    [channel.id],
+  );
 
   if (view === 'table' && tableHere) {
     const synthetic = voiceChannelOf(detail, tableHere.id);
@@ -73,6 +81,7 @@ export function StudyView({ channel }: { channel: Channel }) {
 
   return (
     <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
+      <NotebookOverlay members={detail.members} canEdit={has(channel.permissions, P.SEND_MESSAGES)} canModerate={has(channel.permissions, P.MANAGE_MESSAGES)} />
       <BoardOverlay members={detail.members} />
       <Header channel={channel} view={view} setView={setView} />
       {view === 'chat' ? (

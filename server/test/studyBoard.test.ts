@@ -199,6 +199,56 @@ describe('lousa: estante e sincronização', () => {
     assert.equal(table.itemId, second);
   });
 
+  it('caderno: da biblioteca; a foto acompanha a lousa e fica quando a lousa é apagada', async () => {
+    const { ana, bia, fora, channelId, a } = await setup();
+    assert.equal((await fora.post(`/channels/${channelId}/study/notebooks`, { title: 'X' })).status, 404);
+    const nb = await bia.post(`/channels/${channelId}/study/notebooks`, { title: '  CCNA  ', cover: { color: '#1f4fd1', pattern: 'grid', label: '200-301', extra: 1 } });
+    assert.equal(nb.status, 200);
+    assert.equal(nb.body.title, 'CCNA');
+    assert.deepEqual(nb.body.cover, { color: '#1f4fd1', pattern: 'grid', label: '200-301' });
+    // cor fora da paleta volta para a padrão
+    const other = (await ana.post(`/channels/${channelId}/study/notebooks`, { cover: { color: 'red' } })).body;
+    assert.equal(other.cover.color, '#1b1b1f');
+    assert.equal(other.title, 'Caderno');
+
+    const board = (await ana.post(`/channels/${channelId}/study/items`, { title: 'Sub-redes' })).body.id as string;
+    const thumb = `data:image/png;base64,${PNG.toString('base64')}`;
+    await emitAck(a, 'board:open', { itemId: board });
+    a.emit('board:thumb', { itemId: board, dataUrl: thumb });
+    await new Promise((r) => setTimeout(r, 150));
+    const pasted = await bia.post(`/study/notebooks/${nb.body.id}/slots`, { itemId: board });
+    assert.equal(pasted.status, 200);
+    assert.equal(pasted.body.slots[0].caption, 'Sub-redes', 'a legenda começa com o nome da lousa');
+    assert.equal(pasted.body.slots[0].thumb, thumb);
+    assert.equal((await bia.post(`/study/notebooks/${nb.body.id}/slots`, { itemId: board })).status, 400, 'não cola duas vezes');
+    // lousa pessoal escondida não cola
+    const mine = (await bia.post(`/channels/${channelId}/study/my-board`, {})).body;
+    assert.equal((await bia.post(`/study/notebooks/${nb.body.id}/slots`, { itemId: mine.id })).status, 400);
+    // legenda
+    assert.equal((await ana.patch(`/study/notebooks/${nb.body.id}/slots/${board}`, { caption: 'Dia 1: VLSM' })).status, 200);
+    // a lousa muda de nome: o caderno mostra o nome novo (e a mesma foto)
+    await ana.patch(`/study/items/${board}`, { title: 'Sub-redes e VLSM' });
+    let list = (await bia.get(`/channels/${channelId}/study/notebooks`)).body;
+    let slot = list.find((n: { id: string }) => n.id === nb.body.id).slots[0];
+    assert.equal(slot.title, 'Sub-redes e VLSM');
+    assert.equal(slot.caption, 'Dia 1: VLSM');
+    // apagar a lousa: a foto fica no caderno
+    a.emit('board:close', { itemId: board });
+    assert.equal((await ana.del(`/study/items/${board}`)).status, 200);
+    list = (await bia.get(`/channels/${channelId}/study/notebooks`)).body;
+    slot = list.find((n: { id: string }) => n.id === nb.body.id).slots[0];
+    assert.equal(slot.gone, true);
+    assert.equal(slot.thumb, thumb);
+    assert.equal(slot.title, 'Sub-redes e VLSM');
+    // apagar o caderno: só quem criou ou a moderação
+    const fresh = (await ana.post(`/channels/${channelId}/study/items`, {})).body.id as string;
+    await bia.post(`/study/notebooks/${nb.body.id}/slots`, { itemId: fresh });
+    assert.equal((await bia.del(`/study/notebooks/${other.id}`)).status, 403);
+    assert.equal((await ana.del(`/study/notebooks/${nb.body.id}/slots/${fresh}`)).status, 200, 'a dona do servidor modera');
+    assert.equal((await ana.del(`/study/notebooks/${nb.body.id}`)).status, 200);
+    assert.ok((await ana.get(`/channels/${channelId}/study/items`)).body.some((i: { id: string }) => i.id === fresh), 'a lousa continua na estante');
+  });
+
   it('PDF: só PDF de verdade, conta no espaço, cada um aparece na página em que está', async () => {
     const { ana, bia, fora, serverId, channelId, a, b } = await setup();
     const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');

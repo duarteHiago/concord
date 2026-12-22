@@ -32,8 +32,9 @@ import { limiter } from './recovery.ts';
 import { bytesOf, makeRoom } from './storage.ts';
 import { saveImage, saveStudyPdf, removeUpload, cleanFileName } from './uploads.ts';
 import { studyEnabled, studyChanged, subjectsOf } from './study.ts';
+import { keepNotebookPhotos } from './studyNotebooks.ts';
 
-interface ItemRow {
+export interface ItemRow {
   id: string;
   channel_id: string;
   server_id: string;
@@ -87,7 +88,7 @@ const cleanTitle = (raw: unknown) =>
   typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, ITEM_TITLE_MAX) : '';
 
 /** A sala de estudo de um item, conferindo a permissão de quem pede. */
-function requireItem(itemId: unknown, userId: string, flag: number): { item: ItemRow; channel: ChannelRow; perms: number } {
+export function requireItem(itemId: unknown, userId: string, flag: number): { item: ItemRow; channel: ChannelRow; perms: number } {
   const item = typeof itemId === 'string' ? get<ItemRow>('SELECT * FROM study_items WHERE id = ?', itemId) : undefined;
   if (!item) fail(404, 'Este material não existe mais');
   const channel = getChannel(item!.channel_id);
@@ -106,7 +107,7 @@ function requireItem(itemId: unknown, userId: string, flag: number): { item: Ite
 /** Pode desenhar: tem a permissão de escrever e, se a lousa é pessoal, é a dona. */
 const canEditItem = (item: ItemRow, userId: string, perms: number) => has(perms, P.SEND_MESSAGES) && (!item.personal || item.created_by === userId);
 
-function requireStudyChannel(channelId: string, userId: string, flag: number) {
+export function requireStudyChannel(channelId: string, userId: string, flag: number) {
   const channel = getChannel(channelId);
   const perms = channelPermissions(channel, userId);
   if (!perms || !has(perms, P.VIEW_CHANNEL)) fail(404, 'Canal não encontrado');
@@ -117,7 +118,7 @@ function requireStudyChannel(channelId: string, userId: string, flag: number) {
 }
 
 /** A estante mudou (item novo, renomeado, apagado ou com miniatura nova): quem vê a sala busca de novo. */
-function shelfChanged(channelId: string) {
+export function shelfChanged(channelId: string) {
   try {
     void emitToChannel(getChannel(channelId), 'study:shelf', { channelId });
   } catch {
@@ -194,6 +195,8 @@ function deleteItem(item: ItemRow) {
   const timer = live.get(item.id)?.timer;
   if (timer) clearTimeout(timer);
   const files = all<FileRow>('SELECT * FROM study_files WHERE item_id = ?', item.id);
+  // nos cadernos fica a última foto (o álbum não ganha um buraco)
+  keepNotebookPhotos(item);
   run('DELETE FROM study_items WHERE id = ?', item.id);
   for (const f of files) removeUpload(f.url);
   // sai das abas das mesas em que estava aberto

@@ -1,0 +1,132 @@
+/* Caderno de lousas (NotebookView.tsx): papel de caderno de redação, letra de mão e a virada de página em 3D. */
+
+/* a letra de mão é a mesma da lousa (o Excalidraw traz a Virgil; fica em /excalidraw por causa da CSP) */
+@font-face {
+  font-family: 'Concord Hand';
+  src: url('/excalidraw/fonts/Virgil/Virgil-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+.nb-hand {
+  font-family: 'Concord Hand', 'Segoe Print', 'Bradley Hand', cursive;
+}
+
+/* papel pautado (college ruled): linhas azuis, margem vermelha */
+.nb-paper {
+  background-color: #fbf8f0;
+  background-image:
+    linear-gradient(90deg, transparent calc(var(--nb-margin, 13%) - 1px), rgb(226 80 80 / 0.55) calc(var(--nb-margin, 13%) - 1px), rgb(226 80 80 / 0.55) var(--nb-margin, 13%), transparent var(--nb-margin, 13%)),
+    repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--nb-line, 22px) - 1px), rgb(96 140 210 / 0.32) calc(var(--nb-line, 22px) - 1px), rgb(96 140 210 / 0.32) var(--nb-line, 22px));
+  background-position:
+    0 0,
+    0 var(--nb-top, 9%);
+}
+/* a dobra do meio: a página da esquerda escurece perto da lombada, a da direita também */
+.nb-page-l::after,
+.nb-page-r::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.nb-page-l::after {
+  background: linear-gradient(270deg, rgb(0 0 0 / 0.14), transparent 9%);
+}
+.nb-page-r::after {
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.16), transparent 9%);
+}
+
+/* a folha que vira (por cima das páginas do destino, já desenhadas) */
+.nb-leaf {
+  position: absolute;
+  top: 0;
+  transform-style: preserve-3d;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.25, 1);
+  animation-fill-mode: forwards;
+  z-index: 20;
+}
+.nb-leaf-next {
+  transform-origin: left center;
+  animation-name: nb-flip-next;
+}
+.nb-leaf-prev {
+  transform-origin: right center;
+  animation-name: nb-flip-prev;
+}
+.nb-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.nb-back {
+  transform: rotateY(180deg);
+}
+.nb-face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.22), transparent 45%);
+  opacity: 0;
+  animation: nb-shade var(--nb-flip, 700ms) ease;
+}
+@keyframes nb-flip-next {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(-180deg);
+  }
+}
+@keyframes nb-flip-prev {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(180deg);
+  }
+}
+@keyframes nb-shade {
+  50% {
+    opacity: 1;
+  }
+}
+
+/* a capa abrindo: gira sobre a lombada; o miolo aparece por baixo */
+.nb-cover-leaf {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 900ms cubic-bezier(0.5, 0.05, 0.2, 1);
+}
+.nb-cover-leaf.open {
+  transform: rotateY(-178deg);
+}
+
+/* uma página no celular: desliza */
+.nb-slide {
+  animation: nb-slide 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes nb-slide {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--nb-dir, 1) * 40px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-leaf,
+  .nb-slide {
+    animation-duration: 1ms !important;
+  }
+  .nb-cover-leaf {
+    transition-duration: 1ms;
+  }
+}
+[data-motion='reduce'] .nb-leaf,
+[data-motion='reduce'] .nb-slide {
+  animation-duration: 1ms !important;
+}
+[data-motion='reduce'] .nb-cover-leaf {
+  transition-duration: 1ms;
+}
