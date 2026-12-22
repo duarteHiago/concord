@@ -146,7 +146,7 @@ export function NewBoardSheet({
             value={title}
             onChange={(e) => setTitle(e.target.value.slice(0, ITEM_TITLE_MAX))}
             onKeyDown={(e) => e.key === 'Enter' && onCreate(subject, title.trim())}
-            placeholder={picked ? `Lousa de ${picked.name}` : 'Lousa'}
+            placeholder={picked ? `${picked.name} · hoje` : 'Lousa · hoje'}
             className="h-11 w-full rounded-[12px] bg-surface-3 px-4 text-[15px] outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent"
           />
         </label>

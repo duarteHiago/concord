@@ -4,6 +4,7 @@
 // atropela o que eu estou desenhando. Imagem colada sobe como arquivo (conta no espaço do servidor) e a chave dela é
 // o id que o Excalidraw deu. Os cursores dos outros são desenhados aqui, com a fotinha de cada um.
 import '@excalidraw/excalidraw/index.css';
+import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu, WelcomeScreen, exportToBlob, reconcileElements, restoreElements } from '@excalidraw/excalidraw';
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { ExcalidrawElement, OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';

@@ -101,12 +101,20 @@ function shelfChanged(channelId: string) {
 
 const createRate = limiter(30, 10 * 60_000);
 
+/** "21 dez", no horário de Brasília: o nome padrão diz de quando é a lousa (e não parece a lousa da sala toda). */
+function today() {
+  const parts = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', timeZone: 'America/Sao_Paulo' }).formatToParts(new Date());
+  const day = parts.find((p) => p.type === 'day')?.value ?? '';
+  const month = (parts.find((p) => p.type === 'month')?.value ?? '').replace('.', '');
+  return `${day} ${month}`.trim();
+}
+
 export function createItem(channel: ChannelRow, userId: string, titleRaw: unknown, subjectRaw: unknown): StudyItem {
   if (!createRate(userId)) fail(429, 'Muita coisa nova em pouco tempo. Espere um pouco.');
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM study_items WHERE channel_id = ?', channel.id)!.n;
   if (count >= MAX_ITEMS) fail(409, 'A estante está cheia. Apague algo antes de criar outro.');
   const subject = subjectsOf(channel.id).find((s) => s.id === subjectRaw) ?? null;
-  const title = cleanTitle(titleRaw) || (subject ? `Lousa de ${subject.name}` : 'Lousa');
+  const title = cleanTitle(titleRaw) || `${subject?.name ?? 'Lousa'} · ${today()}`;
   requireKidsText(channel.server_id, title);
   const t = Date.now();
   const row: ItemRow = {
@@ -421,7 +429,7 @@ export function registerBoardRoutes(api: Router) {
     let itemId = table!.item_id && get('SELECT 1 FROM study_items WHERE id = ?', table!.item_id) ? table!.item_id : null;
     // pode abrir na mesa algo que já está na estante
     if (typeof req.body?.itemId === 'string') itemId = requireItem(req.body.itemId, me, P.VIEW_CHANNEL).item.id;
-    if (!itemId) itemId = createItem(channel, me, `Lousa da ${table!.name}`, table!.subject_id).id;
+    if (!itemId) itemId = createItem(channel, me, `${table!.name} · ${today()}`, table!.subject_id).id;
     run('UPDATE study_tables SET item_id = ? WHERE id = ?', itemId, table!.id);
     studyChanged(channel.id);
     res.json({ itemId });
