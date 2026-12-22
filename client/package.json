@@ -16,6 +16,7 @@
     "livekit-client": "^2.15.0",
     "lucide-react": "^1.64.0",
     "mediabunny": "1.63.0",
+    "motion": "14.6.0",
     "mp4-muxer": "5.2.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.7.284",

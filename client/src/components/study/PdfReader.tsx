@@ -2,7 +2,7 @@
 // (duas páginas, virada animada ou não). Cada um vê em que página a galera está (fotos na barra de progresso e no
 // canto de cada página) e pode "Seguir" alguém. A página de cada um vai pelo socket (pdf:page) e some quando sai.
 import './pdf.css';
-import { Bookmark, ChevronLeft, ChevronRight, ListTree, Minus, Plus, StickyNote } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, Highlighter, ListTree, Minus, Plus, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MARK_COLORS, newerElement, type PdfMark, type StudyItem } from '../../../../shared/study.ts';
 import { openPdf, renderPage, type PDFDocumentProxy } from '../../lib/pdf';
@@ -11,8 +11,15 @@ import { memberName, type Member } from '../../lib/types';
 import { useApp } from '../../store/app';
 import { toast } from '../../store/toast';
 import { Avatar, Spinner, cx } from '../ui';
-import { MarkSheet, MarksContext, NotesPanel, PageLayers, SelectionBar, newId, nonce, rectsOf, type MarksApi } from './PdfMarks';
+import { MarkSheet, MarksContext, NotesPanel, PageLayers, SelectionBar, newId, nonce, rectsOf, useSettled, type MarksApi } from './PdfMarks';
 import type { ReadMode } from './PdfView';
+
+interface Selected {
+  at: { x: number; y: number };
+  page: number;
+  rects: PdfMark['rects'];
+  excerpt: string;
+}
 
 interface OpenAck {
   ok: boolean;
@@ -39,6 +46,9 @@ function emitAck<T>(event: string, data: unknown): Promise<T> {
 
 const FLIP_MS = 620;
 const GAP = 16;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +z.toFixed(3)));
 
 export default function PdfReader({
   itemId,
@@ -84,8 +94,17 @@ export default function PdfReader({
   const [panel, setPanel] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [sel, setSel] = useState<{ at: { x: number; y: number }; page: number; rects: PdfMark['rects']; excerpt: string } | null>(null);
+  const [sel, setSel] = useState<Selected | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  /** marca-texto na mão (a cor): arrastar sobre o texto já grifa, sem a barrinha */
+  const [marker, setMarker] = useState<string | null>(null);
+  const markerRef = useRef(marker);
+  markerRef.current = marker;
+
+  // ---- zoom (o mesmo na cascata e no livro) ----
+  const [zoom, setZoom] = useState(1);
+  const anchor = useRef<{ x: number; y: number } | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
 
   const merge = useCallback((list: PdfMark[]) => {
     setMarks((cur) => {
@@ -140,9 +159,11 @@ export default function PdfReader({
     place: (pg, x, y) => {
       setPlacing(false);
       const m = put(fresh({ type: 'note', page: pg, x, y, text: '' }));
-      setOpenId(m.id);
+      // primeiro o post-it cai e cola na página; depois abre para escrever
+      window.setTimeout(() => setOpenId(m.id), 650);
     },
     open: (m) => setOpenId(m.id),
+    move: (m, x, y) => void put({ ...m, x, y }),
   };
 
   // texto selecionado numa página: aparece a barrinha de grifar
@@ -160,7 +181,9 @@ export default function PdfReader({
         const excerpt = s.toString().replace(/\s+/g, ' ').trim();
         if (!rects.length || !excerpt) return setSel(null);
         const b = range.getBoundingClientRect();
-        setSel({ at: { x: b.left + b.width / 2, y: b.top }, page: Number(pageEl.getAttribute('data-page')), rects, excerpt });
+        const found = { at: { x: b.left + b.width / 2, y: b.top }, page: Number(pageEl.getAttribute('data-page')), rects, excerpt };
+        if (markerRef.current) return addHighlight.current(found, markerRef.current, false);
+        setSel(found);
       }, 10);
     document.addEventListener('mouseup', check);
     document.addEventListener('touchend', check);
@@ -172,13 +195,42 @@ export default function PdfReader({
     };
   }, [perm.edit]);
 
-  const highlight = (color: string, comment: boolean) => {
-    if (!sel) return;
-    const m = put(fresh({ type: 'highlight', page: sel.page, rects: sel.rects, excerpt: sel.excerpt.slice(0, 600), color, text: '' }));
+  const addHighlight = useRef((s: Selected, color: string, comment: boolean) => {});
+  addHighlight.current = (s, color, comment) => {
+    const m = put(fresh({ type: 'highlight', page: s.page, rects: s.rects, excerpt: s.excerpt.slice(0, 600), color, text: '' }));
     window.getSelection()?.removeAllRanges();
     setSel(null);
     if (comment) setOpenId(m.id);
   };
+  const highlight = (color: string, comment: boolean) => sel && addHighlight.current(sel, color, comment);
+
+  // Ctrl + roda (ou pinça no touchpad) dá zoom em volta do ponteiro; Ctrl + / Ctrl - / Ctrl 0 também. Fica com o
+  // gesto só aqui dentro: não amplia o app inteiro.
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      anchor.current = { x: e.clientX, y: e.clientY };
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      setZoom((z) => clampZoom(z * Math.exp(-dy * 0.0012)));
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [doc]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key === '=' || e.key === '+') setZoom((z) => clampZoom(z * 1.2));
+      else if (e.key === '-') setZoom((z) => clampZoom(z / 1.2));
+      else if (e.key === '0') setZoom(1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
 
   const toggleBookmark = () => {
     const mine = visible.find((m) => m.type === 'bookmark' && m.page === page && m.by === me);
@@ -318,10 +370,11 @@ export default function PdfReader({
     );
 
   const myBookmark = visible.some((m) => m.type === 'bookmark' && m.page === page && m.by === me);
+  const view = { doc, ratio, page, onPage: setPage, jump, byPage, onManual: stopFollow, zoom, anchor, marker: !!marker };
   return (
     <MarksContext.Provider value={marksApi}>
     <div ref={root} className="flex h-full flex-col">
-      <div className="relative min-h-0 flex-1">
+      <div ref={stage} className="relative min-h-0 flex-1" style={{ ['--marker' as string]: marker ?? undefined }}>
         {placing && (
           <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-surface-1 shadow-lg">
             Toque na página para colar o post-it
@@ -343,10 +396,41 @@ export default function PdfReader({
           />
         )}
         {mode === 'scroll' ? (
-          <Cascade doc={doc} ratio={ratio} page={page} onPage={setPage} jump={jump} byPage={byPage} onManual={stopFollow} />
+          <Cascade {...view} />
         ) : (
-          <Book doc={doc} ratio={ratio} page={page} onPage={setPage} jump={jump} byPage={byPage} animate={animate} onManual={stopFollow} />
+          <Book {...view} animate={animate} />
         )}
+        {marker && (
+          <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-surface-2/95 py-1.5 pr-1.5 pl-4 shadow-lg ring-1 ring-line backdrop-blur max-sm:bottom-16">
+            <span className="text-[13px] font-medium whitespace-nowrap text-fg-muted max-sm:hidden">Passe sobre o texto para grifar</span>
+            <div className="flex items-center gap-1">
+              {MARK_COLORS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setMarker(c)}
+                  aria-label="Cor do marca-texto"
+                  aria-pressed={marker === c}
+                  className={cx('h-7 w-7 rounded-full transition-transform active:scale-90', marker === c ? 'scale-110 ring-2 ring-fg ring-offset-2 ring-offset-surface-2' : 'hover:scale-110')}
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+            <button onClick={() => setMarker(null)} className="rounded-full px-3 py-1 text-[13px] font-semibold text-accent hover:bg-surface-3">
+              Pronto
+            </button>
+          </div>
+        )}
+        <div className="absolute right-3 bottom-3 z-10 flex items-center rounded-full bg-surface-2/90 shadow-md ring-1 ring-line backdrop-blur">
+          <button onClick={() => setZoom((z) => clampZoom(z / 1.2))} disabled={zoom <= ZOOM_MIN} title="Diminuir (Ctrl -)" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface-3 disabled:opacity-40">
+            <Minus size={16} />
+          </button>
+          <button onClick={() => setZoom(1)} title="Tamanho da tela (Ctrl 0) · Ctrl + roda do mouse amplia onde está o ponteiro" className="min-w-12 text-[13px] font-semibold tabular-nums">
+            {Math.round(zoom * 100)}%
+          </button>
+          <button onClick={() => setZoom((z) => clampZoom(z * 1.2))} disabled={zoom >= ZOOM_MAX} title="Aumentar (Ctrl +)" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface-3 disabled:opacity-40">
+            <Plus size={16} />
+          </button>
+        </div>
       </div>
       <Progress
         page={page}
@@ -362,7 +446,24 @@ export default function PdfReader({
           <>
             {perm.edit && (
               <>
-                <Tool on={placing} onClick={() => setPlacing((v) => !v)} label="Post-it">
+                <Tool
+                  on={!!marker}
+                  onClick={() => {
+                    setPlacing(false);
+                    setMarker((m) => (m ? null : MARK_COLORS[0]));
+                  }}
+                  label="Marca-texto (grifar)"
+                >
+                  <Highlighter size={18} />
+                </Tool>
+                <Tool
+                  on={placing}
+                  onClick={() => {
+                    setMarker(null);
+                    setPlacing((v) => !v);
+                  }}
+                  label="Post-it"
+                >
                   <StickyNote size={18} />
                 </Tool>
                 <Tool on={myBookmark} onClick={toggleBookmark} label={myBookmark ? 'Tirar o marcador' : 'Marcar esta página'}>
@@ -426,13 +527,19 @@ function Tool({ on, onClick, label, count, children }: { on: boolean; onClick: (
 
 // ------------------------------------------------------------------ página
 
-/** Uma página desenhada (do cache do pdf.js); enquanto desenha, fica o papel em branco. */
+/**
+ * Uma página desenhada (do cache do pdf.js); enquanto desenha, fica o papel em branco. No zoom o desenho de antes
+ * estica junto (é só CSS) e a página é redesenhada na largura nova quando o gesto para.
+ */
 function PageImage({ doc, n, width, className }: { doc: PDFDocumentProxy; n: number; width: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
+  const settled = useSettled(width, 220);
+  const drawW = Math.round(settled);
+  useLayoutEffect(() => setReady(false), [doc, n]);
   useLayoutEffect(() => {
     let dead = false;
-    setReady(false);
+    const width = drawW;
     if (n < 1 || n > doc.numPages || width < 10) return;
     void renderPage(doc, n, width)
       .then((src) => {
@@ -447,7 +554,7 @@ function PageImage({ doc, n, width, className }: { doc: PDFDocumentProxy; n: num
     return () => {
       dead = true;
     };
-  }, [doc, n, width]);
+  }, [doc, n, drawW]);
   return (
     <div className={cx('relative overflow-hidden bg-white', className)}>
       <canvas ref={ref} className={cx('block h-full w-full transition-opacity duration-200', ready ? 'opacity-100' : 'opacity-0')} />
@@ -493,14 +600,89 @@ interface ViewProps {
   jump: React.MutableRefObject<(n: number) => void>;
   byPage: Map<number, Member[]>;
   onManual: () => void;
+  zoom: number;
+  /** onde estava o ponteiro no Ctrl+roda (o zoom cresce em volta dele); sem ponteiro, em volta do centro */
+  anchor: React.MutableRefObject<{ x: number; y: number } | null>;
+  /** com o marca-texto na mão, arrastar seleciona texto em vez de mover a página */
+  marker: boolean;
+}
+
+/**
+ * Mudou o tamanho do conteúdo (zoom): rola para que o ponto sob o ponteiro (ou o centro) continue no mesmo lugar
+ * da tela.
+ */
+function useZoomAnchor(el: React.RefObject<HTMLElement | null>, size: number, anchor: ViewProps['anchor']) {
+  const last = useRef<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = el.current;
+    if (!box) return;
+    const prev = last.current;
+    last.current = { w: box.scrollWidth, h: box.scrollHeight };
+    if (!prev || !prev.w || !prev.h) return;
+    const r = box.getBoundingClientRect();
+    const a = anchor.current;
+    anchor.current = null;
+    const cx = a ? a.x - r.left : box.clientWidth / 2;
+    const cy = a ? a.y - r.top : box.clientHeight / 2;
+    box.scrollLeft = ((box.scrollLeft + cx) * box.scrollWidth) / prev.w - cx;
+    box.scrollTop = ((box.scrollTop + cy) * box.scrollHeight) / prev.h - cy;
+  }, [size, el, anchor]);
+}
+
+/**
+ * Página ampliada: segurar e arrastar move a página para os lados (como a mão da lousa). Com o botão do meio move
+ * sempre, até com o marca-texto na mão. Quem arrastou não "clica" ao soltar (não abre grifo
+ * nem cola post-it sem querer).
+ */
+function usePan(el: React.RefObject<HTMLElement | null>, on: boolean) {
+  const [grabbing, setGrabbing] = useState(false);
+  const moved = useRef(false);
+  const onPointerDown = (e: React.PointerEvent) => {
+    const box = el.current;
+    if (!box || e.pointerType === 'touch') return; // no dedo a rolagem do navegador já arrasta
+    const force = e.button === 1;
+    if (!force && !(on && e.button === 0)) return;
+    if ((e.target as HTMLElement).closest('button, a, input, textarea, [data-nopan]')) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    const start = { x: e.clientX, y: e.clientY, l: box.scrollLeft, t: box.scrollTop };
+    moved.current = false;
+    setGrabbing(true);
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved.current = true;
+      box.scrollLeft = start.l - dx;
+      box.scrollTop = start.t - dy;
+    };
+    const up = () => {
+      setGrabbing(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (moved.current) {
+      moved.current = false;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  };
+  return {
+    props: { onPointerDown, onClickCapture, onMouseDown: (e: React.MouseEvent) => e.button === 1 && e.preventDefault() },
+    className: cx(on && 'pdf-pan', grabbing ? 'cursor-grabbing' : on && 'cursor-grab'),
+  };
 }
 
 // ------------------------------------------------------------------ cascata
 
-function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual }: ViewProps) {
+function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual, zoom, anchor, marker }: ViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
-  const [zoom, setZoom] = useState(1);
   const [scroll, setScroll] = useState(0);
   const total = doc.numPages;
   const pageW = Math.max(120, Math.min(w - 32, 920) * zoom);
@@ -518,14 +700,9 @@ function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual }: ViewProps
   jump.current = (n) => {
     box.current?.scrollTo({ top: (n - 1) * slot, behavior: Math.abs(n - pageRef.current) > 6 ? 'auto' : 'smooth' });
   };
-  // mudou o zoom ou a largura: continua na mesma página
-  const lastSlot = useRef(slot);
-  useLayoutEffect(() => {
-    if (!box.current || lastSlot.current === slot) return;
-    const frac = box.current.scrollTop / lastSlot.current;
-    box.current.scrollTop = frac * slot;
-    lastSlot.current = slot;
-  }, [slot]);
+  // mudou o zoom: continua no mesmo ponto da página (o que está sob o ponteiro)
+  useZoomAnchor(box, pageW, anchor);
+  const pan = usePan(box, zoom > 1 && !marker);
 
   const first = Math.max(1, Math.floor(scroll / slot) + 1 - 1);
   const last = Math.min(total, Math.ceil((scroll + h) / slot) + 1);
@@ -539,7 +716,8 @@ function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual }: ViewProps
         onScroll={onScroll}
         onWheel={onManual}
         onTouchStart={onManual}
-        className="h-full overflow-auto overscroll-contain"
+        {...pan.props}
+        className={cx('h-full overflow-auto overscroll-contain', pan.className, marker && 'pdf-marker')}
         tabIndex={0}
         onKeyDown={(e) => ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '].includes(e.key) && onManual()}
       >
@@ -553,17 +731,6 @@ function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual }: ViewProps
           ))}
         </div>
       </div>
-      <div className="absolute right-3 bottom-3 flex items-center rounded-full bg-surface-2/90 shadow-md ring-1 ring-line backdrop-blur">
-        <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))} title="Diminuir" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface-3">
-          <Minus size={16} />
-        </button>
-        <button onClick={() => setZoom(1)} title="Tamanho da tela" className="min-w-11 text-[13px] font-semibold tabular-nums">
-          {Math.round(zoom * 100)}%
-        </button>
-        <button onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2)))} title="Aumentar" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface-3">
-          <Plus size={16} />
-        </button>
-      </div>
     </div>
   );
 }
@@ -574,8 +741,9 @@ function Cascade({ doc, ratio, page, onPage, jump, byPage, onManual }: ViewProps
  * Duas páginas lado a lado (uma só em tela estreita). A virada animada é uma folha que gira em 3D sobre a lombada:
  * na frente a página que sai, no verso a que entra; por baixo, as páginas do destino já desenhadas.
  */
-function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: ViewProps & { animate: boolean }) {
+function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual, zoom, anchor, marker }: ViewProps & { animate: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
   const total = doc.numPages;
   const two = w >= 720;
@@ -583,7 +751,8 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
   const startOf = useCallback((n: number) => (two ? n - ((n - 1) % 2) : n), [two]);
   const [start, setStart] = useState(() => startOf(page));
   const [flip, setFlip] = useState<{ dir: 1 | -1; to: number } | null>(null);
-  const pageW = Math.max(100, Math.min((w - (two ? 96 : 24)) / per, (h - 40) / ratio));
+  // do tamanho da tela; com zoom, maior que ela (aí rola e arrasta)
+  const pageW = Math.max(100, Math.min((w - (two ? 96 : 24)) / per, (h - 40) / ratio)) * zoom;
   const pageH = pageW * ratio;
   const flipping = useRef(false);
 
@@ -635,6 +804,8 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
 
   // deslizar o dedo vira a página
   const swipe = useRef<number | null>(null);
+  useZoomAnchor(scroller, pageW, anchor);
+  const pan = usePan(scroller, zoom > 1 && !marker);
 
   // `layers`: texto e anotações só nas páginas paradas (a folha que vira é só a imagem)
   const face = (n: number, side: 'l' | 'r', layers = true) => (
@@ -659,9 +830,9 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
   return (
     <div
       ref={box}
-      className="relative flex h-full items-center justify-center select-none"
-      // deslizar só com o dedo (com o mouse, arrastar é selecionar texto para grifar)
-      onPointerDown={(e) => (swipe.current = e.pointerType === 'touch' ? e.clientX : null)}
+      className="relative h-full"
+      // deslizar só com o dedo e sem zoom (com o mouse, arrastar é selecionar texto para grifar; com zoom, rolar)
+      onPointerDown={(e) => (swipe.current = e.pointerType === 'touch' && zoom <= 1 ? e.clientX : null)}
       onPointerUp={(e) => {
         if (swipe.current === null) return;
         const dx = e.clientX - swipe.current;
@@ -669,6 +840,8 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
         if (Math.abs(dx) > 60 && window.getSelection()?.isCollapsed !== false) (dx < 0 ? next : prev)();
       }}
     >
+      <div ref={scroller} {...pan.props} className={cx('h-full overflow-auto overscroll-contain', pan.className, marker && 'pdf-marker')}>
+      <div className="flex min-h-full w-max min-w-full items-center justify-center py-5">
       <div className="relative flex shadow-[0_8px_30px_rgb(0_0_0/0.18)]" style={{ perspective: 2400 }}>
         {two ? (
           <>
@@ -689,6 +862,8 @@ function Book({ doc, ratio, page, onPage, jump, byPage, animate, onManual }: Vie
             {face(start, 'r')}
           </div>
         )}
+      </div>
+      </div>
       </div>
       <NavButton side="left" disabled={start <= 1} onClick={prev}>
         <ChevronLeft size={22} />

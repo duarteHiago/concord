@@ -21,7 +21,7 @@ function NotesArt() {
         <StickyNote size={10} className="mb-0.5" />
         Cai na prova!
       </div>
-      <Tag className="bottom-3 left-3">Selecione e grife</Tag>
+      <Tag className="bottom-3 left-3">Passe o marca-texto</Tag>
     </Frame>
   );
 }
@@ -34,10 +34,13 @@ export default {
     {
       kicker: 'Estudo',
       title: 'Grife, comente e cole post-its no PDF',
-      text: 'Selecione um trecho do PDF da Estante para grifar numa das cores ou comentar. Na barra de baixo, cole um post-it em qualquer lugar da página ou marque a página. Todo mundo vê na hora, com a foto de quem fez. Em Anotações fica a lista, dá para filtrar por pessoa e baixar o PDF com tudo desenhado.',
+      text: 'Pegue o marca-texto na barra de baixo e passe sobre o texto do PDF para grifar, ou selecione um trecho para comentar. Cole post-its em qualquer lugar da página e arraste para onde quiser, ou marque a página. Todo mundo vê na hora, com a foto de quem fez. Em Anotações fica a lista, dá para filtrar por pessoa e baixar o PDF com tudo desenhado.',
       art: NotesArt,
     },
   ],
-  also: [],
+  also: [
+    'Zoom no PDF, na cascata e no livro: Ctrl + roda do mouse amplia onde está o ponteiro, e com a página ampliada é só segurar e arrastar para ir para os lados.',
+    'Na Estante, as lousas e os PDFs ficam em fileiras separadas.',
+  ],
   fixes: [],
 } satisfies Release;

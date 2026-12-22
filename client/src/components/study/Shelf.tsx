@@ -1,7 +1,7 @@
-// Estante da biblioteca: as lousas guardadas da sala, em cartões com a miniatura (como a galeria do Freeform no
-// iPhone), com filtro por matéria. Tocar abre a lousa em tela cheia (BoardView.tsx).
+// Estante da biblioteca: as lousas e os PDFs da sala, cada um na sua fileira de cartões com a miniatura (como a
+// galeria do Freeform no iPhone), com filtro por matéria no "Ver tudo". Tocar abre a lousa em tela cheia (BoardView.tsx).
 import { Ellipsis, FileText, PenLine, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ITEM_TITLE_MAX, type StudyItem, type StudySubject } from '../../../../shared/study.ts';
 import { useApp } from '../../store/app';
 import { useShelf } from '../../store/shelf';
@@ -39,7 +39,7 @@ export function Shelf({
   const items = useShelf((s) => s.items[channelId]) ?? EMPTY;
   const me = useApp((s) => s.me?.id);
   const [filter, setFilter] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState<'board' | 'pdf' | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<StudyItem | null>(null);
   const uploading = useShelf((s) => s.uploading);
@@ -49,9 +49,6 @@ export function Shelf({
     void useShelf.getState().load(channelId);
   }, [channelId]);
 
-  // só as matérias que têm alguma lousa viram filtro
-  const used = useMemo(() => subjects.filter((s) => items.some((i) => i.subjectId === s.id)), [subjects, items]);
-  const shown = filter ? items.filter((i) => i.subjectId === filter) : items;
   const subjectOf = (id: string | null) => subjects.find((s) => s.id === id) ?? null;
 
   const create = async (subjectId: string | null, title: string) => {
@@ -76,7 +73,11 @@ export function Shelf({
     const item = await useShelf.getState().uploadPdf(channelId, file, readStatus(channelId).subjectId);
     if (item) useShelf.getState().show(channelId, item.id, null);
   };
-  const add = canCreate && (
+  const boards = items.filter((i) => i.kind !== 'pdf');
+  const pdfs = items.filter((i) => i.kind === 'pdf');
+  const tile = 'aspect-[4/3] w-[168px] self-start';
+  const addBoard = canCreate && <AddTile label="Nova lousa" hint={boards.length ? undefined : 'desenhar junto e salvar em PDF'} onClick={() => setCreating(true)} className={tile} />;
+  const addPdf = canCreate && (
     <>
       {uploading && (
         <div className="w-[168px] shrink-0 snap-start self-start">
@@ -87,13 +88,12 @@ export function Shelf({
           <div className="mt-2 truncate px-1 text-[15px] font-semibold text-fg-muted">{uploading.replace(/\.pdf$/i, '')}</div>
         </div>
       )}
-      <AddTile label="Nova lousa" hint={items.length ? undefined : 'desenhar junto e salvar em PDF'} onClick={() => setCreating(true)} className="aspect-[4/3] w-[168px] self-start" />
       <AddTile
         label="Enviar PDF"
-        hint={items.length ? undefined : 'ler junto, página por página'}
+        hint={pdfs.length ? undefined : 'ler junto, página por página'}
         icon={<FileText size={20} strokeWidth={2.2} />}
         onClick={() => picker.current?.click()}
-        className="aspect-[4/3] w-[168px] self-start"
+        className={tile}
       />
       <input
         ref={picker}
@@ -107,14 +107,25 @@ export function Shelf({
       />
     </>
   );
+  // "Ver tudo" de uma das fileiras: a grade dela, com filtro por matéria
+  const open = expanded === 'pdf' ? pdfs : boards;
+  const used = subjects.filter((s) => open.some((i) => i.subjectId === s.id));
+  const shown = filter ? open.filter((i) => i.subjectId === filter) : open;
+  const rail = (kind: 'board' | 'pdf', list: StudyItem[], add: React.ReactNode) =>
+    (list.length > 0 || canCreate) && (
+      <Rail title={kind === 'pdf' ? 'PDFs' : 'Lousas'} count={list.length} onMore={list.length > 4 ? () => (setFilter(null), setExpanded(kind)) : undefined}>
+        {list.map((i) => card(i, 'w-[168px] shrink-0 snap-start'))}
+        {add}
+      </Rail>
+    );
 
   return (
     <>
       {expanded ? (
         <section>
           <div className="mb-2.5 flex items-end justify-between px-1">
-            <h2 className="text-[20px] leading-none font-bold tracking-tight">Estante</h2>
-            <button onClick={() => setExpanded(false)} className="text-[15px] font-medium text-accent hover:opacity-80">
+            <h2 className="text-[20px] leading-none font-bold tracking-tight">{expanded === 'pdf' ? 'PDFs' : 'Lousas'}</h2>
+            <button onClick={() => setExpanded(null)} className="text-[15px] font-medium text-accent hover:opacity-80">
               Mostrar menos
             </button>
           </div>
@@ -133,12 +144,10 @@ export function Shelf({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">{shown.map((i) => card(i))}</div>
         </section>
       ) : (
-        (items.length > 0 || canCreate) && (
-          <Rail title="Estante" count={items.length} onMore={items.length > 4 ? () => setExpanded(true) : undefined}>
-            {items.map((i) => card(i, 'w-[168px] shrink-0 snap-start'))}
-            {add}
-          </Rail>
-        )
+        <>
+          {rail('board', boards, addBoard)}
+          {rail('pdf', pdfs, addPdf)}
+        </>
       )}
       {creating && <NewBoardSheet subjects={subjects} initialSubject={readStatus(channelId).subjectId} onClose={() => setCreating(false)} onCreate={create} />}
       {editing && <ItemSheet channelId={channelId} item={editing} subjects={subjects} onClose={() => setEditing(null)} />}

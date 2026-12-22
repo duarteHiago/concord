@@ -80,6 +80,9 @@
   forced-color-adjust: none;
   transform-origin: 0 0;
   z-index: 0;
+  /* o livro é select-none (arrastar não seleciona a página toda); o texto continua selecionável */
+  user-select: text;
+  -webkit-user-select: text;
   --min-font-size: 1;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
@@ -118,6 +121,9 @@
   cursor: default;
   user-select: none;
 }
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
 
 .pdf-panel {
   animation: pdf-panel-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -126,4 +132,16 @@
   from {
     transform: translateX(100%);
   }
+}
+
+/* página ampliada: arrastar move a página, então o texto não seleciona */
+.pdf-pan .textLayer {
+  pointer-events: none;
+}
+/* marca-texto na mão: o texto selecionado já aparece na cor escolhida */
+.pdf-marker .textLayer {
+  cursor: text;
+}
+.pdf-marker .textLayer ::selection {
+  background: color-mix(in srgb, var(--marker, #ffd60a) 55%, transparent);
 }

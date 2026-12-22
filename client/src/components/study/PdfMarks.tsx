@@ -3,7 +3,9 @@
 // Elas viajam como os elementos da lousa (board:update, versão maior vence) e ficam salvas no item.
 import { TextLayer } from 'pdfjs-dist';
 import { Bookmark, Download, Highlighter, StickyNote, Trash2, X } from 'lucide-react';
+import { animate, motion, useMotionValue } from 'motion/react';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { reduceMotion } from '../../lib/motion';
 import { MARK_COLORS, MARK_TEXT_MAX, type MarkRect, type PdfMark } from '../../../../shared/study.ts';
 import type { PDFDocumentProxy } from '../../lib/pdf';
 import { memberName, type Member } from '../../lib/types';
@@ -19,6 +21,8 @@ export interface MarksApi {
   placing: boolean;
   place: (page: number, x: number, y: number) => void;
   open: (mark: PdfMark) => void;
+  /** arrastou o próprio post-it para outro lugar da página */
+  move: (mark: PdfMark, x: number, y: number) => void;
 }
 
 export const MarksContext = createContext<MarksApi | null>(null);
@@ -35,6 +39,16 @@ export function ago(t: number) {
   return new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' });
 }
 
+/** O valor depois de parar de mudar por `ms` (no zoom, redesenhar só quando o gesto termina). */
+export function useSettled<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = window.setTimeout(() => setV(value), ms);
+    return () => window.clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
 // ------------------------------------------------------------------ por cima da página
 
 /**
@@ -44,28 +58,50 @@ export function ago(t: number) {
 export function PageLayers({ doc, n, width }: { doc: PDFDocumentProxy; n: number; width: number }) {
   const api = useContext(MarksContext);
   const text = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const marks = api?.byPage.get(n);
 
-  // a camada de texto do pdf.js, na mesma escala do desenho
+  // a camada de texto do pdf.js: montada uma vez por página; no zoom só muda a escala (uma variável do CSS, na hora)
+  // e, quando o zoom para, o pdf.js reajusta a largura de cada palavra
+  const layer = useRef<{ layer: TextLayer; base: number; page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> } | null>(null);
+  const widthNow = useRef(width);
+  widthNow.current = width;
   useLayoutEffect(() => {
     const box = text.current;
-    if (!box || width < 10) return;
-    let layer: TextLayer | null = null;
+    if (!box) return;
     let dead = false;
+    let made: TextLayer | null = null;
     void doc.getPage(n).then(async (page) => {
       if (dead) return;
-      const base = page.getViewport({ scale: 1 });
-      const scale = width / base.width;
+      const base = page.getViewport({ scale: 1 }).width;
+      const scale = Math.max(10, widthNow.current) / base;
       box.style.setProperty('--total-scale-factor', String(scale));
       box.replaceChildren();
-      layer = new TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: page.getViewport({ scale }) });
-      await layer.render().catch(() => {});
+      made = new TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: page.getViewport({ scale }) });
+      await made.render().catch(() => {});
+      if (dead) return;
+      // como o leitor do pdf.js: um "fim do conteúdo" que, enquanto seleciona, cobre a página inteira (arrastar para
+      // fora do texto não faz a seleção pular para o começo ou o fim)
+      const end = document.createElement('div');
+      end.className = 'endOfContent';
+      box.append(end);
+      layer.current = { layer: made, base, page };
     });
     return () => {
       dead = true;
-      layer?.cancel();
+      made?.cancel();
+      layer.current = null;
     };
-  }, [doc, n, width]);
+  }, [doc, n]);
+  useLayoutEffect(() => {
+    const l = layer.current;
+    if (l && width >= 10) text.current?.style.setProperty('--total-scale-factor', String(width / l.base));
+  }, [width]);
+  const settled = useSettled(width, 220);
+  useEffect(() => {
+    const l = layer.current;
+    if (l && settled >= 10) l.layer.update({ viewport: l.page.getViewport({ scale: settled / l.base }) });
+  }, [settled]);
 
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!api) return;
@@ -80,7 +116,7 @@ export function PageLayers({ doc, n, width }: { doc: PDFDocumentProxy; n: number
   };
 
   return (
-    <div data-page={n} onClick={onClick} className={cx('absolute inset-0', api?.placing && 'cursor-crosshair')}>
+    <div ref={box} data-page={n} onClick={onClick} className={cx('absolute inset-0', api?.placing && 'cursor-crosshair')}>
       {/* grifos por baixo do texto (que é transparente), com a cor misturada ao papel como marca-texto */}
       <div className="pointer-events-none absolute inset-0 mix-blend-multiply">
         {marks
@@ -95,22 +131,157 @@ export function PageLayers({ doc, n, width }: { doc: PDFDocumentProxy; n: number
             )),
           )}
       </div>
-      <div ref={text} className={cx('textLayer', api?.placing && 'pointer-events-none')} />
+      <div
+        ref={text}
+        className={cx('textLayer', api?.placing && 'pointer-events-none')}
+        onPointerDown={(e) => {
+          const el = e.currentTarget;
+          el.classList.add('selecting');
+          const up = () => {
+            el.classList.remove('selecting');
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', up);
+          };
+          window.addEventListener('pointerup', up);
+          window.addEventListener('pointercancel', up);
+        }}
+      />
       {marks?.some((m) => m.type === 'bookmark') && <Ribbon marks={marks.filter((m) => m.type === 'bookmark')} />}
       {marks
-        ?.filter((m) => m.type === 'note' || (m.type === 'highlight' && m.text))
+        ?.filter((m) => m.type === 'highlight' && m.text)
         .map((m) => <NotePin key={m.id} mark={m} />)}
+      {marks
+        ?.filter((m) => m.type === 'note')
+        .map((m) => <Sticky key={m.id} mark={m} page={box} width={width} />)}
     </div>
   );
 }
 
-/** Post-it na página (ou o balãozinho do comentário de um grifo, no fim dele). */
+/** Inclinação de cada post-it (sempre a mesma para o mesmo, entre -5° e 5°): parece colado à mão. */
+function tilt(id: string) {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return ((Math.abs(h) % 100) / 100) * 10 - 5;
+}
+
+const SPRING_STICK = { type: 'spring', stiffness: 480, damping: 15, mass: 0.9 } as const;
+const SPRING_SNAP = { type: 'spring', stiffness: 520, damping: 38, mass: 0.8 } as const;
+
+/**
+ * Post-it colado na página: um papelzinho com o texto, inclinado, com o canto dobrado. Quando é novo, cai e cola
+ * (passa do ponto e volta, como a Oficina). Quem fez arrasta para onde quiser: levanta, endireita, a sombra cresce,
+ * e ao soltar assenta no lugar. Quem está olhando vê ele deslizar até a posição nova.
+ */
+function Sticky({ mark, page, width }: { mark: PdfMark; page: React.RefObject<HTMLDivElement | null>; width: number }) {
+  const api = useContext(MarksContext)!;
+  const who = api.members.find((m) => m.id === mark.by);
+  const mine = mark.by === api.me && api.canEdit;
+  // do tamanho da página (no zoom cresce junto, colado no mesmo trecho)
+  const size = Math.round(Math.max(70, width * 0.17));
+  const angle = tilt(mark.id);
+  const calm = reduceMotion();
+  // novo (de agora há pouco): entra caindo e colando; o que já estava aparece parado
+  const [fresh] = useState(() => Date.now() - mark.at < 4000 && !calm);
+  const dx = useMotionValue(0);
+  const dy = useMotionValue(0);
+  const dropped = useRef(false);
+  const dragging = useRef(false);
+  // soltar depois de arrastar também conta como toque: o toque logo depois de um arrasto não abre o post-it
+  const lastDrag = useRef(0);
+
+  // a posição mudou: se fui eu que soltei, o arrasto vira a posição nova sem pular; se foi outra pessoa, desliza
+  const pos = useRef({ x: mark.x!, y: mark.y! });
+  useLayoutEffect(() => {
+    const prev = pos.current;
+    pos.current = { x: mark.x!, y: mark.y! };
+    if (dropped.current) {
+      dropped.current = false;
+      dx.set(0);
+      dy.set(0);
+      return;
+    }
+    if (dragging.current || calm || !page.current || (prev.x === mark.x && prev.y === mark.y)) return;
+    const r = page.current.getBoundingClientRect();
+    dx.set((prev.x - mark.x!) * r.width);
+    dy.set((prev.y - mark.y!) * r.height);
+    void animate(dx, 0, SPRING_SNAP);
+    void animate(dy, 0, SPRING_SNAP);
+  }, [mark.x, mark.y, page, dx, dy, calm]);
+
+  return (
+    <motion.button
+      type="button"
+      drag={mine}
+      dragConstraints={page}
+      dragElastic={0.08}
+      dragMomentum={false}
+      onDragStart={() => (dragging.current = true)}
+      onDragEnd={(_, info) => {
+        dragging.current = false;
+        lastDrag.current = Date.now();
+        const r = page.current?.getBoundingClientRect();
+        if (!r || (Math.abs(info.offset.x) < 3 && Math.abs(info.offset.y) < 3)) return;
+        const x = Math.min(0.98, Math.max(0.02, mark.x! + dx.get() / r.width));
+        const y = Math.min(0.98, Math.max(0.02, mark.y! + dy.get() / r.height));
+        dropped.current = true;
+        api.move(mark, +x.toFixed(4), +y.toFixed(4));
+      }}
+      onTap={() => !dragging.current && Date.now() - lastDrag.current > 300 && api.open(mark)}
+      onClick={(e) => e.stopPropagation()}
+      title={`${who ? memberName(who) : 'Alguém'}: ${mark.text || 'post-it'}`}
+      className={cx('absolute z-10 touch-none text-left select-none', mine ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer')}
+      style={{ left: `${mark.x! * 100}%`, top: `${mark.y! * 100}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, x: dx, y: dy }}
+      initial={fresh ? { opacity: 0, scale: 1.5, rotate: angle + 14, y: -40 } : false}
+      animate={{ opacity: 1, scale: 1, rotate: angle, y: 0 }}
+      transition={SPRING_STICK}
+      whileHover={{ scale: 1.04, rotate: angle * 0.6, transition: SPRING_SNAP }}
+      whileTap={mine ? { scale: 1.08 } : { scale: 0.97 }}
+      whileDrag={{ scale: 1.12, rotate: 0, zIndex: 40, transition: SPRING_SNAP }}
+    >
+      {/* sombra: cresce quando o papel sai da página (arrastando ou caindo) */}
+      <motion.span
+        aria-hidden
+        className="absolute inset-0 rounded-[3px]"
+        initial={fresh ? { boxShadow: '0 30px 40px rgb(0 0 0 / 0.35)' } : false}
+        animate={{ boxShadow: '0 3px 6px rgb(0 0 0 / 0.18), 0 10px 18px -8px rgb(0 0 0 / 0.25)' }}
+        whileDrag={{ boxShadow: '0 22px 34px rgb(0 0 0 / 0.32)' }}
+        transition={SPRING_SNAP}
+      />
+      <span
+        className="absolute inset-0 overflow-hidden rounded-[3px] [clip-path:polygon(0_0,100%_0,100%_82%,82%_100%,0_100%)]"
+        style={{ background: `linear-gradient(170deg, color-mix(in srgb, ${mark.color} 80%, white), ${mark.color})` }}
+      >
+        {/* fita adesiva no alto */}
+        <span className="absolute top-0 left-0 h-[14%] w-full bg-black/[0.06]" />
+        <span
+          className="absolute inset-0 px-[9%] pt-[18%] pb-[12%] leading-snug font-medium break-words whitespace-pre-wrap text-neutral-800"
+          style={{ fontSize: Math.max(9, size * 0.095) }}
+        >
+          <span className="line-clamp-6">{mark.text || <span className="text-neutral-700/50 italic">vazio</span>}</span>
+        </span>
+      </span>
+      {/* canto dobrado */}
+      <span
+        aria-hidden
+        className="absolute right-0 bottom-0 h-[18%] w-[18%] rounded-tl-[3px] [clip-path:polygon(0_0,100%_0,0_100%)]"
+        style={{ background: `color-mix(in srgb, ${mark.color} 70%, black 18%)` }}
+      />
+      {who && (
+        <span className="absolute -bottom-2 -left-2 rounded-full ring-2 ring-white">
+          <Avatar name={memberName(who)} color={who.avatarColor} src={who.avatarUrl} size={Math.max(16, size * 0.17)} />
+        </span>
+      )}
+    </motion.button>
+  );
+}
+
+/** O balãozinho do comentário de um grifo, no fim dele. */
 function NotePin({ mark }: { mark: PdfMark }) {
   const api = useContext(MarksContext)!;
   const who = api.members.find((m) => m.id === mark.by);
-  const last = mark.rects?.[mark.rects.length - 1];
-  const x = mark.type === 'note' ? mark.x! : Math.min(0.96, last!.x + last!.w);
-  const y = mark.type === 'note' ? mark.y! : last!.y - 0.01;
+  const last = mark.rects![mark.rects!.length - 1];
+  const x = Math.min(0.96, last.x + last.w);
+  const y = last.y - 0.01;
   return (
     <button
       onClick={(e) => {
