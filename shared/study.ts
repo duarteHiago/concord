@@ -240,3 +240,80 @@ export function newerElement(a: { version: number; versionNonce?: unknown } | un
   if (b.version !== a.version) return b.version > a.version;
   return Number(b.versionNonce ?? 0) < Number(a.versionNonce ?? 0);
 }
+
+// ---- anotações do PDF: grifos, post-its e marcadores, guardados como os elementos da lousa ----
+export type PdfMarkType = 'highlight' | 'note' | 'bookmark';
+/** Cores de marca-texto e de post-it (as do iOS). */
+export const MARK_COLORS = ['#FFD60A', '#30D158', '#64D2FF', '#FF6482', '#FF9F0A'] as const;
+export const MARK_TEXT_MAX = 1000;
+export const MARK_EXCERPT_MAX = 600;
+const MARK_RECTS_MAX = 80;
+
+export interface MarkRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PdfMark {
+  id: string;
+  type: PdfMarkType;
+  version: number;
+  versionNonce: number;
+  isDeleted: boolean;
+  page: number;
+  /** quem fez (o servidor que põe) e quando */
+  by: string;
+  at: number;
+  color: string;
+  /** grifo: os retângulos do trecho, em fração da página (0 a 1), e o texto grifado */
+  rects?: MarkRect[];
+  excerpt?: string;
+  /** post-it: o ponto na página (fração); também o comentário de um grifo */
+  x?: number;
+  y?: number;
+  text?: string;
+}
+
+const unit = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, max) : undefined);
+
+/** Anotação que veio de fora: só os campos conhecidos, tudo dentro dos limites. `by` e `at` o servidor que decide. */
+export function cleanPdfMark(raw: unknown): PdfMark | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const m = raw as Record<string, unknown>;
+  if (typeof m.id !== 'string' || !/^[\w-]{1,64}$/.test(m.id)) return null;
+  if (m.type !== 'highlight' && m.type !== 'note' && m.type !== 'bookmark') return null;
+  if (!Number.isInteger(m.version) || (m.version as number) < 1 || (m.version as number) > 1e9) return null;
+  if (!Number.isInteger(m.page) || (m.page as number) < 1 || (m.page as number) > PDF_MAX_PAGES) return null;
+  const color = MARK_COLORS.includes(m.color as (typeof MARK_COLORS)[number]) ? (m.color as string) : MARK_COLORS[0];
+  const out: PdfMark = {
+    id: m.id,
+    type: m.type,
+    version: m.version as number,
+    versionNonce: Number.isFinite(m.versionNonce) ? Math.trunc(m.versionNonce as number) : 0,
+    isDeleted: m.isDeleted === true,
+    page: m.page as number,
+    by: '',
+    at: 0,
+    color,
+  };
+  if (m.type === 'highlight') {
+    if (!Array.isArray(m.rects) || !m.rects.length || m.rects.length > MARK_RECTS_MAX) return null;
+    const rects: MarkRect[] = [];
+    for (const r of m.rects as Record<string, unknown>[]) {
+      if (!r || !unit(r.x) || !unit(r.y) || !unit(r.w) || !unit(r.h) || !(r.w as number) || !(r.h as number)) return null;
+      rects.push({ x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number });
+    }
+    out.rects = rects;
+    out.excerpt = clip(m.excerpt, MARK_EXCERPT_MAX) ?? '';
+  }
+  if (m.type === 'note') {
+    if (!unit(m.x) || !unit(m.y)) return null;
+    out.x = m.x as number;
+    out.y = m.y as number;
+  }
+  if (m.type !== 'bookmark') out.text = clip(m.text, MARK_TEXT_MAX) ?? '';
+  return out;
+}

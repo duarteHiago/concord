@@ -16,6 +16,7 @@ import {
   PDF_MAX_PAGES,
   THUMB_MAX_CHARS,
   cleanBoardElement,
+  cleanPdfMark,
   newerElement,
   type StudyItem,
 } from '../../shared/study.ts';
@@ -346,6 +347,7 @@ export function registerBoards(socket: Socket, userId: string) {
         elements: [...b.elements.values()],
         files: files.filter((f) => f.key !== 'document'),
         canEdit: canEditItem(item, userId, perms),
+        canModerate: has(perms, P.MANAGE_MESSAGES),
         viewers: viewersOf(item.id),
         pages: pagesOf(item.id),
       };
@@ -360,15 +362,22 @@ export function registerBoards(socket: Socket, userId: string) {
     guard(ack, () => {
       if (!updateRate()) fail(429, 'Calma: muitas mudanças em pouco tempo.');
       if (typeof data?.itemId !== 'string' || !open.has(data.itemId)) fail(409, 'Abra a lousa primeiro');
-      const { item } = requireItem(data.itemId, userId, P.SEND_MESSAGES);
-      if (item.kind !== 'board') fail(400, 'Isso não é uma lousa');
+      const { item, perms } = requireItem(data.itemId, userId, P.SEND_MESSAGES);
+      const pdf = item.kind === 'pdf';
       if (!Array.isArray(data.elements) || data.elements.length > 2000) fail(400, 'Mudança inválida');
       const b = loadBoard(item);
       const accepted: Record<string, unknown>[] = [];
       for (const raw of data.elements as unknown[]) {
-        const el = cleanBoardElement(raw);
+        // no PDF só entram anotações (grifo, post-it, marcador), e cada um mexe só nas suas (a moderação pode apagar)
+        const el = (pdf ? cleanPdfMark(raw) : cleanBoardElement(raw)) as Record<string, unknown> | null;
         if (!el) continue;
         const cur = b.elements.get(el.id as string);
+        if (pdf) {
+          const owner = (cur?.by as string | undefined) ?? userId;
+          if (owner !== userId && !(has(perms, P.MANAGE_MESSAGES) && el.isDeleted === true)) continue;
+          el.by = owner;
+          el.at = (cur?.at as number | undefined) ?? Date.now();
+        }
         if (!cur && b.elements.size >= BOARD_MAX_ELEMENTS) fail(413, 'A lousa está cheia. Abra outra.');
         if (!newerElement(cur as { version: number } | undefined, el as { version: number })) continue;
         b.elements.set(el.id as string, el);
