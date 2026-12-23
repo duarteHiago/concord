@@ -44,6 +44,8 @@ export interface DesktopDevInfoStatic {
 // muda a cada leitura: livre pra pedir com frequência
 export interface DesktopDevInfoLive {
   freeMemMB: number;
+  /** uso total do processador do computador (%); ausente em versões antigas do app desktop */
+  systemCpuPercent?: number | null;
   onBattery: boolean;
   appMetrics: DesktopAppMetric[];
 }

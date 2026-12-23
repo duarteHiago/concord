@@ -43,6 +43,7 @@ function sampleOf(s: DevSnapshot) {
     jsHeapTotalMB: s.performance.jsHeapTotalMB,
     domNodes: s.performance.domNodes,
     freeMemMB: s.desktopInfo?.freeMemMB,
+    systemCpuPercent: s.desktopInfo?.systemCpuPercent,
     onBattery: s.desktopInfo?.onBattery,
     processes: s.desktopInfo?.appMetrics,
     voice: s.voice,
@@ -51,7 +52,7 @@ function sampleOf(s: DevSnapshot) {
 }
 
 function headerOf(s: DevSnapshot) {
-  const { appMetrics: _m, freeMemMB: _f, onBattery: _b, ...staticInfo } = s.desktopInfo ?? ({} as NonNullable<DevSnapshot['desktopInfo']>);
+  const { appMetrics: _m, freeMemMB: _f, systemCpuPercent: _c, onBattery: _b, ...staticInfo } = s.desktopInfo ?? ({} as NonNullable<DevSnapshot['desktopInfo']>);
   return {
     mode: s.mode,
     userAgent: s.userAgent,

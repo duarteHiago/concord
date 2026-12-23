@@ -388,9 +388,29 @@ handle('concord:dev-info-static', async () => {
   };
 });
 
+/** Uso total do processador do computador (todos os programas, não só o Concord) desde a leitura anterior. */
+let lastCpuTimes = null;
+function systemCpuPercent() {
+  const now = os.cpus().map((c) => c.times);
+  const prev = lastCpuTimes;
+  lastCpuTimes = now;
+  if (!prev || prev.length !== now.length) return null;
+  let busy = 0;
+  let total = 0;
+  now.forEach((t, i) => {
+    const p = prev[i];
+    const idle = t.idle - p.idle;
+    const all = t.user - p.user + (t.nice - p.nice) + (t.sys - p.sys) + (t.irq - p.irq) + idle;
+    busy += all - idle;
+    total += all;
+  });
+  return total > 0 ? Math.round((busy / total) * 1000) / 10 : null;
+}
+
 /** A parte que de fato muda a cada leitura (livre pra chamar com frequência). */
 handle('concord:dev-info-live', () => ({
   freeMemMB: Math.round(os.freemem() / (1024 * 1024)),
+  systemCpuPercent: systemCpuPercent(),
   onBattery: powerMonitor.isOnBatteryPower(),
   appMetrics: app.getAppMetrics().map((m) => ({
     type: m.type,

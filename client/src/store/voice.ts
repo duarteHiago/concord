@@ -280,7 +280,10 @@ function screenPublishOptions(settings: ShareSettings, preset: SharePreset, code
   return {
     videoCodec: codec,
     screenShareEncoding: { maxBitrate: estimateBitrate(preset, fps), maxFramerate: fps, priority: 'high' },
-    screenShareSimulcastLayers: preset.height > 720 ? [new VideoPreset(1280, 720, 2_000_000, 30)] : [],
+    // Em "Fluidez" (jogos) a tela é codificada uma vez só: a camada extra de 720p era uma segunda codificação
+    // na placa de quem está jogando, disputando com o jogo (o tempo de codificação dobrava no meio da partida).
+    // Em "Nitidez" (texto, slides) a camada fica, para quem assiste com internet fraca.
+    screenShareSimulcastLayers: preset.height > 720 && settings.mode !== 'motion' ? [new VideoPreset(1280, 720, 2_000_000, 30)] : [],
     simulcast: true,
     degradationPreference: settings.mode === 'motion' ? 'maintain-framerate' : 'maintain-resolution',
     audioPreset: AudioPresets.musicHighQualityStereo,

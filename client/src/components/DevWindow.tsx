@@ -332,6 +332,7 @@ function CpuTab({ snapshot, history }: { snapshot: DevSnapshot; history: DevHist
               ['RAM usada pelo Concord', concordMemoryMB !== undefined ? `${Math.round(concordMemoryMB)} MB` : '?'],
               ['RAM total do sistema', `${(snapshot.desktopInfo.totalMemMB / 1024).toFixed(1)} GB`],
               ['RAM livre no sistema', `${(snapshot.desktopInfo.freeMemMB / 1024).toFixed(1)} GB`],
+              ['Processador do sistema (todos os programas)', snapshot.desktopInfo.systemCpuPercent != null ? `${snapshot.desktopInfo.systemCpuPercent}%` : '?'],
             ]}
           />
         </section>
