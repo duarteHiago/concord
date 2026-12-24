@@ -103,6 +103,8 @@ function MainApp() {
   const bootstrap = useApp((s) => s.bootstrap);
   const dropStage = useDrop((s) => s.stage);
   const emailReset = useApp((s) => s.emailReset);
+  // cadastro pelo Google/Discord pedido pelo app desktop: termina neste navegador mesmo que ele já tenha uma conta aberta
+  const externalSignup = useApp((s) => s.externalSignup);
   // link do controle remoto da direção (/?direcao=SALA&servidor=SERVIDOR), lido uma vez na abertura
   const [remote] = useState(() => {
     const q = new URLSearchParams(location.search);
@@ -185,7 +187,7 @@ function MainApp() {
         <EmailResetScreen />
       ) : dropStage === 'page' ? (
         <DropPage />
-      ) : me ? (
+      ) : me && !externalSignup ? (
         needsEmail(me) ? (
           <EmailGateScreen />
         ) : remote ? (
