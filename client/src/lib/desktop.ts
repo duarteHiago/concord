@@ -114,6 +114,9 @@ interface DesktopBridge {
    */
   googleAuth?(link?: string): Promise<{ code: string; verifier: string } | null>;
   googleAuthCancel?(): Promise<void>;
+  /** O mesmo, para qualquer login de fora (Google, Discord). Ausente nas versões do app de antes do Discord. */
+  oauthAuth?(provider: 'google' | 'discord', link?: string): Promise<{ code: string; verifier: string } | null>;
+  oauthAuthCancel?(): Promise<void>;
 }
 
 export const desktop: DesktopBridge | undefined = (window as unknown as { concordDesktop?: DesktopBridge }).concordDesktop;

@@ -37,7 +37,7 @@
 <main>
 <div class="wrap page-head">
 <h1>Política de Privacidade</h1>
-<p class="updated">Última atualização: 8 de dezembro de 2026</p>
+<p class="updated">Última atualização: 24 de dezembro de 2026</p>
 </div>
 <div class="wrap"><div class="doc">
 
@@ -48,6 +48,7 @@
     <li>Não vendemos dados, não mostramos anúncios e não usamos rastreadores.</li>
     <li>Voz, vídeo e transmissões de tela passam em tempo real e <b>não são gravados</b> pelo Concord. Quem tem a permissão de gravar pode gravar a sala (vozes, telas e câmeras) no próprio computador, e todo mundo na sala vê o aviso.</li>
     <li>Entrando com o Google, guardamos só um identificador da conta: nada de e-mail, foto ou acesso aos seus dados do Google.</li>
+    <li>Entrando com o Discord, guardamos só o identificador da conta do Discord, sem e-mail. A foto e o banner de lá só vêm se você marcar (no cadastro ou ao conectar), e aí viram uma cópia aqui no Concord.</li>
     <li>Conta com senha precisa de um e-mail confirmado (Gmail, Outlook/Hotmail, Yahoo ou iCloud). Ele serve para confirmar que a conta é de uma pessoa e para recuperar a senha. Outras pessoas não veem o seu e-mail (só a equipe do Concord, para moderação e suporte) e não mandamos propaganda.</li>
     <li>Pedimos a sua data de nascimento, só a data (nada de documento ou foto), para ligar as proteções certas para a sua idade. Ninguém mais vê.</li>
     <li>Você pode pedir uma cópia ou a exclusão dos seus dados a qualquer momento.</li>
@@ -65,6 +66,7 @@
     <tr><td><b>Conta:</b> nome de usuário, nome de exibição, senha (guardada só como <i>hash</i> bcrypt, nunca em texto) e código de recuperação (também só o <i>hash</i>)</td><td>Entrar na conta e recuperar o acesso</td></tr>
     <tr><td><b>E-mail (obrigatório nas contas com senha):</b> o endereço confirmado no cadastro (por um código de 6 dígitos) ou em Configurações → Conta. Só aceitamos Gmail, Outlook/Hotmail, Yahoo e iCloud, e cada caixa de entrada vale para uma conta. Enquanto o cadastro não termina, o pedido (com a senha só em <i>hash</i>) fica guardado por no máximo 15 minutos</td><td>Confirmar que cada conta é de uma pessoa (contra contas falsas em massa), mandar o link de "Esqueci minha senha" e avisar quando a senha ou o e-mail da conta mudarem. Não mandamos propaganda nem newsletter. O e-mail não aparece para outras pessoas: só a equipe do Concord vê, no portal da equipe, para moderação e suporte (por exemplo, confirmar que uma conta é sua ou investigar contas falsas)</td></tr>
     <tr><td><b>Login com Google (opcional):</b> só o identificador da sua conta Google (<i>sub</i>)</td><td>Reconhecer você quando entra pelo Google</td></tr>
+    <tr><td><b>Login com Discord (opcional):</b> só o identificador da sua conta do Discord. No cadastro (ou ao conectar a uma conta que já existe), o nome, o nome de usuário, a foto e o banner de lá aparecem para você conferir e ficam só na memória do servidor por até 10 minutos. A foto e o banner só são copiados para o Concord se você marcar. O acesso que o Discord dá ao Concord é usado uma vez, para ler esses dados, e cancelado em seguida</td><td>Reconhecer você quando entra pelo Discord e preencher o cadastro</td></tr>
     <tr><td><b>Perfil:</b> foto, capa, bio, cor, moldura, patches e apelidos por servidor</td><td>Mostrar seu perfil para as pessoas dos seus servidores e para os seus amigos</td></tr>
     <tr><td><b>Conteúdo:</b> mensagens, mensagens privadas (DMs), posts e respostas em fóruns, stickers, sons, imagens e arquivos anexados que você envia</td><td>Entregar e exibir o que você publica para quem deve ver. Os links dos arquivos anexados expiram em alguns dias: quem vê a mensagem recebe um link novo, e um link que vazou para de abrir o arquivo</td></tr>
     <tr><td><b>Participação:</b> servidores em que você está, cargos, convites e resgates de patches</td><td>Permissões e funcionamento dos servidores</td></tr>
@@ -113,6 +115,7 @@
   <li><b>Provedor da hospedagem (VPS):</b> onde ficam o servidor e o banco de dados.</li>
   <li><b>Cloudflare Turnstile:</b> a verificação anti-robô do cadastro e do "Esqueci minha senha". Ela olha sinais técnicos do navegador para separar pessoas de programas automáticos, sem cookies de rastreamento nem anúncios.</li>
   <li><b>Brevo:</b> o serviço que entrega os e-mails do código de cadastro, de confirmação, de "Esqueci minha senha", de aviso de senha alterada e os enviados ao responsável de um adolescente, e por isso recebe o endereço e o texto da mensagem.</li>
+  <li><b>Discord:</b> só se você escolher "Entrar com Discord", para confirmar o seu login. O Discord fica sabendo que você entrou no Concord com a conta de lá.</li>
   <li><b>Google:</b> só se você escolher "Entrar com Google", para confirmar o seu login. Também carregamos as fontes do site pelo Google Fonts, o que envia ao Google o seu IP ao abrir a página.</li>
   <li><b>Anthropic (Claude):</b> o assistente de IA que a equipe usa para ler e organizar os feedbacks. Ele recebe só o que você escreveu no feedback, o tipo, a situação e o contexto técnico (versão do app, navegador, página aberta, tamanho da tela). Não recebe o seu nome, o seu usuário, os prints nem nada das suas mensagens. Também vê números gerais do Concord (quantas contas, servidores e mensagens existem), que não identificam ninguém.</li>
   <li><b>Serviços de push (Google, Apple, Mozilla, Microsoft):</b> só se você ligar as notificações no celular ou no navegador. Quem entrega a notificação é o serviço do seu aparelho (no Android e no Chrome, o do Google; no iPhone e no Safari, o da Apple). O conteúdo vai criptografado de ponta a ponta entre o Concord e o seu aparelho: o serviço só entrega, não lê o texto.</li>
@@ -136,7 +139,7 @@
   <li>correção de dados errados (a maior parte você mesmo edita no perfil);</li>
   <li><b>exclusão da conta</b> e dos seus dados;</li>
   <li>informação sobre com quem compartilhamos;</li>
-  <li>revogação de consentimentos, como desconectar o Google em <i>Configurações → Conta</i>.</li>
+  <li>revogação de consentimentos, como desconectar o Google ou o Discord em <i>Configurações → Conta</i>.</li>
 </ul>
 <p>Responderemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
 

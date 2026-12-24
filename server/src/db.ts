@@ -125,6 +125,9 @@ addColumn('users', 'profile_style', "TEXT NOT NULL DEFAULT '{}'");
 // login com Google: só o identificador da conta (sub)
 addColumn('users', 'google_sub', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub) WHERE google_sub IS NOT NULL');
+// login com Discord: só o id da conta do Discord (uma conta do Discord entra em uma conta do Concord só)
+addColumn('users', 'discord_id', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users(discord_id) WHERE discord_id IS NOT NULL');
 // selo de verificado: só quem tem Administrador no servidor configurado como autoridade da instância
 // (AUTHORITY_SERVER_ID) concede isso, em qualquer servidor ou pessoa — ver access.ts#isInstanceAuthority
 addColumn('users', 'verified', 'INTEGER NOT NULL DEFAULT 0');
@@ -1166,6 +1169,7 @@ export interface UserRow {
   bot_token_hash: string | null;
   profile_style: string;
   google_sub?: string | null;
+  discord_id?: string | null;
   verified: number;
   email?: string | null;
   token_version?: number;

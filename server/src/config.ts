@@ -15,9 +15,14 @@ export const config = {
   downloadsDir: env.DOWNLOADS_DIR ?? '',
   publicDir:env.PUBLIC_DIR ?? fileURLToPath(new URL('../../client/dist', import.meta.url)),
   allowRegistration: env.ALLOW_REGISTRATION !== 'false',
-  // endereço público do site (https://dominio), usado no retorno do login com Google
+  // endereço público do site (https://dominio), usado no retorno do login com Google e com Discord
   publicUrl: (env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
   google: { clientId: env.GOOGLE_CLIENT_ID ?? '', clientSecret: env.GOOGLE_CLIENT_SECRET ?? '' },
+  // login com Discord (app do Discord Developer Portal). Sem as duas chaves, o botão some do app.
+  discord: {
+    clientId: (env.DISCORD_CLIENT_ID ?? '').trim(),
+    clientSecret: (env.DISCORD_CLIENT_SECRET ?? '').trim(),
+  },
   // e-mail de recuperação de senha (opcional), enviado pela API do Brevo. Sem chave, a função some do app.
   mail: { brevoKey: env.BREVO_API_KEY ?? '', from: (env.MAIL_FROM ?? '').trim(), fromName: env.MAIL_FROM_NAME || 'Concord', logoUrl: env.MAIL_LOGO_URL || '' },
   // conta com senha precisa de um e-mail confirmado (Gmail, Outlook, Yahoo, iCloud; ver shared/email.ts).

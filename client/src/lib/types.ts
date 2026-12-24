@@ -166,6 +166,7 @@ export interface Me extends User {
   settings: UserSettings & Record<string, unknown>;
   hasRecoveryCode?: boolean;
   googleLinked?: boolean;
+  discordLinked?: boolean;
   hasPassword?: boolean;
   /** verificação em duas etapas (app autenticador) ligada */
   twoFactor?: boolean;

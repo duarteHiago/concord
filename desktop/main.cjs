@@ -508,9 +508,16 @@ const GOOGLE_DONE_HTML = `<!doctype html><html lang="pt-BR"><head><meta charset=
 .c{max-width:420px;padding:32px}h1{font-size:24px;margin:0 0 8px}p{color:#52608a;line-height:1.5}</style></head>
 <body><div class="c"><h1>Pronto!</h1><p>Pode fechar esta aba e voltar para o app do Concord.</p></div></body></html>`;
 
-let googleAuth = null; // { cancel } do login em andamento
+let googleAuth = null; // { cancel } do login em andamento (Google ou Discord: um de cada vez)
 
-handle('concord:google-auth', (_e, link) => {
+// logins de fora que o app sabe abrir; o nome vai no caminho (/api/auth/<provedor>/start)
+const OAUTH_PROVIDERS = new Set(['google', 'discord']);
+
+/**
+ * Abre o login no navegador padrão e espera ele voltar para o servidorzinho local do app. O caminho da volta é
+ * /google para qualquer provedor (o servidor do Concord manda sempre para lá).
+ */
+function startOAuth(provider, link) {
   googleAuth?.cancel();
   return new Promise((resolve, reject) => {
     const verifier = crypto.randomBytes(32).toString('base64url');
@@ -548,12 +555,19 @@ handle('concord:google-auth', (_e, link) => {
     server.listen(0, '127.0.0.1', () => {
       const q = new URLSearchParams({ desktop: String(server.address().port), challenge });
       if (typeof link === 'string' && link) q.set('link', link);
-      void shell.openExternal(`${serverOrigin()}/api/auth/google/start?${q}`);
+      void shell.openExternal(`${serverOrigin()}/api/auth/${provider}/start?${q}`);
     });
   });
-});
+}
 
+handle('concord:google-auth', (_e, link) => startOAuth('google', link));
 handle('concord:google-auth-cancel', () => googleAuth?.cancel());
+handle('concord:oauth-auth', (_e, provider, link) => {
+  if (!OAUTH_PROVIDERS.has(provider)) throw new Error('Login desconhecido');
+  return startOAuth(provider, link);
+});
+handle('concord:oauth-auth-cancel', () => googleAuth?.cancel());
+
 
 // ------------------------------------------------------------------ atividade ("Jogando…", "Ouvindo…")
 //

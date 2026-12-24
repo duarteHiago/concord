@@ -8,7 +8,7 @@ import { useApp } from '../store/app';
 import { toast } from '../store/toast';
 import { Captcha } from './Captcha';
 import { ForgotByEmail, useEmailRecovery } from './EmailRecovery';
-import { GoogleButton, GoogleSignupForm } from './GoogleLogin';
+import { ExternalLoginButtons, ExternalSignupForm } from './ExternalLogin';
 import { TwoFactorStep } from './TwoFactor';
 import { BirthDateInput, birthDateError } from './BirthDate';
 import { Avatar, Button, Input } from './ui';
@@ -47,7 +47,7 @@ export function AuthScreen() {
     setPassword('');
   };
   const pendingInvite = useApp((s) => s.pendingInvite);
-  const googleSignup = useApp((s) => s.googleSignup);
+  const externalSignup = useApp((s) => s.externalSignup);
   const mfaTicket = useApp((s) => s.mfaTicket);
   const emailOn = useEmailRecovery();
   const [invite, setInvite] = useState<InvitePreview | null>(null);
@@ -89,8 +89,8 @@ export function AuthScreen() {
       <div className="pointer-events-none absolute -top-40 -left-40 h-[520px] w-[520px] rounded-full bg-accent/25 blur-[120px]" />
       <div className="pointer-events-none absolute -right-40 -bottom-40 h-[520px] w-[520px] rounded-full bg-accent-2/20 blur-[120px]" />
 
-      <div className="relative grid w-full max-w-4xl animate-pop-in overflow-hidden rounded-3xl border border-line bg-surface-2/80 shadow-2xl backdrop-blur-xl md:grid-cols-2">
-        <div className="hidden flex-col justify-between bg-gradient-to-br from-accent/20 via-transparent to-accent-2/10 p-10 md:flex">
+      <div className="relative grid w-full max-w-4xl animate-pop-in overflow-hidden rounded-3xl border border-line bg-surface-2/80 shadow-2xl backdrop-blur-xl md:min-h-[500px] md:grid-cols-2">
+        <div className="hidden flex-col justify-between gap-8 bg-gradient-to-br from-accent/20 via-transparent to-accent-2/10 p-10 md:flex">
           <img src="/brand/concord-logo.png" alt="Concord" className="h-11 w-auto self-start" />
           <div className="space-y-6">
             <h1 className="text-4xl leading-tight font-extrabold">
@@ -122,8 +122,8 @@ export function AuthScreen() {
 
         {mfaTicket ? (
           <TwoFactorStep />
-        ) : googleSignup ? (
-          <GoogleSignupForm />
+        ) : externalSignup ? (
+          <ExternalSignupForm />
         ) : signup && mode === 'register' ? (
           <SignupCodeStep
             signup={signup}
@@ -219,7 +219,7 @@ export function AuthScreen() {
           <Button type="submit" loading={loading} disabled={needsCaptcha} className="h-11 w-full">
             {mode === 'login' ? 'Entrar' : mode === 'register' ? (emailRequired ? 'Continuar' : 'Criar conta') : 'Redefinir senha'}
           </Button>
-          {mode !== 'reset' && <GoogleButton />}
+          {mode !== 'reset' && <ExternalLoginButtons />}
           {mode === 'reset' && emailOn && (
             <button type="button" onClick={() => switchMode('forgot')} className="text-sm font-semibold text-fg-muted hover:text-accent">
               Receber um link por e-mail
