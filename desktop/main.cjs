@@ -288,8 +288,10 @@ function setupSession() {
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
     const id = pendingSourceId;
     pendingSourceId = null;
+    if (!id) return callback({});
+    // só confere se a fonte ainda existe: sem miniaturas (0x0), que capturariam todas as telas e janelas de novo
     desktopCapturer
-      .getSources({ types: ['screen', 'window'] })
+      .getSources({ types: [id.startsWith('screen:') ? 'screen' : 'window'], thumbnailSize: { width: 0, height: 0 } })
       .then((sources) => {
         const source = sources.find((s) => s.id === id);
         if (source) callback({ video: source });
@@ -447,9 +449,11 @@ handle('concord:open-dev-window', () => {
   });
 });
 
-handle('concord:sources', async () => {
+// Cada miniatura captura a tela ou janela inteira: o seletor pede só o tipo que está mostrando
+// (páginas antigas não mandam o tipo e recebem tudo).
+handle('concord:sources', async (_e, kind) => {
   const sources = await desktopCapturer.getSources({
-    types: ['screen', 'window'],
+    types: kind === 'screen' || kind === 'window' ? [kind] : ['screen', 'window'],
     thumbnailSize: { width: 400, height: 225 },
     fetchWindowIcons: true,
   });

@@ -58,7 +58,8 @@ interface DesktopBridge {
   devInfoStatic?(): Promise<DesktopDevInfoStatic>;
   devInfoLive?(): Promise<DesktopDevInfoLive>;
   openDevWindow?(): Promise<void>;
-  getSources(): Promise<DesktopSource[]>;
+  /** `kind` limita ao tipo pedido; versões antigas do app ignoram e devolvem tudo */
+  getSources(kind?: DesktopSource['kind']): Promise<DesktopSource[]>;
   selectSource(id: string): Promise<void>;
   startAudio(sourceId: string): Promise<void>;
   stopAudio(): Promise<void>;

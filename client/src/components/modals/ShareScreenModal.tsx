@@ -2,9 +2,10 @@ import { AppWindow, Gamepad2, Info, Monitor, MonitorUp, RefreshCw, Type } from '
 import { useEffect, useState } from 'react';
 import type { VideoCodec } from 'livekit-client';
 import { desktop, desktopInfo, type DesktopSource } from '../../lib/desktop';
-import { h265Support } from '../../lib/h265';
+import { useDesktopSources } from '../../lib/desktopSources';
+import { detectGpu, h265Support, isIntegratedGpu } from '../../lib/h265';
 import { useApp } from '../../store/app';
-import { estimateBitrate, FPS_OPTIONS, SHARE_PRESETS, screenShareSupport, useVoice, type ShareSettings } from '../../store/voice';
+import { estimateBitrate, FPS_OPTIONS, SHARE_PRESETS, screenShareSupport, shareSettingsForThisPc, useVoice, type ShareSettings } from '../../store/voice';
 import { Button, Modal, Spinner, Toggle, cx } from '../ui';
 
 const CODECS: { id: VideoCodec | 'auto'; label: string; hint: string }[] = [
@@ -29,7 +30,7 @@ export function ShareScreenModal() {
   const current = useVoice((s) => s.shareSettings);
   const sharing = useVoice((s) => s.sharing);
   const startShare = useVoice((s) => s.startShare);
-  const [settings, setSettings] = useState<ShareSettings>(current);
+  const [settings, setSettings] = useState<ShareSettings>(() => shareSettingsForThisPc(current));
   const [source, setSource] = useState<DesktopSource | null>(null);
   const update = (patch: Partial<ShareSettings>) => setSettings({ ...settings, ...patch });
   const preset = SHARE_PRESETS.find((p) => p.id === settings.presetId) ?? SHARE_PRESETS[1];
@@ -37,6 +38,8 @@ export function ShareScreenModal() {
   const canStart = !unsupported && (!desktop || !!source);
   // no Chromium o H.265 só existe pela placa de vídeo: se o navegador anuncia, a placa codifica
   const [canH265] = useState(() => h265Support().encode);
+  const [integratedGpu] = useState(() => isIntegratedGpu(detectGpu().name));
+  const heavy = preset.height > 720 || settings.fps > 30;
 
   return (
     <Modal
@@ -109,6 +112,13 @@ export function ShareScreenModal() {
             Upload estimado: até <b className="text-fg-muted">{(estimateBitrate(preset, settings.fps) / 1_000_000).toFixed(1)} Mbps</b>. Cada
             espectador recebe o vídeo pelo servidor, então o seu upload não aumenta com mais pessoas assistindo.
           </p>
+          {integratedGpu && (
+            <p className={cx('mt-2 rounded-lg px-3 py-2 text-xs', heavy ? 'bg-warn/10 text-warn' : 'bg-surface-0 text-fg-muted')}>
+              {heavy
+                ? 'A placa de vídeo deste PC é integrada ao processador: nesta qualidade o computador todo pode ficar lento. Se travar, volte para 720p a 30.'
+                : '720p a 30 é o que pesa menos neste PC, que tem placa de vídeo integrada ao processador. Você pode aumentar se quiser.'}
+            </p>
+          )}
         </div>
 
         <div>
@@ -232,23 +242,13 @@ function AudioOption({
 }
 
 function SourcePicker({ selected, onSelect }: { selected: DesktopSource | null; onSelect: (s: DesktopSource) => void }) {
-  const [sources, setSources] = useState<DesktopSource[] | null>(null);
-  const [kind, setKind] = useState<'screen' | 'window'>('screen');
+  const { kind, setKind, sources, screens, refresh } = useDesktopSources(true);
 
-  const load = () => {
-    setSources(null);
-    void desktop!.getSources().then((list) => {
-      setSources(list);
-      if (!selected) {
-        const first = list.find((s) => s.kind === 'screen');
-        if (first) onSelect(first);
-      }
-    });
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(load, []);
-
-  const visible = sources?.filter((s) => s.kind === kind) ?? [];
+  // já deixa a primeira tela escolhida
+  useEffect(() => {
+    if (!selected && screens?.[0]) onSelect(screens[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screens]);
 
   return (
     <div>
@@ -270,7 +270,7 @@ function SourcePicker({ selected, onSelect }: { selected: DesktopSource | null; 
             {icon} {label}
           </button>
         ))}
-        <button onClick={load} title="Atualizar lista" className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-white/5 hover:text-fg">
+        <button onClick={refresh} title="Atualizar lista" className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-white/5 hover:text-fg">
           <RefreshCw size={15} />
         </button>
       </div>
@@ -286,8 +286,8 @@ function SourcePicker({ selected, onSelect }: { selected: DesktopSource | null; 
             <Spinner />
           </div>
         )}
-        {sources && visible.length === 0 && <p className="col-span-full py-6 text-center text-sm text-fg-muted">Nada encontrado.</p>}
-        {visible.map((s) => (
+        {sources?.length === 0 && <p className="col-span-full py-6 text-center text-sm text-fg-muted">Nada encontrado.</p>}
+        {sources?.map((s) => (
           <button
             key={s.id}
             onClick={() => onSelect(s)}
