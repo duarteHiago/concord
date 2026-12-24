@@ -27,6 +27,7 @@ import { MecenasModal } from '../Mecenas';
 import { FinePixModal, PranksModal, RenewalModal } from '../Mecenato';
 import { BackupCodesModal } from '../TwoFactor';
 import { MembersModal } from '../MemberList';
+import { ArrivalSheet } from './ArrivalSheet';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -86,6 +87,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <RecoveryCodeModal {...modal} />;
     case 'backupCodes':
       return <BackupCodesModal {...modal} />;
+    case 'externalArrival':
+      return <ArrivalSheet {...modal} />;
     case 'members':
       return <MembersModal />;
     case 'quickSwitch':

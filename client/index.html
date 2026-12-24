@@ -25,10 +25,10 @@
     <meta name="twitter:card" content="summary_large_image" />
     <title>Concord</title>
     <script>
-      // Visitante sem login cai na landing page; o app desktop, o link "Entrar" (/?entrar) e as voltas do Google
-      // e dos links de e-mail (confirmar, trocar senha) vão direto para o app. O Concord de testes não tem landing.
+      // Visitante sem login cai na landing page; o app desktop, o link "Entrar" (/?entrar) e as voltas do Google,
+      // do Discord e dos links de e-mail (confirmar, trocar senha) vão direto para o app. O Concord de testes não tem landing.
       try {
-        if ('%VITE_STAGING%' !== 'true' && location.pathname === '/' && !localStorage.getItem('concord.token') && !/Electron\//.test(navigator.userAgent) && !/[?&]entrar\b/.test(location.search) && !/google-|verify-email=|reset-email=/.test(location.hash)) {
+        if ('%VITE_STAGING%' !== 'true' && location.pathname === '/' && !localStorage.getItem('concord.token') && !/Electron\//.test(navigator.userAgent) && !/[?&]entrar\b/.test(location.search) && !/(google|discord)-|verify-email=|reset-email=/.test(location.hash)) {
           location.replace('/inicio/');
         }
       } catch {}

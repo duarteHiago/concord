@@ -36,8 +36,14 @@ import type {
   VoiceState,
 } from '../lib/types';
 
+/** login com conta de fora (ver components/ExternalLogin.tsx) */
+export type ExternalProvider = 'google' | 'discord';
+
 /** Seções da página de Configurações (ver components/settings/SettingsPage.tsx). */
 export type SettingsTab = 'profile' | 'account' | 'privacy' | 'support' | 'mecenato' | 'appearance' | 'notifications' | 'audio' | 'shortcuts' | 'bots' | 'dev';
+
+/** "Já tenho conta" pelo Google: a conta de fora que espera ser ligada depois do login (ver finishLinkSignup). */
+export const LINK_SIGNUP_KEY = 'concord.linkSignup';
 
 /** activeServerId especial: a tela de conversas privadas. */
 export const HOME = '@me';
@@ -70,6 +76,7 @@ export type Modal =
   | { type: 'nickname'; serverId: string; userId: string }
   | { type: 'recoveryCode'; code: string; next?: Modal; afterReset?: boolean }
   | { type: 'backupCodes'; codes: string[]; next?: Modal }
+  | { type: 'externalArrival'; provider: ExternalProvider; mode: 'signup' | 'link'; next?: Modal }
   | { type: 'image'; src: string; alt: string }
   | { type: 'roulette'; target: { kind: 'channel' | 'dm'; id: string } }
   | { type: 'quickSwitch' }
@@ -129,8 +136,8 @@ interface AppState {
   openProfile: (userId: string, serverId?: string | null) => void;
   closeProfile: () => void;
   pendingInvite: string | null;
-  /** cadastro pelo Google esperando a pessoa escolher o nome de usuário */
-  googleSignup: string | null;
+  /** cadastro pelo Google ou pelo Discord esperando a pessoa escolher o nome de usuário */
+  externalSignup: { provider: ExternalProvider; ticket: string } | null;
   /** link de "esqueci minha senha" aberto do e-mail: a tela pede a senha nova */
   emailReset: string | null;
   emailResetSubmit: (newPassword: string) => Promise<void>;
@@ -149,9 +156,10 @@ interface AppState {
   bootstrap: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
-  googleSignupSubmit: (username: string, displayName: string, birthDate: string) => Promise<'done' | 'desktop'>;
-  /** já tem conta no Concord: entra com usuário e senha e conecta o Google a ela */
-  googleSignupLink: (username: string, password: string) => Promise<'done' | 'desktop'>;
+  /** copyPhotos: trazer a foto e o banner da conta de fora (só o Discord tem) */
+  externalSignupSubmit: (username: string, displayName: string, birthDate: string, copyPhotos: boolean) => Promise<'done' | 'desktop'>;
+  /** já tem conta no Concord: entra com usuário e senha e conecta a conta de fora a ela */
+  externalSignupLink: (username: string, password: string) => Promise<'done' | 'desktop'>;
   /** cadastro direto (instalação sem e-mail obrigatório) */
   register: (username: string, password: string, displayName: string, captchaToken: string, birthDate: string) => Promise<void>;
   /** cadastro com e-mail: o código que chegou na caixa de entrada cria a conta */
@@ -241,6 +249,27 @@ export const useApp = create<AppState>((set, get) => {
     set({ dms: [dm, ...list].sort((a, b) => b.lastMessageAt - a.lastMessageAt) });
   }
 
+  /**
+   * "Já tenho conta" de quem entra pelo Google (sem senha): a pessoa saiu para entrar com o outro jeito, e a conta
+   * de fora que estava esperando é ligada agora, já com login.
+   */
+  async function finishLinkSignup() {
+    const raw = sessionStorage.getItem(LINK_SIGNUP_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(LINK_SIGNUP_KEY);
+    try {
+      const { provider, ticket, at } = JSON.parse(raw) as { provider: ExternalProvider; ticket: string; at?: number };
+      // o pedido vale 10 minutos (como o ticket): um login bem depois não leva o Discord de outra pessoa junto
+      if (!at || Date.now() - at > 10 * 60_000) return;
+      const me = await api.post<Me>(`/me/${provider}/link-signup`, { ticket });
+      set({ me, externalSignup: null });
+      if (provider === 'discord') set({ modal: { type: 'externalArrival', provider: 'discord', mode: 'link', next: get().modal ?? undefined } });
+      else toast.success('Conta Google conectada. Da próxima vez é só usar "Entrar com Google".');
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   function startSession(token: string, me: Me) {
     setToken(token);
     applyTheme(normalizeTheme(me.settings?.theme));
@@ -254,6 +283,7 @@ export const useApp = create<AppState>((set, get) => {
           ? { modal: { type: 'onboarding' } }
           : {}),
     });
+    void finishLinkSignup();
     const socket = connectSocket(token);
 
     socket.on('connect', () => {
@@ -503,7 +533,7 @@ export const useApp = create<AppState>((set, get) => {
     membersOnlineOnly: false,
     showOnlineMembers: () => set({ membersOnlineOnly: true, modal: { type: 'members' } }),
     pendingInvite: null,
-    googleSignup: null,
+    externalSignup: null,
     emailReset: null,
     mfaTicket: null,
     replying: {},
@@ -533,17 +563,26 @@ export const useApp = create<AppState>((set, get) => {
         history.replaceState(null, '', '/');
         set({ pendingInvite: match[1] });
       }
-      // volta do login com Google: o resultado vem no fragmento (#) e é apagado da barra de endereço
+      // volta do login com Google ou Discord: o resultado vem no fragmento (#google-token=..., #discord-signup=...)
+      // e é apagado da barra de endereço
       const hash = new URLSearchParams(location.hash.slice(1));
       let googleNote: (() => void) | null = null;
-      if ([...hash.keys()].some((k) => k.startsWith('google-'))) {
+      for (const provider of ['google', 'discord'] as const) {
+        if (![...hash.keys()].some((k) => k.startsWith(`${provider}-`))) continue;
         history.replaceState(null, '', location.pathname + location.search);
-        if (hash.get('google-token')) setToken(hash.get('google-token'));
-        if (hash.get('google-mfa')) set({ mfaTicket: hash.get('google-mfa') });
-        if (hash.get('google-signup')) set({ googleSignup: hash.get('google-signup') });
-        const err = hash.get('google-error');
+        const token = hash.get(`${provider}-token`);
+        const mfa = hash.get(`${provider}-mfa`);
+        const ticket = hash.get(`${provider}-signup`);
+        const err = hash.get(`${provider}-error`);
+        if (token) setToken(token);
+        if (mfa) set({ mfaTicket: mfa });
+        if (ticket) set({ externalSignup: { provider, ticket } });
         if (err) googleNote = () => toast.error(err);
-        if (hash.get('google-linked')) googleNote = () => toast.success('Conta Google conectada. Agora você também entra com ela.');
+        if (hash.get(`${provider}-linked`)) {
+          // Discord: a animação do selo indo pra foto; Google: só o aviso
+          if (provider === 'discord') googleNote = () => set({ modal: { type: 'externalArrival', provider, mode: 'link', next: get().modal ?? undefined } });
+          else googleNote = () => toast.success('Conta Google conectada. Agora você também entra com ela.');
+        }
       }
       // links dos e-mails: trocar a senha ou confirmar o endereço
       const verifyEmail = hash.get('verify-email');
@@ -581,14 +620,17 @@ export const useApp = create<AppState>((set, get) => {
       startSession(token, await api.get<Me>('/me'));
     },
 
-    googleSignupSubmit: async (username, displayName, birthDate) => {
-      const res = await api.post<LoginResponse & { desktopRedirect?: string }>('/auth/google/signup', {
-        ticket: get().googleSignup,
+    externalSignupSubmit: async (username, displayName, birthDate, copyPhotos) => {
+      const pending = get().externalSignup;
+      if (!pending) throw new Error('Esse cadastro expirou. Entre de novo.');
+      const res = await api.post<LoginResponse & { desktopRedirect?: string }>(`/auth/${pending.provider}/signup`, {
+        ticket: pending.ticket,
         username,
         displayName,
         birthDate,
+        copyPhotos,
       });
-      set({ googleSignup: null });
+      set({ externalSignup: null });
       // pedido pelo app desktop: o navegador leva o resultado até o endereço local do app
       if (res.desktopRedirect) {
         location.href = res.desktopRedirect;
@@ -596,17 +638,24 @@ export const useApp = create<AppState>((set, get) => {
       }
       if (needsCode(res)) return 'done';
       startSession(res.token!, res.user!);
-      if (res.recoveryCode) set({ modal: { type: 'recoveryCode', code: res.recoveryCode, next: get().modal ?? undefined } });
+      const after: Modal | undefined = res.recoveryCode
+        ? { type: 'recoveryCode', code: res.recoveryCode, next: get().modal ?? undefined }
+        : get().modal ?? undefined;
+      // Discord: primeiro o perfil "chegando", depois o código de recuperação
+      if (pending.provider === 'discord') set({ modal: { type: 'externalArrival', provider: 'discord', mode: 'signup', next: after } });
+      else if (after) set({ modal: after });
       return 'done';
     },
 
-    googleSignupLink: async (username, password) => {
-      const res = await api.post<LoginResponse & { desktopRedirect?: string }>('/auth/google/signup/link', {
-        ticket: get().googleSignup,
+    externalSignupLink: async (username, password) => {
+      const pending = get().externalSignup;
+      if (!pending) throw new Error('Esse cadastro expirou. Entre de novo.');
+      const res = await api.post<LoginResponse & { desktopRedirect?: string }>(`/auth/${pending.provider}/signup/link`, {
+        ticket: pending.ticket,
         username,
         password,
       });
-      set({ googleSignup: null });
+      set({ externalSignup: null });
       // pedido pelo app desktop: o navegador leva o resultado até o endereço local do app
       if (res.desktopRedirect) {
         location.href = res.desktopRedirect;
@@ -614,6 +663,10 @@ export const useApp = create<AppState>((set, get) => {
       }
       if (needsCode(res)) return 'done';
       startSession(res.token!, res.user!);
+      if (pending.provider === 'discord') {
+        set({ modal: { type: 'externalArrival', provider: 'discord', mode: 'link', next: get().modal ?? undefined } });
+        return 'done';
+      }
       toast.success('Conta Google conectada. Da próxima vez é só usar "Entrar com Google".');
       return 'done';
     },

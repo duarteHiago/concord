@@ -109,7 +109,9 @@ import { RETENTION_CHOICES, bytesOf, leavingOrder, makeRoom, removeStoredFile, s
 import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../../shared/age.ts';
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
+import * as discord from './discord.ts';
 import * as google from './google.ts';
+import * as oauth from './oauthLogin.ts';
 import * as twoFactor from './twoFactor.ts';
 import { registerReportRoutes } from './reports.ts';
 import { forgetChannelRules, invalidateTrust, requireJoinTrust, trustMask, unmetRequirements } from './trust.ts';
@@ -280,6 +282,7 @@ const meJson = (u: UserRow) => {
     // responsável de quem tem menos de 16 (ver kids.ts): o e-mail mascarado e se já autorizou
     guardian: guardianJson(u),
     googleLinked: !!u.google_sub,
+    discordLinked: !!u.discord_id,
     hasPassword: !!u.password_hash,
     twoFactor: !!u.totp_enabled,
     backupCodesLeft: twoFactor.backupCodesLeft(u),
@@ -292,7 +295,7 @@ const meJson = (u: UserRow) => {
     // entra no portal da equipe (/admin, ver admin.ts)
     isAdmin: isAdmin(u.id),
     // conta com senha sem e-mail confirmado (de antes da regra): o app pede o e-mail antes de liberar o resto
-    emailRequired: emailRequired() && !u.google_sub && !u.is_bot,
+    emailRequired: emailRequired() && !hasExternalLogin(u) && !u.is_bot,
     // é o Mecenas de um contrato agora: o cargo e sobre quem tem os poderes
     mecenasPowers: mecenasOfMe(u.id),
     // página do perfil: contas conectadas e o que esta instalação oferece
@@ -421,6 +424,7 @@ api.get('/config', (_req, res) => {
     desktopDownload: existsSync(installer) ? `/downloads/${DESKTOP_INSTALLER}` : null,
     communityInvite: config.communityInvite || null,
     googleLogin: google.googleEnabled(),
+    discordLogin: discord.discordEnabled(),
     emailRecovery: mailEnabled(),
     // cadastro com senha pede e-mail (com código) e, se configurado, o captcha da Cloudflare
     emailRequired: emailRequired(),
@@ -851,181 +855,271 @@ api.get('/invites/:code', (req, res) => {
   res.json({ code: invite!.code, server: serverJson(server), memberCount: count, alreadyMember: !!viewer && isMember(server.id, viewer) });
 });
 
-// ---- Login com Google ----
+// ---- Login com Google e com Discord ----
+// As rotas são as mesmas para os dois (/auth/google/... e /auth/discord/...): o que muda está em PROVIDERS.
+
+interface ProviderInfo {
+  /** nome que aparece nas mensagens ("Entrar com o Google", "Entrar com o Discord") */
+  label: string;
+  /** "conta Google", "conta do Discord" */
+  account: string;
+  /** coluna de users com o identificador da conta de fora */
+  column: 'google_sub' | 'discord_id';
+  enabled: () => boolean;
+  startUrl: (opts: { mode: oauth.OAuthMode; userId?: string; desktop?: oauth.DesktopReturn }) => string;
+  finish: (state: string, code: string) => Promise<{ sub: string; pending: oauth.Pending; profile?: oauth.ExternalProfile }>;
+}
+
+const PROVIDERS: Record<oauth.Provider, ProviderInfo> = {
+  google: { label: 'Google', account: 'conta Google', column: 'google_sub', enabled: google.googleEnabled, startUrl: google.startUrl, finish: google.finish },
+  discord: { label: 'Discord', account: 'conta do Discord', column: 'discord_id', enabled: discord.discordEnabled, startUrl: discord.startUrl, finish: discord.finish },
+};
+
+/** A conta do Concord ligada a essa conta de fora (a coluna vem de PROVIDERS, nunca de quem pede). */
+const ownerOf = (p: ProviderInfo, sub: string) => get<UserRow>(`SELECT * FROM users WHERE ${p.column} = ?`, sub);
+const setExternal = (p: ProviderInfo, userId: string, sub: string | null) => run(`UPDATE users SET ${p.column} = ? WHERE id = ?`, sub, userId);
+/** Entra por alguma conta de fora (não precisa de senha nem de e-mail para voltar). */
+const hasExternalLogin = (u: { google_sub?: string | null; discord_id?: string | null }) => !!(u.google_sub || u.discord_id);
 
 const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Página simples do login com Google (no visual do app), para quando o navegador precisa mostrar algo. */
+/** Página simples do login com conta de fora (no visual do app), para quando o navegador precisa mostrar algo. */
 function authPage(title: string, body: string) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Concord</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f8fd;color:#0f1b3d;font-family:system-ui,sans-serif;text-align:center}
 .c{max-width:420px;padding:32px}img{width:84px;height:84px}h1{font-size:24px;margin:16px 0 8px}p{color:#52608a;line-height:1.5}b{color:#0f1b3d}
 button,a.b{display:inline-block;margin:8px 4px 0;padding:12px 22px;border:0;border-radius:999px;font:700 15px system-ui,sans-serif;cursor:pointer;text-decoration:none}
-button{background:#1f4fd1;color:#fff}a.b{background:#e4ebf7;color:#0f1b3d}</style></head>
+button{background:#1f4fd1;color:#fff}a.b{background:#e4ebf7;color:#0f1b3d}
+label.k{display:flex;gap:10px;align-items:center;justify-content:center;margin:4px 0 14px;color:#0f1b3d;font-size:15px;cursor:pointer}label.k input{width:18px;height:18px;accent-color:#1f4fd1}</style></head>
 <body><div class="c"><img src="/brand/concord-simbolo.svg" alt=""><h1>${escapeHtml(title)}</h1>${body}</div></body></html>`;
 }
 
 /**
- * Conectar o Google a uma conta: antes de ligar, a pessoa vê para qual conta do Concord vai. Sem isso,
+ * Conectar uma conta de fora: antes de ligar, a pessoa vê para qual conta do Concord vai. Sem isso,
  * alguém mandaria o próprio link de conexão para outra pessoa e a conta Google dela iria parar na dele.
  */
-function linkConfirmPage(target: UserRow, nonce: string) {
+function linkConfirmPage(id: oauth.Provider, target: UserRow, nonce: string, profile?: oauth.ExternalProfile) {
+  const p = PROVIDERS[id];
+  // foto e banner de lá: opcional, desmarcado (a pessoa já tem a foto dela aqui)
+  const what = profile?.avatarUrl && profile?.bannerUrl ? 'a foto e o banner' : profile?.avatarUrl ? 'a foto' : profile?.bannerUrl ? 'o banner' : '';
+  const photos =
+    what && ageBand(target.birth_date) !== 'minor'
+      ? `<label class="k"><input type="checkbox" name="photos" value="1"> Usar também ${what} do ${p.label} aqui</label>`
+      : '';
   return authPage(
-    'Conectar o Google',
-    `<p>A conta Google que você escolheu vai entrar na conta do Concord <b>@${escapeHtml(target.username)}</b> (${escapeHtml(target.display_name)}).</p>
+    `Conectar o ${p.label}`,
+    `<p>A ${p.account} que você escolheu vai entrar na conta do Concord <b>@${escapeHtml(target.username)}</b> (${escapeHtml(target.display_name)}).</p>
 <p>Se não foi você que pediu isso no Concord, feche esta página.</p>
-<form method="post" action="/api/auth/google/link-confirm"><input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
+<form method="post" action="/api/auth/${id}/link-confirm"><input type="hidden" name="nonce" value="${escapeHtml(nonce)}">${photos}
 <button type="submit">Conectar a @${escapeHtml(target.username)}</button><a class="b" href="/">Cancelar</a></form>`,
   );
 }
 
-/** Entrega o resultado do Google: no app desktop, para o endereço local do app; no navegador, pelo #. */
-function deliverGoogle(res: express.Response, result: google.HandoffResult, desktop?: google.DesktopReturn) {
-  if (desktop && !('signup' in result)) return res.redirect(google.desktopRedirect(desktop, result));
+/** Entrega o resultado: no app desktop, para o endereço local do app; no navegador, pelo # (ex.: #discord-token=). */
+function deliverOAuth(id: oauth.Provider, res: express.Response, result: oauth.HandoffResult, desktop?: oauth.DesktopReturn) {
+  if (desktop && !('signup' in result)) return res.redirect(oauth.desktopRedirect(desktop, result));
   const hash =
     'token' in result
-      ? `google-token=${result.token}`
+      ? `${id}-token=${result.token}`
       : 'mfa' in result
-        ? `google-mfa=${result.mfa}`
+        ? `${id}-mfa=${result.mfa}`
         : 'signup' in result
-          ? `google-signup=${result.signup}`
+          ? `${id}-signup=${result.signup}`
           : 'linked' in result
-            ? 'google-linked=1'
-            : `google-error=${encodeURIComponent(result.error)}`;
+            ? `${id}-linked=1`
+            : `${id}-error=${encodeURIComponent(result.error)}`;
   // o token vai no fragmento (#): não é enviado a servidor nenhum nem aparece em logs
   res.redirect(`/#${hash}`);
 }
 
-// rotas do login com Google: por rede, para ninguém ficar chutando códigos (são longos e de uso único, mas não custa)
-const googlePerIp = limiter(60, 10 * 60_000);
-function googleLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
+// rotas do login com conta de fora: por rede, para ninguém ficar chutando códigos (são longos e de uso único, mas não custa)
+const oauthPerIp = limiter(60, 10 * 60_000);
+function oauthLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
   const ip = clientIp(req);
-  if (ip && !googlePerIp(ip)) return res.status(429).json({ error: 'Muitas tentativas. Espere alguns minutos e tente de novo.' });
+  if (ip && !oauthPerIp(ip)) return res.status(429).json({ error: 'Muitas tentativas. Espere alguns minutos e tente de novo.' });
   next();
 }
 
-api.get('/auth/google/start', (req, res) => {
-  if (!google.googleEnabled()) fail(404, 'Login com Google não está configurado neste servidor');
-  const desktop = google.desktopReturn(req.query.desktop, req.query.challenge);
-  if (req.query.desktop !== undefined && !desktop) fail(400, 'Pedido inválido');
-  let userId: string | undefined;
-  if (typeof req.query.link === 'string') {
-    userId = google.takeLinkTicket(req.query.link) ?? fail(400, 'O pedido para conectar a conta expirou. Tente de novo.');
-  }
-  res.redirect(google.startUrl({ mode: userId ? 'link' : 'login', userId, desktop }));
-});
-
-api.get('/auth/google/callback', googleLimit, async (req, res) => {
-  if (typeof req.query.error === 'string') return deliverGoogle(res, { error: 'Login com Google cancelado.' });
-  let sub: string;
-  let pending: Awaited<ReturnType<typeof google.finish>>['pending'];
-  try {
-    ({ sub, pending } = await google.finish(String(req.query.state ?? ''), String(req.query.code ?? '')));
-  } catch (err) {
-    return deliverGoogle(res, { error: (err as Error).message });
-  }
-  const owner = get<UserRow>('SELECT * FROM users WHERE google_sub = ?', sub);
-  if (pending.mode === 'link') {
-    if (owner && owner.id !== pending.userId) {
-      return deliverGoogle(
-        res,
-        { error: `Essa conta Google já está ligada a outra conta do Concord (@${owner.username}). Cada conta Google só entra em uma conta do Concord.` },
-        pending.desktop,
-      );
-    }
-    const target = get<UserRow>('SELECT * FROM users WHERE id = ?', pending.userId!);
-    if (!target) return deliverGoogle(res, { error: 'Conta não encontrada.' }, pending.desktop);
-    return res.type('html').send(linkConfirmPage(target, google.newLinkConfirm(sub, target.id, pending.desktop)));
-  }
-  if (owner?.banned_at) return deliverGoogle(res, { error: bannedMessage(owner) }, pending.desktop);
-  if (owner && !stagingAllows(owner.username)) return deliverGoogle(res, { error: STAGING_BLOCKED }, pending.desktop);
-  if (owner) return deliverGoogle(res, twoFactor.loginResult(owner), pending.desktop);
-  if (!config.allowRegistration) return deliverGoogle(res, { error: 'Cadastro desativado neste servidor.' }, pending.desktop);
-  deliverGoogle(res, { signup: google.newSignup(sub, pending.desktop) });
-});
-
-/** A pessoa confirmou, na página, a conta do Concord que recebe o Google. */
-api.post('/auth/google/link-confirm', googleLimit, express.urlencoded({ extended: false, limit: '2kb' }), (req, res) => {
-  const c = google.takeLinkConfirm(req.body?.nonce);
-  if (!c) return deliverGoogle(res, { error: 'O pedido para conectar a conta expirou. Tente de novo.' });
-  const owner = get<UserRow>('SELECT * FROM users WHERE google_sub = ?', c.sub);
-  if (owner && owner.id !== c.userId) {
-    return deliverGoogle(res, { error: `Essa conta Google já está ligada a outra conta do Concord (@${owner.username}).` }, c.desktop);
-  }
-  run('UPDATE users SET google_sub = ? WHERE id = ?', c.sub, c.userId);
-  deliverGoogle(res, { linked: true }, c.desktop);
-});
-
-/** Conta Google nova: confere se o ticket ainda vale (a tela de escolher o nome usa). */
-api.get('/auth/google/signup/:ticket', (req, res) => {
-  const t = google.peekSignup(req.params.ticket) ?? fail(404, 'Esse cadastro expirou. Entre com o Google de novo.');
-  res.json({ ok: true, desktop: !!t.desktop });
-});
-
-api.post('/auth/google/signup', googleLimit, async (req, res) => {
-  if (!config.allowRegistration) fail(403, 'Cadastro desativado neste servidor');
-  const username = str(req.body?.username, 'usuário', 3, 32);
-  if (!/^[a-zA-Z0-9_.]+$/.test(username)) fail(400, 'Usuário deve conter apenas letras, números, "_" e "."');
-  if (!stagingAllows(username)) fail(403, STAGING_BLOCKED);
-  const displayName = optStr(req.body?.displayName?.trim?.() || undefined, 'nome', 1, 32) || username;
-  if (get('SELECT 1 FROM users WHERE username = ?', username)) {
-    fail(409, 'Esse nome de usuário já está em uso. Se essa conta é sua, use "Já tenho conta" para conectar o Google a ela.');
-  }
-  requireUnreservedName(username);
-  const birthDate = signupBirthDate(req.body?.birthDate);
-  const ticket = google.takeSignup(String(req.body?.ticket ?? '')) ?? fail(400, 'Esse cadastro expirou. Entre com o Google de novo.');
-  const existing = get<UserRow>('SELECT * FROM users WHERE google_sub = ?', ticket.sub);
-  const id = existing?.id ?? randomUUID();
-  if (!existing) {
-    if (!signupAllowed(req)) fail(429, SIGNUP_LIMITED);
-    signupCreated(req);
-    run(
-      "INSERT INTO users (id, username, display_name, password_hash, avatar_color, google_sub, birth_date, created_at) VALUES (?, ?, ?, '', ?, ?, ?, ?)",
-      id,
-      username,
-      displayName,
-      pickColor(),
-      ticket.sub,
-      birthDate,
-      now(),
-    );
-    joinCommunity(id);
-  }
-  const recoveryCode = existing ? undefined : await rotateRecoveryCode(id);
-  const user = get<UserRow>('SELECT * FROM users WHERE id = ?', id)!;
-  const result = twoFactor.loginResult(user);
-  // app desktop: o navegador segue para o endereço local do app, que termina de entrar
-  if (ticket.desktop) return res.json({ desktopRedirect: google.desktopRedirect(ticket.desktop, result) });
-  res.json('mfa' in result ? result : { token: result.token, user: meJson(user), recoveryCode });
-});
-
 /**
- * Conta Google ainda sem dono, mas a pessoa já tem conta no Concord: entra com usuário e senha e o
- * Google fica conectado a essa conta (em vez de criar uma segunda conta vazia).
+ * Cadastro pelo Discord: se a pessoa marcou, a foto e o banner de lá viram a foto e o banner daqui (baixados e
+ * guardados no nosso armazenamento). Menor de 18 escolhe a foto na galeria pronta, como em qualquer envio.
+ * Qualquer falha só deixa a conta sem a foto: o cadastro já deu certo.
  */
-api.post('/auth/google/signup/link', googleLimit, async (req, res) => {
-  const username = str(req.body?.username, 'usuário', 1, 32);
-  const password = str(req.body?.password, 'senha', 1, 128);
-  const ticketId = String(req.body?.ticket ?? '');
-  // só olha o ticket aqui: senha errada não deve obrigar a refazer o login no Google
-  if (!google.peekSignup(ticketId)) fail(400, 'Esse cadastro expirou. Entre com o Google de novo.');
-  const user = await checkPassword(username, password, clientIp(req));
-  if (user.is_bot) fail(400, 'Bots não entram com o Google.');
-  const ticket = google.takeSignup(ticketId) ?? fail(400, 'Esse cadastro expirou. Entre com o Google de novo.');
-  const owner = get<UserRow>('SELECT * FROM users WHERE google_sub = ?', ticket.sub);
-  if (owner && owner.id !== user.id) fail(409, `Essa conta Google já está ligada a outra conta do Concord (@${owner.username}).`);
-  if (user.google_sub && user.google_sub !== ticket.sub) {
-    fail(409, 'Essa conta do Concord já está conectada a outra conta Google. Entre com aquela conta Google, ou entre com a senha e troque em Configurações > Conta.');
+async function copyExternalPhotos(userId: string, profile: oauth.ExternalProfile | undefined) {
+  if (!profile?.avatarUrl && !profile?.bannerUrl) return;
+  try {
+    requireAdultForProfileImage(userId);
+  } catch {
+    return;
   }
-  run('UPDATE users SET google_sub = ? WHERE id = ?', ticket.sub, user.id);
-  const linked = get<UserRow>('SELECT * FROM users WHERE id = ?', user.id)!;
-  if (ticket.desktop) return res.json({ desktopRedirect: google.desktopRedirect(ticket.desktop, twoFactor.loginResult(linked)) });
-  sendLogin(res, linked);
-});
+  for (const [kind, url, column] of [
+    ['avatars', profile.avatarUrl, 'avatar_url'],
+    ['banners', profile.bannerUrl, 'banner_url'],
+  ] as const) {
+    const buf = await discord.downloadImage(url);
+    if (!buf) continue;
+    try {
+      run(`UPDATE users SET ${column} = ? WHERE id = ?`, saveImage(kind, userId, buf), userId);
+    } catch {
+      // formato que não aceitamos: fica sem
+    }
+  }
+}
+
+for (const id of Object.keys(PROVIDERS) as oauth.Provider[]) {
+  const p = PROVIDERS[id];
+  const expired = `Esse cadastro expirou. Entre com o ${p.label} de novo.`;
+
+  api.get(`/auth/${id}/start`, (req, res) => {
+    if (!p.enabled()) fail(404, `Login com ${p.label} não está configurado neste servidor`);
+    const desktop = oauth.desktopReturn(req.query.desktop, req.query.challenge);
+    if (req.query.desktop !== undefined && !desktop) fail(400, 'Pedido inválido');
+    let userId: string | undefined;
+    if (typeof req.query.link === 'string') {
+      userId = oauth.takeLinkTicket(id, req.query.link) ?? fail(400, 'O pedido para conectar a conta expirou. Tente de novo.');
+    }
+    res.redirect(p.startUrl({ mode: userId ? 'link' : 'login', userId, desktop }));
+  });
+
+  api.get(`/auth/${id}/callback`, oauthLimit, async (req, res) => {
+    if (typeof req.query.error === 'string') return deliverOAuth(id, res, { error: `Login com ${p.label} cancelado.` });
+    let sub: string;
+    let pending: oauth.Pending;
+    let profile: oauth.ExternalProfile | undefined;
+    try {
+      ({ sub, pending, profile } = await p.finish(String(req.query.state ?? ''), String(req.query.code ?? '')));
+    } catch (err) {
+      return deliverOAuth(id, res, { error: (err as Error).message });
+    }
+    const owner = ownerOf(p, sub);
+    if (pending.mode === 'link') {
+      if (owner && owner.id !== pending.userId) {
+        return deliverOAuth(
+          id,
+          res,
+          { error: `Essa ${p.account} já está ligada a outra conta do Concord (@${owner.username}). Cada ${p.account} só entra em uma conta do Concord.` },
+          pending.desktop,
+        );
+      }
+      const target = get<UserRow>('SELECT * FROM users WHERE id = ?', pending.userId!);
+      if (!target) return deliverOAuth(id, res, { error: 'Conta não encontrada.' }, pending.desktop);
+      // já era dessa conta: nada a confirmar
+      if (owner?.id === target.id) return deliverOAuth(id, res, { linked: true }, pending.desktop);
+      // trocar de conta de fora sem desconectar antes não: senão a mesma conta do Discord passaria de uma conta do
+      // Concord pra outra levando os cargos junto
+      if (target[p.column] && target[p.column] !== sub) return deliverOAuth(id, res, { error: `Essa conta do Concord já está conectada a outra ${p.account}. Desconecte a atual em Configurações antes de conectar outra.` }, pending.desktop);
+      return res.type('html').send(linkConfirmPage(id, target, oauth.newLinkConfirm(id, sub, target.id, pending.desktop, profile), profile));
+    }
+    if (owner?.banned_at) return deliverOAuth(id, res, { error: bannedMessage(owner) }, pending.desktop);
+    if (owner && !stagingAllows(owner.username)) return deliverOAuth(id, res, { error: STAGING_BLOCKED }, pending.desktop);
+    if (owner) return deliverOAuth(id, res, twoFactor.loginResult(owner), pending.desktop);
+    if (!config.allowRegistration) return deliverOAuth(id, res, { error: 'Cadastro desativado neste servidor.' }, pending.desktop);
+    deliverOAuth(id, res, { signup: oauth.newSignup(id, sub, profile, pending.desktop) });
+  });
+
+  /** A pessoa confirmou, na página, a conta do Concord que recebe a conta de fora. */
+  api.post(`/auth/${id}/link-confirm`, oauthLimit, express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+    const c = oauth.takeLinkConfirm(id, req.body?.nonce);
+    if (!c) return deliverOAuth(id, res, { error: 'O pedido para conectar a conta expirou. Tente de novo.' });
+    const owner = ownerOf(p, c.sub);
+    if (owner && owner.id !== c.userId) {
+      return deliverOAuth(id, res, { error: `Essa ${p.account} já está ligada a outra conta do Concord (@${owner.username}).` }, c.desktop);
+    }
+    const current = get<UserRow>('SELECT * FROM users WHERE id = ?', c.userId)?.[p.column];
+    if (current && current !== c.sub) return deliverOAuth(id, res, { error: `Essa conta do Concord já está conectada a outra ${p.account}. Desconecte a atual em Configurações antes de conectar outra.` }, c.desktop);
+    setExternal(p, c.userId, c.sub);
+    if (req.body?.photos === '1') {
+      await copyExternalPhotos(c.userId, c.profile);
+      const fresh = get<UserRow>('SELECT * FROM users WHERE id = ?', c.userId);
+      if (fresh) emitToUser(c.userId, 'me:updated', meJson(fresh));
+    }
+    deliverOAuth(id, res, { linked: true }, c.desktop);
+  });
+
+  /**
+   * Conta de fora nova: confere se o ticket ainda vale (a tela de escolher o nome usa) e manda o que dá para
+   * preencher: o @ sugerido (se estiver livre), o nome e se há foto e banner para trazer (os links não saem daqui).
+   */
+  api.get(`/auth/${id}/signup/:ticket`, (req, res) => {
+    const t = oauth.peekSignup(id, req.params.ticket) ?? fail(404, expired);
+    const pr = t.profile;
+    const free = !!pr?.username && !get('SELECT 1 FROM users WHERE username = ?', pr.username);
+    res.json({
+      ok: true,
+      desktop: !!t.desktop,
+      profile: pr
+        ? { username: free ? pr.username : null, displayName: pr.displayName ?? null, avatar: !!pr.avatarUrl, banner: !!pr.bannerUrl }
+        : null,
+    });
+  });
+
+  api.post(`/auth/${id}/signup`, oauthLimit, async (req, res) => {
+    if (!config.allowRegistration) fail(403, 'Cadastro desativado neste servidor');
+    const username = str(req.body?.username, 'usuário', 3, 32);
+    if (!/^[a-zA-Z0-9_.]+$/.test(username)) fail(400, 'Usuário deve conter apenas letras, números, "_" e "."');
+    if (!stagingAllows(username)) fail(403, STAGING_BLOCKED);
+    const displayName = optStr(req.body?.displayName?.trim?.() || undefined, 'nome', 1, 32) || username;
+    if (get('SELECT 1 FROM users WHERE username = ?', username)) {
+      fail(409, `Esse nome de usuário já está em uso. Se essa conta é sua, use "Já tenho conta" para conectar o ${p.label} a ela.`);
+    }
+    requireUnreservedName(username);
+    const birthDate = signupBirthDate(req.body?.birthDate);
+    const ticket = oauth.takeSignup(id, String(req.body?.ticket ?? '')) ?? fail(400, expired);
+    const existing = ownerOf(p, ticket.sub);
+    const userId = existing?.id ?? randomUUID();
+    if (!existing) {
+      if (!signupAllowed(req)) fail(429, SIGNUP_LIMITED);
+      signupCreated(req);
+      run(
+        `INSERT INTO users (id, username, display_name, password_hash, avatar_color, ${p.column}, birth_date, created_at) VALUES (?, ?, ?, '', ?, ?, ?, ?)`,
+        userId,
+        username,
+        displayName,
+        pickColor(),
+        ticket.sub,
+        birthDate,
+        now(),
+      );
+      joinCommunity(userId);
+      if (req.body?.copyPhotos === true) await copyExternalPhotos(userId, ticket.profile);
+    }
+    const recoveryCode = existing ? undefined : await rotateRecoveryCode(userId);
+    const user = get<UserRow>('SELECT * FROM users WHERE id = ?', userId)!;
+    const result = twoFactor.loginResult(user);
+    // app desktop: o navegador segue para o endereço local do app, que termina de entrar
+    if (ticket.desktop) return res.json({ desktopRedirect: oauth.desktopRedirect(ticket.desktop, result) });
+    res.json('mfa' in result ? result : { token: result.token, user: meJson(user), recoveryCode });
+  });
+
+  /**
+   * Conta de fora ainda sem dono, mas a pessoa já tem conta no Concord: entra com usuário e senha e a conta
+   * de fora fica conectada a essa conta (em vez de criar uma segunda conta vazia).
+   */
+  api.post(`/auth/${id}/signup/link`, oauthLimit, async (req, res) => {
+    const username = str(req.body?.username, 'usuário', 1, 32);
+    const password = str(req.body?.password, 'senha', 1, 128);
+    const ticketId = String(req.body?.ticket ?? '');
+    // só olha o ticket aqui: senha errada não deve obrigar a refazer o login lá fora
+    if (!oauth.peekSignup(id, ticketId)) fail(400, expired);
+    const user = await checkPassword(username, password, clientIp(req));
+    if (user.is_bot) fail(400, `Bots não entram com o ${p.label}.`);
+    const ticket = oauth.takeSignup(id, ticketId) ?? fail(400, expired);
+    const owner = ownerOf(p, ticket.sub);
+    if (owner && owner.id !== user.id) fail(409, `Essa ${p.account} já está ligada a outra conta do Concord (@${owner.username}).`);
+    const current = user[p.column];
+    if (current && current !== ticket.sub) {
+      fail(409, `Essa conta do Concord já está conectada a outra ${p.account}. Entre com aquela ${p.account}, ou entre com a senha e troque em Configurações > Conta.`);
+    }
+    setExternal(p, user.id, ticket.sub);
+    const linked = get<UserRow>('SELECT * FROM users WHERE id = ?', user.id)!;
+    if (ticket.desktop) return res.json({ desktopRedirect: oauth.desktopRedirect(ticket.desktop, twoFactor.loginResult(linked)) });
+    sendLogin(res, linked);
+  });
+}
 
 /** App desktop: troca o código que chegou no endereço local do app pelo resultado do login (uma vez só). */
-api.post('/auth/handoff', googleLimit, (req, res) => {
-  const result = google.takeHandoff(req.body?.code, req.body?.verifier) ?? fail(400, 'Esse login expirou. Tente entrar com o Google de novo.');
+api.post('/auth/handoff', oauthLimit, (req, res) => {
+  const result = oauth.takeHandoff(req.body?.code, req.body?.verifier) ?? fail(400, 'Esse login expirou. Tente entrar de novo.');
   res.json(result);
 });
 
@@ -1082,12 +1176,12 @@ registerServiceApiRoutes(api);
 api.use(requireAuth);
 
 // Conta com senha e sem e-mail confirmado (criada antes do e-mail obrigatório): até confirmar um e-mail, só dá
-// para ver a própria conta e cadastrar o e-mail. Quem entra pelo Google e os bots não passam por isso.
+// para ver a própria conta e cadastrar o e-mail. Quem entra pelo Google ou pelo Discord e os bots não passam por isso.
 const EMAIL_GATE_OPEN = new Set(['GET /me', 'PUT /me/email', 'PATCH /me']);
 api.use((req, res, next) => {
   if (res.locals.isBot || !emailRequired() || EMAIL_GATE_OPEN.has(`${req.method} ${req.path}`)) return next();
-  const u = get<{ email: string | null; google_sub: string | null }>('SELECT email, google_sub FROM users WHERE id = ?', uid(res));
-  if (!u || u.email || u.google_sub) return next();
+  const u = get<{ email: string | null; google_sub: string | null; discord_id: string | null }>('SELECT email, google_sub, discord_id FROM users WHERE id = ?', uid(res));
+  if (!u || u.email || hasExternalLogin(u)) return next();
   res.status(403).json({ error: 'Confirme um e-mail para continuar usando o Concord.', code: 'email_required' });
 });
 
@@ -4040,7 +4134,7 @@ api.put('/me/email', humansOnly, async (req, res) => {
 api.delete('/me/email', humansOnly, (_req, res) => {
   const me = uid(res);
   const user = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
-  if (emailRequired() && !user.google_sub) fail(400, 'O e-mail é obrigatório nas contas com senha. Dá para trocar por outro, mas não para remover.');
+  if (emailRequired() && !hasExternalLogin(user)) fail(400, 'O e-mail é obrigatório nas contas com senha. Dá para trocar por outro, mas não para remover.');
   // conta sem senha: o e-mail é o único outro caminho de volta, não sai com uma sessão antiga
   if (!user.password_hash && user.email) requireFreshLogin(res);
   run('DELETE FROM email_tokens WHERE user_id = ?', me);
@@ -4049,21 +4143,42 @@ api.delete('/me/email', humansOnly, (_req, res) => {
   res.json(meJson(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!));
 });
 
-// ============================================================ Conta Google
+// ============================================================ Contas de fora (Google, Discord)
 
-/** Conectar o Google à conta logada: o navegador vai para /auth/google/start?link=<ticket>. */
-api.post('/me/google/link-ticket', humansOnly, (_req, res) => {
-  if (!google.googleEnabled()) fail(404, 'Login com Google não está configurado neste servidor');
-  res.json({ ticket: google.newLinkTicket(uid(res)) });
-});
+for (const id of Object.keys(PROVIDERS) as oauth.Provider[]) {
+  const p = PROVIDERS[id];
 
-api.delete('/me/google', humansOnly, (_req, res) => {
-  const me = uid(res);
-  const user = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
-  if (!user.password_hash) fail(400, 'Crie uma senha antes de desconectar o Google, senão você fica sem como entrar.');
-  run('UPDATE users SET google_sub = NULL WHERE id = ?', me);
-  res.json(meJson(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!));
-});
+  /** Conectar à conta logada: o navegador vai para /auth/<provedor>/start?link=<ticket>. */
+  api.post(`/me/${id}/link-ticket`, humansOnly, (_req, res) => {
+    if (!p.enabled()) fail(404, `Login com ${p.label} não está configurado neste servidor`);
+    res.json({ ticket: oauth.newLinkTicket(id, uid(res)) });
+  });
+
+  /**
+   * Cadastro pela conta de fora interrompido no "Já tenho conta": a pessoa entrou de outro jeito (ex.: pelo Google,
+   * sem senha) e agora liga a conta de fora pendente à conta logada.
+   */
+  api.post(`/me/${id}/link-signup`, humansOnly, oauthLimit, (req, res) => {
+    const me = uid(res);
+    const t = oauth.takeSignup(id, String(req.body?.ticket ?? '')) ?? fail(400, `Esse pedido expirou. Conecte o ${p.label} em Configurações.`);
+    const owner = ownerOf(p, t.sub);
+    if (owner && owner.id !== me) fail(409, `Essa ${p.account} já está ligada a outra conta do Concord (@${owner.username}).`);
+    const current = get<UserRow>('SELECT * FROM users WHERE id = ?', me)![p.column];
+    if (current && current !== t.sub) fail(409, `Essa conta do Concord já está conectada a outra ${p.account}. Desconecte a atual em Configurações antes de conectar outra.`);
+    setExternal(p, me, t.sub);
+    res.json(meJson(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!));
+  });
+
+  api.delete(`/me/${id}`, humansOnly, (_req, res) => {
+    const me = uid(res);
+    const user = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
+    // sem senha, tem que sobrar outro jeito de entrar (a outra conta de fora)
+    const other = (Object.keys(PROVIDERS) as oauth.Provider[]).some((o) => o !== id && !!user[PROVIDERS[o].column]);
+    if (!user.password_hash && !other) fail(400, `Crie uma senha antes de desconectar o ${p.label}, senão você fica sem como entrar.`);
+    setExternal(p, me, null);
+    res.json(meJson(get<UserRow>('SELECT * FROM users WHERE id = ?', me)!));
+  });
+}
 
 // ============================================================ Patches de presente
 

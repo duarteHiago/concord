@@ -9,7 +9,7 @@ import { clipSettings } from '../../lib/clip';
 import { NOISE_LABEL, NOISE_MODES, canVoiceIsolation, micLevels, preloadDfn, startMicTest, type ActiveNotice, type GateMode, type MicLevel, type MicTestHandle } from '../../lib/voiceEffects';
 import { systemReducesMotion } from '../../lib/motion';
 import { CardPreview, StyleTab } from '../modals/StyleTab';
-import { GoogleAccountSection } from '../GoogleLogin';
+import { ExternalAccountSection } from '../ExternalLogin';
 import { BirthDateSection, GuardianSection } from '../BirthDate';
 import { AvatarGallery } from '../AvatarGallery';
 import { EmailSection } from '../EmailRecovery';
@@ -1313,7 +1313,8 @@ export function Account() {
       <TrustCard />
       <TwoFactorSection />
       <SessionsSection />
-      <GoogleAccountSection />
+      <ExternalAccountSection provider="google" />
+      <ExternalAccountSection provider="discord" />
       <EmailSection />
       <BirthDateSection />
       <GuardianSection />

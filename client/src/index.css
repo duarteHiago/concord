@@ -865,3 +865,44 @@ video::-webkit-media-controls {
   border: none;
   border-radius: 0;
 }
+
+/* chegada do Discord (components/modals/ArrivalSheet.tsx): o perfil passa de um cartão pro outro */
+.arr-sobe { animation: arr-sobe 0.5s cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes arr-sobe { from { opacity: 0; transform: translateY(32px) scale(0.97); } }
+.arr-enche { transform-origin: left center; animation: arr-enche 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) 0.3s both; }
+@keyframes arr-enche { from { transform: scaleX(0); } }
+.arr-cai { opacity: 0; animation: arr-cai 1.2s cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes arr-cai {
+  0% { transform: translateY(-34px) rotate(-14deg); opacity: 0; }
+  20% { opacity: 1; }
+  45% { transform: translateY(0) rotate(0); }
+  55% { transform: translateY(-4px); }
+  65% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(10px) scale(0.4); opacity: 0; }
+}
+.arr-brilho {
+  background: linear-gradient(90deg, var(--color-line-strong) 0 40%, var(--color-accent) 50%, var(--color-line-strong) 60% 100%) 0 0 / 300% 100%;
+  animation: arr-brilho 1.8s linear infinite;
+}
+@keyframes arr-brilho { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.arr-sai { opacity: 0; animation: arr-sai 3s linear both; }
+@keyframes arr-sai { 0%, 92% { opacity: 1; } 100% { opacity: 0; } }
+.arr-vem { animation: arr-vem 0.5s cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes arr-vem { from { opacity: 0; transform: translateY(8px); } }
+.arr-pop { animation: arr-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes arr-pop { from { transform: scale(0.3); opacity: 0; } }
+.arr-onda { opacity: 0; animation: arr-onda 0.9s ease-out both; }
+@keyframes arr-onda { from { transform: scale(0.7); opacity: 0.9; } to { transform: scale(1.8); opacity: 0; } }
+.arr-pinta { animation: arr-pinta 0.8s cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes arr-pinta { from { clip-path: inset(0 100% 0 0); } }
+.arr-letra { display: inline-block; animation: arr-letra 0.45s cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes arr-letra { from { opacity: 0; transform: translateY(8px); filter: blur(5px); } }
+.arr-risca { stroke-dasharray: 30; stroke-dashoffset: 30; animation: arr-risca 0.45s ease-out forwards; }
+@keyframes arr-risca { to { stroke-dashoffset: 0; } }
+.arr-voa { animation: arr-voa 0.7s cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes arr-voa { from { transform: translate(-190px, -20px) scale(1.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .arr-sobe, .arr-enche, .arr-cai, .arr-brilho, .arr-vem, .arr-pop, .arr-onda, .arr-pinta, .arr-letra, .arr-voa { animation: none; }
+  .arr-risca { animation: none; stroke-dashoffset: 0; }
+  .arr-sai { animation: none; opacity: 0; }
+}
