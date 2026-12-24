@@ -137,7 +137,19 @@ Vai contribuir? Veja o [guia de contribuição](CONTRIBUTING.md): desenvolviment
 
 **E-mail obrigatório e anti-robô:** com o Brevo configurado, toda conta com senha precisa de um e-mail confirmado (Gmail, Outlook/Hotmail, Yahoo ou iCloud; lista em `shared/email.ts`). O cadastro manda um código de 6 dígitos e a conta só nasce com ele; contas antigas sem e-mail cadastram um ao entrar. Quem entra pelo Google não é afetado. `REQUIRE_EMAIL=false` no `.env` desliga a exigência. O cadastro também tem limite por rede (IPv6 contado por bloco /64). Para o captcha da Cloudflare (Turnstile), crie um widget em *Cloudflare → Turnstile* para o seu domínio (modo "Managed") e configure `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET` (pelo CI/CD: `gh variable set TURNSTILE_SITE_KEY -b 0x...` e `gh secret set TURNSTILE_SECRET`). Sem as duas chaves, não há captcha.
 
-Atualizar: `git pull && docker compose up -d --build`. Os dados ficam em `./data/concord.db`.
+Atualizar: `git pull && ./deploy/setup.sh` (com o mesmo `MODE` e `DOMAIN` da instalação). Os dados ficam em `./data/concord.db`. Para reiniciar à mão, use os arquivos do compose que o setup gravou em `.compose-files` (`docker compose $(cat .compose-files) up -d`): no modo túnel, um `docker compose up -d` sem o arquivo do túnel recria o Caddy errado e o site cai com 502.
+
+### Console da VPS (`concord`)
+
+O setup instala o comando `concord` (`deploy/concord.py`, Python sem dependências). Rode como root na VPS:
+
+- **Visão geral:** app e site no ar, pessoas online, carga, memória, disco, containers com problema, último backup.
+- **Segurança:** os bloqueios que os limites do Concord fizeram (senha errada, cadastro em massa, flood de mensagens, token de webhook errado), com IP, conta e até quando, ativos e dos últimos 7 dias; os IPs banidos no SSH pelo fail2ban (também instalado pelo setup: 5 senhas erradas em 10 min = 1 h de ban); senhas erradas e entradas no SSH; o que o firewall barrou.
+- **Logs** do app, do Caddy, do LiveKit, do túnel e do sistema, com os erros em vermelho e a opção de seguir ao vivo.
+- **Armazenamento:** disco, tamanho do banco, dos anexos e dos backups.
+- **Ações** (todas pedem confirmação): reiniciar o app, subir tudo com os arquivos certos, backup agora, liberar um bloqueio, banir e desbanir IP no SSH, senha temporária, desligar o 2FA de uma conta, limpar imagens Docker antigas.
+
+`concord status` mostra só a visão geral; `concord bloqueios`, só os bloqueios ativos. O console lê o app pela porta das métricas (`127.0.0.1:9464`, que não sai da VPS) com a chave de `data/.console-token`, criada pelo app.
 
 ### Backup e restauração
 

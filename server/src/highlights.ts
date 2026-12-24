@@ -34,9 +34,9 @@ const COMMENT_SELECT = `SELECT c.*, ${AUTHOR_COLS} FROM highlight_comments c JOI
 const PAGE = 10;
 
 // cada publicação sobe um vídeo; curtir e comentar avisam o servidor inteiro
-const postRate = limiter(12, 60 * 60_000);
-const likeRate = limiter(90, 60_000);
-const commentRate = limiter(20, 5 * 60_000);
+const postRate = limiter(12, 60 * 60_000, { name: 'clips-post' });
+const likeRate = limiter(90, 60_000, { name: 'clips-like' });
+const commentRate = limiter(20, 5 * 60_000, { name: 'clips-comment' });
 
 /** Os clipes estão liberados neste servidor? (os mesmos da gravação) */
 // servidor baixinho não tem clipes: vozes e telas de adolescentes não saem da sala (ver kids.ts)

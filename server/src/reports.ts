@@ -66,7 +66,7 @@ export interface ReportHooks {
 }
 
 const dirOf = (id: string) => join(config.reportsDir, basename(id));
-const perReporter = limiter(10, 60 * 60_000);
+const perReporter = limiter(10, 60 * 60_000, { name: 'reports' });
 const now = () => Date.now();
 
 /** Imagem da tela mandada pelo app (JPEG em data URL): conferida e gravada como arquivo. */

@@ -137,8 +137,8 @@ export function restoreNotebookPhotos(item: Pick<ItemRow, 'id' | 'channel_id'>) 
   }
 }
 
-const createRate = limiter(20, 10 * 60_000);
-const editRate = limiter(120, 60_000);
+const createRate = limiter(20, 10 * 60_000, { name: 'notebook-create' });
+const editRate = limiter(120, 60_000, { name: 'notebook-edit' });
 
 export function registerNotebookRoutes(api: Router) {
   api.get('/channels/:id/study/notebooks', (req, res) => {

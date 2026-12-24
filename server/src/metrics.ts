@@ -1,6 +1,7 @@
 // Métricas no formato do Prometheus (lidas pelo Grafana do monitoramento).
 // Ficam numa porta separada, só dentro da VPS (127.0.0.1:9464): nunca passam pelo Caddy/Cloudflare.
 import { statSync } from 'node:fs';
+import { handleConsole, prepareConsole } from './consoleApi.ts';
 import { createServer } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 import client from 'prom-client';
@@ -267,7 +268,10 @@ export function registerLiveGauges(read: {
 
 export function startMetricsServer() {
   if (!config.metricsPort) return;
+  prepareConsole();
   createServer(async (req, res) => {
+    // o comando concord da VPS (bloqueios, resumo): com a chave de data/.console-token
+    if (handleConsole(req, res)) return;
     // perfil de CPU sob demanda (deploy/monitoring/perfil.sh): quais funções do código gastam o tempo
     if (req.url?.startsWith('/debug/perfil')) {
       const seconds = Number(new URL(req.url, 'http://x').searchParams.get('segundos') ?? 30);

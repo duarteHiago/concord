@@ -15,8 +15,8 @@ const now = () => Date.now();
 const imageBody = express.raw({ type: () => true, limit: '2mb' });
 // Ritmo de quem importa: dá para trazer vários packs cheios de uma vez, mas não para encher o disco em minutos
 // apagando e subindo de novo (o limite de packs e de figurinhas por pack conta só o que existe agora).
-const packCreateRate = limiter(20, 60 * 60_000);
-const packStickerRate = limiter(600, 60 * 60_000);
+const packCreateRate = limiter(20, 60 * 60_000, { name: 'sticker-pack-create' });
+const packStickerRate = limiter(600, 60 * 60_000, { name: 'sticker-pack-sticker' });
 
 function packJson(p: StickerPackRow, me: string) {
   const stickers = all<PackStickerRow>('SELECT * FROM pack_stickers WHERE pack_id = ? ORDER BY position', p.id);

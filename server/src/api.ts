@@ -510,7 +510,7 @@ api.post('/auth/forgot', async (req, res) => {
 });
 
 /** Link do e-mail: escolhe a senha nova e já entra na conta. */
-const resetEmailPerIp = limiter(20, 15 * 60_000);
+const resetEmailPerIp = limiter(20, 15 * 60_000, { name: 'reset-email-ip' });
 
 api.post('/auth/reset-email', async (req, res) => {
   if (!resetEmailPerIp(clientIp(req))) fail(429, 'Muitas tentativas. Espere 15 minutos e tente de novo.');
@@ -847,7 +847,7 @@ api.post('/auth/2fa', async (req, res) => {
 
 // Prévia do convite é pública: aparece na tela de login de quem recebeu o link.
 // convites e links de presente abrem sem login: limite por IP contra quem tenta adivinhar códigos
-const publicLookups = limiter(120, 60_000);
+const publicLookups = limiter(120, 60_000, { name: 'public-lookups' });
 
 api.get('/invites/:code', (req, res) => {
   if (!publicLookups(clientIp(req))) fail(429, 'Muitas consultas. Tente daqui a pouco.');
@@ -965,7 +965,7 @@ function deliverOAuth(id: oauth.Provider, res: express.Response, result: oauth.H
 }
 
 // rotas do login com conta de fora: por rede, para ninguém ficar chutando códigos (são longos e de uso único, mas não custa)
-const oauthPerIp = limiter(60, 10 * 60_000);
+const oauthPerIp = limiter(60, 10 * 60_000, { name: 'oauth-ip' });
 function oauthLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
   const ip = clientIp(req);
   if (ip && !oauthPerIp(ip)) return res.status(429).json({ error: 'Muitas tentativas. Espere alguns minutos e tente de novo.' });
@@ -1252,7 +1252,7 @@ api.get('/me/voice', (_req, res) => {
  * Câmera do celular (ver shared/phoneCamera.ts): o celular da conta entra na sala em que ela está no PC, só com a
  * câmera. Precisa estar numa sala agora e poder transmitir nela (o palco e a quarentena contam).
  */
-const phoneCamTokens = limiter(20, 10 * 60_000);
+const phoneCamTokens = limiter(20, 10 * 60_000, { name: 'phone-camera' });
 api.post('/me/voice/phone-camera', humansOnly, async (_req, res) => {
   const me = uid(res);
   if (!phoneCamTokens(me)) fail(429, 'Muitas tentativas. Espere um pouco para ligar a câmera de novo.');
@@ -1483,7 +1483,7 @@ api.post('/auth/logout', (_req, res) => {
 const imageBody = express.raw({ type: () => true, limit: '9mb' });
 
 // anti-abuso: todas as trocas de imagem do perfil (avatar, banner, card, background, patch) somadas
-const profileImageUploads = limiter(10, 60 * 60_000);
+const profileImageUploads = limiter(10, 60 * 60_000, { name: 'profile-images' });
 function requireProfileUploadQuota(me: string) {
   if (!profileImageUploads(me)) fail(429, 'Muitas trocas de imagem em pouco tempo. Espere um pouco.');
 }
@@ -1686,7 +1686,7 @@ api.get('/servers', (_req, res) => {
 });
 
 const MAX_OWNED_SERVERS = 5;
-const serverCreateRate = limiter(3, 60 * 60_000);
+const serverCreateRate = limiter(3, 60 * 60_000, { name: 'server-create' });
 
 api.post('/servers', humansOnly, (req, res) => {
   const me = uid(res);
@@ -2100,7 +2100,7 @@ api.patch('/servers/:id', (req, res) => {
   res.json(serverJson(after));
 });
 
-const serverIconRate = limiter(5, 60 * 60_000);
+const serverIconRate = limiter(5, 60 * 60_000, { name: 'server-icon' });
 
 api.post('/servers/:id/icon', imageBody, (req, res) => {
   // a permissão vem antes da cota: senão quem nem é do servidor gastava as trocas de ícone dele
@@ -2737,7 +2737,7 @@ api.post('/servers/:id/members/:userId/voice-disconnect', async (req, res) => {
 const NUDGE_COOLDOWN_MS = 15_000;
 const lastNudge = new Map<string, number>(); // `${de}:${para}` -> quando
 // proteção contra bombardeio com várias contas: no máximo 6 nudges por minuto na mesma pessoa
-const nudgesPerTarget = limiter(6, 60_000);
+const nudgesPerTarget = limiter(6, 60_000, { name: 'nudges' });
 
 interface NudgePrefs {
   status?: string;
@@ -2828,7 +2828,7 @@ api.get('/servers/:id/invites', (req, res) => {
   res.json(rows.filter((i) => inviteValid(i) && (canManage || i.creator_id === me)).map(inviteJson));
 });
 
-const inviteCreateRate = limiter(10, 60 * 60_000);
+const inviteCreateRate = limiter(10, 60 * 60_000, { name: 'invite-create' });
 
 /** "em 7 dias", "em 12 horas", "em 30 minutos" (validade do convite, no registro de auditoria). */
 function inviteExpiry(seconds: number) {
@@ -3028,7 +3028,7 @@ api.get('/discover', (req, res) => {
   );
 });
 
-const publicJoinRate = limiter(20, 60 * 60_000);
+const publicJoinRate = limiter(20, 60 * 60_000, { name: 'public-join' });
 
 /** Entrar num servidor público sem convite (banido continua barrado). */
 api.post('/servers/:id/join', humansOnly, (req, res) => {
@@ -3092,7 +3092,7 @@ api.get('/messages/:id/thread', (req, res) => {
 // 25 por página (`before` = data da última recebida).
 
 const SEARCH_PAGE = 25;
-const searchRate = limiter(40, 60_000);
+const searchRate = limiter(40, 60_000, { name: 'search' });
 
 /** O termo da busca (2 a 100 letras) no formato do LIKE, com % e _ escapados. */
 function searchPattern(raw: unknown): string {
@@ -3205,7 +3205,7 @@ function attachmentOut(a: AttachmentJson): AttachmentJson {
 
 const MAX_ATTACHMENTS = 10;
 const attachmentBody = express.raw({ type: () => true, limit: '21mb' });
-const uploadsPerUser = limiter(60, 60 * 60_000);
+const uploadsPerUser = limiter(60, 60 * 60_000, { name: 'uploads' });
 
 /** Envia um arquivo; ele só aparece para alguém quando vai junto de uma mensagem. */
 api.post('/attachments', humansOnly, attachmentBody, (req, res) => {
@@ -3318,8 +3318,8 @@ setInterval(() => {
 }, 60 * 60_000).unref();
 
 // anti-flood: por pessoa (ou bot), somando canais e conversas privadas. Uma conversa animada não chega perto disso.
-const messagesBurst = limiter(10, 10_000);
-const messagesMinute = limiter(30, 60_000);
+const messagesBurst = limiter(10, 10_000, { name: 'messages-burst' });
+const messagesMinute = limiter(30, 60_000, { name: 'messages-minute' });
 function requireMessageQuota(me: string) {
   if (!messagesBurst(me) || !messagesMinute(me)) fail(429, 'Calma! Você está mandando mensagens rápido demais. Espere alguns segundos.');
 }
@@ -3554,7 +3554,7 @@ async function resolveJamLink(text: string): Promise<string | null> {
 }
 
 // o chat pergunta, uma vez por link, se um spotify.link é de Jam (para mostrar o cartão)
-const jamLinkLookups = limiter(120, 60_000);
+const jamLinkLookups = limiter(120, 60_000, { name: 'jam-links' });
 
 /** Um link curto do Spotify leva a uma Jam? Devolve o endereço dela, ou null. */
 api.get('/spotify/jam-link', async (req, res) => {
@@ -3721,7 +3721,7 @@ api.post('/channels/:id/voice-token', humansOnly, async (req, res) => {
 
 // Editor da Praça: quem gerencia o servidor monta o chão, as paredes e os móveis do lobby e do estabelecimento.
 // `style: null` volta o lugar ao padrão. O servidor confere tudo (shared/plaza.ts#validateStyle).
-const plazaEditRate = limiter(30, 10 * 60_000);
+const plazaEditRate = limiter(30, 10 * 60_000, { name: 'plaza-edit' });
 api.put('/servers/:id/plaza/place', (req, res) => {
   const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_SERVER);
   if (!plazaEnabled(server.id)) fail(404, 'A praça não abriu neste servidor');
@@ -3734,7 +3734,7 @@ api.put('/servers/:id/plaza/place', (req, res) => {
 });
 
 // Quarto na Praça: só o dono monta o dele (o mesmo em toda Praça). `style: null` volta ao padrão.
-const roomEditRate = limiter(30, 10 * 60_000);
+const roomEditRate = limiter(30, 10 * 60_000, { name: 'room-edit' });
 api.put('/me/plaza-room', (req, res) => {
   const me = uid(res);
   if (!roomEditRate(me)) fail(429, 'Muitas mudanças no quarto em pouco tempo. Espere um pouco.');
@@ -3853,7 +3853,7 @@ const MAX_SERVER_PATCHES = 120;
 // deixar o servidor sem nenhuma). Quem gerencia o servidor não tem essa parte: usa o limite inteiro.
 const MEMBER_SERVER_PATCHES = 20;
 const MEMBER_CUSTOM_STICKERS = 10;
-const serverArtRate = limiter(30, 60 * 60_000);
+const serverArtRate = limiter(30, 60 * 60_000, { name: 'server-art' });
 
 const serverPatchJson = (r: ServerPatchRow) => {
   let patch: Patch;
@@ -3993,7 +3993,7 @@ api.get('/channels/:id/stickers', (req, res) => {
   res.json(placedIn(channel.id));
 });
 
-const placeStickerRate = limiter(10, 60_000);
+const placeStickerRate = limiter(10, 60_000, { name: 'place-sticker' });
 
 api.post('/channels/:id/stickers', humansOnly, (req, res) => {
   const me = uid(res);

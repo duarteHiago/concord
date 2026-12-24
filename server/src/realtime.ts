@@ -12,6 +12,7 @@ import { recordingBlocked } from './kids.ts';
 import { registerStudy, setupStudy, studyLeaveServer } from './study.ts';
 import { registerBoards, setupBoards } from './studyBoard.ts';
 import { inPlaza, isPeeking, lobbyServerOf, plazaLeaveServer, plazaMembersChanged, registerPlaza, setupPlaza } from './plaza.ts';
+import { runAs, socketIp } from './requestContext.ts';
 
 export interface VoiceState {
   userId: string;
@@ -668,8 +669,11 @@ export function setupRealtime(httpServer: HttpServer) {
     if (socket.data.sessionId) socket.join(`session:${socket.data.sessionId}`);
     socket.onAny((event: string) => socketEvents.inc({ event: KNOWN_SOCKET_EVENTS.has(event) ? event : 'outro' }));
     // todo handler registrado abaixo passa a medir quanto segura o servidor (painel de gargalos)
+    // e roda como um pedido deste IP e desta conta (o registro de bloqueios dos limites sabe quem foi barrado)
+    const ip = socketIp(socket.handshake.address, socket.handshake.headers['x-forwarded-for']);
     const on = socket.on.bind(socket);
-    socket.on = ((event: string, fn: (...args: unknown[]) => void) => on(event, timedSocket(event, fn))) as typeof socket.on;
+    socket.on = ((event: string, fn: (...args: unknown[]) => void) =>
+      on(event, timedSocket(event, (...args: unknown[]) => runAs(ip, userId, () => fn(...args))))) as typeof socket.on;
 
     const servers = all<{ server_id: string }>('SELECT server_id FROM members WHERE user_id = ?', userId);
     for (const { server_id } of servers) {

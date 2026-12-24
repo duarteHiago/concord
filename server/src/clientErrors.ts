@@ -6,7 +6,7 @@ import { clientErrors } from './metrics.ts';
 import { limiter } from './recovery.ts';
 
 // por IP só para segurar um loop de erros; o IP não vai para o log
-const allow = limiter(20, 10 * 60_000);
+const allow = limiter(20, 10 * 60_000, { name: 'client-errors' });
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max).replace(/[\u0000-\u0008\u000b-\u001f]/g, '') : '');
 /** Campos de uma linha só: sem quebra, ninguém escreve uma linha falsa no log. */

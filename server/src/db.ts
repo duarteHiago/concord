@@ -861,6 +861,20 @@ db.exec(`
     at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events(bucket, key, at);
+  -- quem os limites barraram (ver blocks.ts): 7 dias, só para o comando concord da VPS
+  CREATE TABLE IF NOT EXISTS ip_blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL,
+    ip TEXT,
+    user_id TEXT,
+    count INTEGER NOT NULL DEFAULT 1,
+    first_at INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    until INTEGER NOT NULL,
+    released_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_ip_blocks_last ON ip_blocks(last_at);
 `);
 // sessões (aparelhos conectados, ver http.ts#signToken): apagar a linha derruba o token daquele aparelho na hora.
 // version = token_version do usuário quando a sessão nasceu (trocar a senha derruba todas)

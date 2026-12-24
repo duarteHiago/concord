@@ -22,7 +22,7 @@ import { clientIp, limiter } from './recovery.ts';
 const PAGE = 50;
 
 // a chave é uma só: o limite vale para ela inteira
-const allowCall = limiter(120, 60_000);
+const allowCall = limiter(120, 60_000, { name: 'service-api-call' });
 // chave errada: no máximo 10 por hora de cada rede (no banco, sobrevive a um reinício)
 const allowWrongKey = limiter(10, 3_600_000, 'service-api-wrong-key');
 

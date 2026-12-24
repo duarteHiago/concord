@@ -152,7 +152,7 @@ export function shelfChanged(channelId: string) {
   }
 }
 
-const createRate = limiter(30, 10 * 60_000);
+const createRate = limiter(30, 10 * 60_000, { name: 'board-create' });
 
 /** "21 dez", no horário de Brasília: o nome padrão diz de quando é a lousa (e não parece a lousa da sala toda). */
 function today() {
@@ -737,7 +737,7 @@ export function registerBoardRoutes(api: Router) {
 
   // imagem colada na lousa: o app manda os bytes com a chave que o Excalidraw deu ao arquivo
   const imageBody = express.raw({ type: () => true, limit: '9mb' });
-  const uploadRate = limiter(60, 60 * 60_000);
+  const uploadRate = limiter(60, 60 * 60_000, { name: 'board-upload' });
   api.post('/study/items/:itemId/files', imageBody, (req, res) => {
     const me = uid(res);
     const { item, channel, perms } = requireItem(req.params.itemId, me, P.USE_STUDY);
