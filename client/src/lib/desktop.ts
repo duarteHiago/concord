@@ -117,6 +117,8 @@ interface DesktopBridge {
   /** O mesmo, para qualquer login de fora (Google, Discord). Ausente nas versões do app de antes do Discord. */
   oauthAuth?(provider: 'google' | 'discord', link?: string): Promise<{ code: string; verifier: string } | null>;
   oauthAuthCancel?(): Promise<void>;
+  /** abre o Discord numa janela do app (trazer servidor, trazer cargos); devolve o endereço da volta ao Concord */
+  discordWindow?(url: string): Promise<string | null>;
 }
 
 export const desktop: DesktopBridge | undefined = (window as unknown as { concordDesktop?: DesktopBridge }).concordDesktop;

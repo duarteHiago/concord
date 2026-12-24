@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { api } from './api.ts';
+import { api, inviteLinkPreview } from './api.ts';
 import { scheduleBackups } from './backup.ts';
 import { config } from './config.ts';
 import { HttpError } from './http.ts';
@@ -95,6 +95,27 @@ if (existsSync(config.publicDir)) {
   for (const page of ['privacidade', 'termos', 'contribuir', 'instalar']) {
     app.get(`/${page}/`, (_req, res) => res.sendFile(join(config.publicDir, page, 'index.html')));
   }
+  // convite: a prévia do link mostra o servidor (nome, ícone) em vez da genérica do Concord
+  const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  let indexHtml: string | null = null;
+  app.get('/invite/:code', (req, res) => {
+    const meta = /^[\w-]{4,32}$/.test(req.params.code) ? inviteLinkPreview(req.params.code) : null;
+    if (!meta) return res.sendFile(join(config.publicDir, 'index.html'));
+    indexHtml ??= readFileSync(join(config.publicDir, 'index.html'), 'utf8');
+    let html = indexHtml
+      .replace(/(<meta property="og:title" content=")[^"]*/, `$1${esc(meta.title)}`)
+      .replace(/(<meta property="og:description" content=")[^"]*/, `$1${esc(meta.description)}`)
+      .replace(/(<meta property="og:url" content=")[^"]*/, `$1${esc(`${config.publicUrl}/invite/${req.params.code}`)}`);
+    if (meta.image) {
+      // ícone quadrado: cartão pequeno, com o ícone do lado
+      html = html
+        .replace(/(<meta property="og:image" content=")[^"]*/, `$1${esc(meta.image)}`)
+        .replace(/\s*<meta property="og:image:(width|height|alt)"[^>]*>/g, '')
+        .replace(/(<meta name="twitter:card" content=")[^"]*/, '$1summary');
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(html);
+  });
   // SPA: qualquer outra rota devolve o index.html
   app.get('/{*path}', (_req, res) => {
     res.sendFile(join(config.publicDir, 'index.html'));

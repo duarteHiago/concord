@@ -15,13 +15,14 @@ export const discordEnabled = () => !!(config.discord.clientId && config.discord
 export const redirectUri = () => `${config.publicUrl}/api/auth/discord/callback`;
 
 /** Começa o login: devolve o endereço do Discord para onde o navegador vai. */
-export function startUrl(opts: { mode: OAuthMode; userId?: string; desktop?: DesktopReturn }) {
+export function startUrl(opts: { mode: OAuthMode; userId?: string; desktop?: DesktopReturn; guildId?: string; serverId?: string }) {
   const state = newState({ provider: 'discord', ...opts });
   const q = new URLSearchParams({
     client_id: config.discord.clientId,
     redirect_uri: redirectUri(),
     response_type: 'code',
-    scope: 'identify',
+    // vindo do convite de um servidor trazido do Discord: também os cargos da pessoa naquele servidor
+    scope: opts.guildId ? 'identify guilds.members.read' : 'identify',
     state,
   });
   return `${AUTH_URL}?${q}`;
@@ -65,8 +66,16 @@ const fail = (msg: string) => {
   throw new Error(msg);
 };
 
+export interface GuildMember {
+  roles: string[];
+  nick: string | null;
+}
+
 /** Troca o código pelo token, lê a conta e devolve o id, o perfil e o pedido do início. */
-export async function finish(state: string, code: string): Promise<{ sub: string; profile: ExternalProfile; pending: Pending }> {
+export async function finish(
+  state: string,
+  code: string,
+): Promise<{ sub: string; profile: ExternalProfile; pending: Pending; member?: GuildMember | null }> {
   const pending = takeState('discord', state);
   if (!pending) fail('O login demorou demais ou já foi usado. Tente de novo.');
   const offline = () => fail('Não foi possível falar com o Discord agora. Tente de novo em instantes.');
@@ -92,9 +101,27 @@ export async function finish(state: string, code: string): Promise<{ sub: string
     }).catch(offline);
     const user = (await me!.json().catch(() => ({}))) as DiscordUser;
     if (!me!.ok || typeof user.id !== 'string' || !ID.test(user.id)) fail('Resposta do Discord inválida.');
-    return { sub: user.id!, profile: profileOf(user as DiscordUser & { id: string }), pending: pending! };
+    const member = pending!.guildId ? await readMember(access, pending!.guildId) : undefined;
+    return { sub: user.id!, profile: profileOf(user as DiscordUser & { id: string }), pending: pending!, member };
   } finally {
     revoke(access);
+  }
+}
+
+/** Os cargos da pessoa num servidor do Discord (null: não está nele; erro de rede: sem cargos, o login segue). */
+async function readMember(access: string, guildId: string): Promise<GuildMember | null> {
+  if (!ID.test(guildId)) return null;
+  try {
+    const res = await fetch(`${API_URL}/users/@me/guilds/${guildId}/member`, {
+      signal: AbortSignal.timeout(10_000),
+      headers: { Authorization: `Bearer ${access}` },
+    });
+    if (!res.ok) return null;
+    const m = (await res.json()) as { roles?: unknown; nick?: unknown };
+    const roles = Array.isArray(m.roles) ? m.roles.filter((r): r is string => typeof r === 'string' && ID.test(r)) : [];
+    return { roles, nick: typeof m.nick === 'string' ? m.nick : null };
+  } catch {
+    return null;
   }
 }
 

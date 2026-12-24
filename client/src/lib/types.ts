@@ -234,6 +234,8 @@ export interface ServerSummary {
   study?: boolean;
   /** público: aparece em "Descobrir" e qualquer um entra sem convite */
   public?: boolean;
+  /** trazido do Discord (quem chega entrando com o Discord recebe os cargos de lá) */
+  fromDiscord?: boolean;
   /** servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver server/src/kids.ts) */
   kids?: boolean;
   /** descrição curta (mostrada em "Descobrir") */
@@ -285,6 +287,8 @@ export interface Member extends User {
   nickname: string | null;
   joinedAt: number;
   roleIds: string[];
+  /** chegou do servidor do Discord de onde este foi trazido (selo "veio do Discord") */
+  fromDiscord?: boolean;
 }
 
 /** Nome exibido no servidor: apelido, se houver. */
@@ -456,6 +460,8 @@ export interface ServerDetail {
   plaza?: { count: number } | null;
   /** sala de estudo liberada aqui (dá para criar canais do tipo 'study') */
   study?: boolean;
+  /** servidor trazido do Discord e a pessoa ainda não trouxe os cargos de lá (faixa "Trazer meus cargos") */
+  discordClaim?: boolean;
   online: string[];
 }
 
@@ -611,6 +617,14 @@ export interface InvitePreview {
   server: ServerSummary;
   memberCount: number;
   alreadyMember: boolean;
+  /** servidor trazido do Discord: entrar com o Discord traz os cargos de lá */
+  discordRoles?: boolean;
+}
+
+/** Cargos que a pessoa trouxe do Discord ao entrar (os que mandam no servidor esperam o dono). */
+export interface CarriedRoles {
+  granted: string[];
+  pending: string[];
 }
 
 /** Post de um canal de fórum. Na lista vem `excerpt`; aberto, vem `content` e as respostas. */

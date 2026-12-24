@@ -5,6 +5,7 @@ import { memberColor, useActiveDetail, useApp } from '../store/app';
 import { profileTriggers } from '../store/popover';
 import { voiceChannelOf } from '../store/study';
 import { Avatar, Modal, VerifiedBadge, cx } from './ui';
+import { DiscordLogo } from './ExternalLogin';
 
 /** A lista de membros numa janela (o "N pessoas online" do topo, e telas onde o painel lateral não cabe). */
 export function MembersModal() {
@@ -135,6 +136,11 @@ function MemberRow({ detail, member, presence }: { detail: ServerDetail; member:
           {member.verified && <VerifiedBadge size={13} />}
           {member.bot && <span className="shrink-0 rounded bg-accent-2/20 px-1 text-[9px] leading-4 font-bold text-accent-2">BOT</span>}
           {detail.server.ownerId === member.id && <Crown size={13} className="shrink-0 text-warn" />}
+          {member.fromDiscord && (
+            <span title="Veio do Discord" className="shrink-0 text-[#8b93ff]">
+              <DiscordLogo color="currentColor" size={12} />
+            </span>
+          )}
         </div>
         {voice?.streaming ? (
           <div className="flex items-center gap-1 text-xs text-accent">

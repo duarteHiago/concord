@@ -49,4 +49,5 @@ contextBridge.exposeInMainWorld('concordDesktop', {
   googleAuthCancel: () => ipcRenderer.invoke('concord:google-auth-cancel'),
   oauthAuth: (provider, link) => ipcRenderer.invoke('concord:oauth-auth', provider, link),
   oauthAuthCancel: () => ipcRenderer.invoke('concord:oauth-auth-cancel'),
+  discordWindow: (url) => ipcRenderer.invoke('concord:discord-window', url),
 });

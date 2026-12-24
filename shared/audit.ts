@@ -19,6 +19,7 @@ export type AuditGroup = keyof typeof AUDIT_GROUPS;
 /** `verb` completa a frase "Fulano <verb> <alvo>". */
 export const AUDIT_ACTIONS = {
   server_update: { group: 'server', verb: 'atualizou o servidor' },
+  server_import: { group: 'server', verb: 'trouxe o servidor do Discord' },
   server_icon: { group: 'server', verb: 'trocou o ícone do servidor' },
   server_icon_remove: { group: 'server', verb: 'tirou o ícone do servidor' },
   trust_rules: { group: 'server', verb: 'mudou as exigências de segurança de' },

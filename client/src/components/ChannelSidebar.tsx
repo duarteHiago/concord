@@ -37,6 +37,7 @@ import { api } from '../lib/api';
 import { memberName, type Category, type Channel, type PresenceStatus, type ServerDetail, type VoiceState } from '../lib/types';
 import { STATUSES, STATUS_INFO, asStatus } from '../lib/status';
 import { HOME, memberColor, useActiveDetail, useApp } from '../store/app';
+import { DiscordClaimBanner } from './DiscordClaimBanner';
 import { effectiveLevel, isUnread, useUnreads } from '../store/unreads';
 import { DmSidebar } from './DirectMessages';
 import { armPopoverToggle, toggleOrOpenPopover } from '../store/popover';
@@ -69,6 +70,7 @@ export function ChannelSidebar() {
       ) : detail ? (
         <>
           <ServerHeader detail={detail} />
+          <DiscordClaimBanner detail={detail} />
           <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-3">
             {/* clipes do servidor (replay + feed), onde estão liberados: abre no meio, como um canal */}
             {detail.highlights && <ClipsRow serverId={detail.server.id} />}

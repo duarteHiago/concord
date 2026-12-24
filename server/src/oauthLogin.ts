@@ -33,6 +33,9 @@ export interface Pending {
   verifier?: string; // PKCE (Google)
   userId?: string; // conectar conta (mode = link)
   desktop?: DesktopReturn;
+  /** Discord a partir do convite de um servidor trazido do Discord: lê também os cargos da pessoa lá */
+  guildId?: string;
+  serverId?: string;
   at: number;
 }
 

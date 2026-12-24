@@ -1,9 +1,11 @@
 import { Link2, MessagesSquare, Sparkles, Users } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../../lib/api';
-import type { InvitePreview, ServerSummary } from '../../lib/types';
+import type { CarriedRoles, InvitePreview, ServerSummary } from '../../lib/types';
+import { announceCarried } from '../../lib/carriedRoles';
 import { useApp } from '../../store/app';
 import { Avatar, Button, Input, Modal, Spinner, cx } from '../ui';
+import { DiscordLogo, goDiscordWithRoles, useDiscordImportEnabled } from '../ExternalLogin';
 
 function extractCode(input: string) {
   const v = input.trim();
@@ -11,7 +13,7 @@ function extractCode(input: string) {
   return m ? m[1] : v;
 }
 
-export function AddServerModal({ initialTab = 'create', code }: { initialTab?: 'create' | 'join'; code?: string }) {
+export function AddServerModal({ initialTab = 'create', code, autoJoin }: { initialTab?: 'create' | 'join'; code?: string; autoJoin?: boolean }) {
   const close = useApp((s) => s.closeModal);
   const [tab, setTab] = useState(initialTab);
 
@@ -32,7 +34,7 @@ export function AddServerModal({ initialTab = 'create', code }: { initialTab?: '
           </button>
         ))}
       </div>
-      {tab === 'create' ? <CreateForm /> : <JoinForm initialCode={code} />}
+      {tab === 'create' ? <CreateForm /> : <JoinForm initialCode={code} autoJoin={autoJoin} />}
     </Modal>
   );
 }
@@ -64,6 +66,7 @@ function CreateForm() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <FromDiscord />
       <Input label="Nome do servidor" value={name} onChange={(e) => setName(e.target.value)} maxLength={50} autoFocus />
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Modelo">
         {(
@@ -121,7 +124,31 @@ function CreateForm() {
   );
 }
 
-function JoinForm({ initialCode }: { initialCode?: string }) {
+/** Atalho pro importador: só aparece com o bot de leitura configurado. */
+function FromDiscord() {
+  const on = useDiscordImportEnabled();
+  if (!on) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => useApp.setState({ modal: { type: 'discordImport' } })}
+      className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface-0 p-3 text-left transition-colors hover:bg-surface-3"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#5865F2]">
+        <DiscordLogo color="#fff" size={22} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">Trazer do Discord</span>
+        <span className="block text-xs text-fg-muted">Canais, cargos e emojis do seu servidor de lá, montados aqui.</span>
+      </span>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="text-fg-subtle" aria-hidden="true">
+        <path d="M9 5l7 7-7 7" />
+      </svg>
+    </button>
+  );
+}
+
+function JoinForm({ initialCode, autoJoin }: { initialCode?: string; autoJoin?: boolean }) {
   const [input, setInput] = useState(initialCode ?? '');
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [error, setError] = useState('');
@@ -138,11 +165,18 @@ function JoinForm({ initialCode }: { initialCode?: string }) {
     return () => clearTimeout(t);
   }, [input]);
 
-  async function join(e: FormEvent) {
-    e.preventDefault();
+  // voltou do Discord a partir deste convite: entra sozinho, com os cargos
+  useEffect(() => {
+    if (autoJoin && preview && !loading) void join();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoJoin, preview]);
+
+  async function join(e?: FormEvent) {
+    e?.preventDefault();
     setLoading(true);
     try {
-      const server = await api.post<ServerSummary>(`/invites/${encodeURIComponent(extractCode(input))}`);
+      const server = await api.post<ServerSummary & { carried?: CarriedRoles }>(`/invites/${encodeURIComponent(extractCode(input))}`);
+      announceCarried(server.carried);
       const st = useApp.getState();
       if (!st.servers.some((s) => s.id === server.id)) useApp.setState({ servers: [...st.servers, server] });
       st.openServer(server.id);
@@ -177,6 +211,19 @@ function JoinForm({ initialCode }: { initialCode?: string }) {
           </div>
         )
       )}
+      {preview?.discordRoles && !autoJoin ? (
+        <div className="rounded-xl border border-[#5865F2]/30 bg-[#5865F2]/8 p-3">
+          <div className="text-sm font-semibold">Esse servidor veio do Discord</div>
+          <p className="mt-0.5 text-xs text-fg-muted">Entre com o Discord e chegue com os mesmos cargos que você tem lá.</p>
+          <button
+            type="button"
+            onClick={() => void goDiscordWithRoles(extractCode(input)).catch((err: Error) => setError(err.message))}
+            className="mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#5865F2] font-display text-sm font-bold text-white transition-colors hover:bg-[#4752c4]"
+          >
+            <DiscordLogo color="#fff" /> Entrar com Discord e trazer meus cargos
+          </button>
+        </div>
+      ) : null}
       {error && <p className="text-sm text-red-300">{error}</p>}
       <Button type="submit" loading={loading} disabled={!preview} className="w-full">
         {preview?.alreadyMember ? 'Abrir servidor' : 'Entrar no servidor'}

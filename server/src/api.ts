@@ -63,7 +63,7 @@ import {
 import { HttpError, SESSION_DAYS, color, fail, hashBotToken, humansOnly, int, optStr, requireAuth, sessionToken, signToken, str, uid, verifyToken } from './http.ts';
 import { TrackSource, createPhoneCamToken, createVoiceToken, muteTracks, removeFromRoom } from './livekit.ts';
 import { phoneCamIdentity } from '../../shared/phoneCamera.ts';
-import { cleanFileName, removeUpload, saveAttachment, saveImage, saveSound } from './uploads.ts';
+import { cleanFileName, detectImage, removeUpload, saveAttachment, saveImage, saveSound } from './uploads.ts';
 import { allowAttempt, clientIp, limiter, loginWaitMinutes, normalize as normalizeCode, recordLoginFailure, rotateRecoveryCode } from './recovery.ts';
 import { isEmail, mailEnabled, maskEmail, sendEmailChanged, sendPasswordChanged, sendResetEmail, sendSignupCode, sendVerifyEmail } from './mail.ts';
 import { EMAIL_PROVIDER_NAMES, emailDomainAllowed, emailKey } from '../../shared/email.ts';
@@ -110,6 +110,8 @@ import { MIN_AGE, UNDERAGE_MESSAGE, ageBand, ageOn, parseBirthDate } from '../..
 import { STICKER_MESSAGE_TEXT, registerStickerPackRoutes, stickerMessageData } from './stickerPacks.ts';
 import { registerSupportRoutes, registerSupportWebhook, setSupportHooks, supportPublicConfig, supporterJson } from './support.ts';
 import * as discord from './discord.ts';
+import * as discordImport from './discordImport.ts';
+import * as discordRoles from './discordRoles.ts';
 import * as google from './google.ts';
 import * as oauth from './oauthLogin.ts';
 import * as twoFactor from './twoFactor.ts';
@@ -331,6 +333,8 @@ const serverJson = (s: ServerRow) => ({
   afkTimeout: s.afk_timeout ?? 15,
   // servidor baixinho: só adolescentes de 13 a 17, sem câmera (ver kids.ts)
   ...(s.kids ? { kids: true } : {}),
+  // trazido do Discord: os ajustes mostram os cargos que esperam o dono confirmar
+  ...(discordRoles.importInfo(s.id) ? { fromDiscord: true } : {}),
 });
 
 const roleJson = (r: RoleRow) => ({
@@ -425,6 +429,7 @@ api.get('/config', (_req, res) => {
     communityInvite: config.communityInvite || null,
     googleLogin: google.googleEnabled(),
     discordLogin: discord.discordEnabled(),
+    discordImport: discordImport.importEnabled(),
     emailRecovery: mailEnabled(),
     // cadastro com senha pede e-mail (com código) e, se configurado, o captcha da Cloudflare
     emailRequired: emailRequired(),
@@ -852,8 +857,35 @@ api.get('/invites/:code', (req, res) => {
   const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM members WHERE server_id = ?', server.id)!.n;
   const header = req.headers.authorization;
   const viewer = verifyToken(header?.startsWith('Bearer ') ? header.slice(7) : undefined);
-  res.json({ code: invite!.code, server: serverJson(server), memberCount: count, alreadyMember: !!viewer && isMember(server.id, viewer) });
+  res.json({
+    code: invite!.code,
+    server: serverJson(server),
+    memberCount: count,
+    alreadyMember: !!viewer && isMember(server.id, viewer),
+    // servidor trazido do Discord: quem entra com o Discord chega com os cargos de lá
+    discordRoles: !!discordRoles.importOfInvite(invite!.code),
+  });
 });
+
+/**
+ * Prévia do link do convite (Discord, WhatsApp, X...): os robôs não rodam o app, então o index.html sai com o nome,
+ * o ícone e uma frase do servidor no lugar da prévia genérica do Concord. Convite inválido: null (fica a genérica).
+ */
+export function inviteLinkPreview(code: string): { title: string; description: string; image: string | null } | null {
+  const invite = get<InviteRow>('SELECT * FROM invites WHERE code = ?', code);
+  if (!invite || !inviteValid(invite)) return null;
+  const server = getServer(invite.server_id);
+  if (server.kids) return null;
+  const count = get<{ n: number }>('SELECT COUNT(*) AS n FROM members WHERE server_id = ?', server.id)!.n;
+  const fromDiscord = !!discordRoles.importOfInvite(code);
+  return {
+    title: fromDiscord ? `${server.name} está no Concord` : `Entre em ${server.name} no Concord`,
+    description: fromDiscord
+      ? 'Entre com a sua conta do Discord e chegue com o mesmo cargo de lá. Voz, chat e transmissão de tela a 60 fps.'
+      : `${count} ${count === 1 ? 'membro' : 'membros'}. Voz, chat e transmissão de tela a 60 fps, de graça.`,
+    image: server.icon_url && config.publicUrl ? `${config.publicUrl}${server.icon_url}` : null,
+  };
+}
 
 // ---- Login com Google e com Discord ----
 // As rotas são as mesmas para os dois (/auth/google/... e /auth/discord/...): o que muda está em PROVIDERS.
@@ -866,8 +898,8 @@ interface ProviderInfo {
   /** coluna de users com o identificador da conta de fora */
   column: 'google_sub' | 'discord_id';
   enabled: () => boolean;
-  startUrl: (opts: { mode: oauth.OAuthMode; userId?: string; desktop?: oauth.DesktopReturn }) => string;
-  finish: (state: string, code: string) => Promise<{ sub: string; pending: oauth.Pending; profile?: oauth.ExternalProfile }>;
+  startUrl: (opts: { mode: oauth.OAuthMode; userId?: string; desktop?: oauth.DesktopReturn; guildId?: string; serverId?: string }) => string;
+  finish: (state: string, code: string) => Promise<{ sub: string; pending: oauth.Pending; profile?: oauth.ExternalProfile; member?: discord.GuildMember | null }>;
 }
 
 const PROVIDERS: Record<oauth.Provider, ProviderInfo> = {
@@ -978,7 +1010,13 @@ for (const id of Object.keys(PROVIDERS) as oauth.Provider[]) {
     if (typeof req.query.link === 'string') {
       userId = oauth.takeLinkTicket(id, req.query.link) ?? fail(400, 'O pedido para conectar a conta expirou. Tente de novo.');
     }
-    res.redirect(p.startUrl({ mode: userId ? 'link' : 'login', userId, desktop }));
+    // convite de um servidor trazido do Discord: o login também lê os cargos da pessoa lá (ver discordRoles.ts)
+    const imported =
+      id !== 'discord'
+        ? null
+        : (discordRoles.importOfInvite(req.query.invite) ??
+          (userId && isMember(String(req.query.server), userId) ? discordRoles.importOfServer(req.query.server) : null));
+    res.redirect(p.startUrl({ mode: userId ? 'link' : 'login', userId, desktop, guildId: imported?.guildId, serverId: imported?.serverId }));
   });
 
   api.get(`/auth/${id}/callback`, oauthLimit, async (req, res) => {
@@ -986,11 +1024,14 @@ for (const id of Object.keys(PROVIDERS) as oauth.Provider[]) {
     let sub: string;
     let pending: oauth.Pending;
     let profile: oauth.ExternalProfile | undefined;
+    let member: discord.GuildMember | null | undefined;
     try {
-      ({ sub, pending, profile } = await p.finish(String(req.query.state ?? ''), String(req.query.code ?? '')));
+      ({ sub, pending, profile, member } = await p.finish(String(req.query.state ?? ''), String(req.query.code ?? '')));
     } catch (err) {
       return deliverOAuth(id, res, { error: (err as Error).message });
     }
+    // os cargos ficam presos ao id do Discord: só a conta dona desse id recebe, quando entrar pelo convite
+    if (member && pending.serverId) discordRoles.stash(sub, pending.serverId, member);
     const owner = ownerOf(p, sub);
     if (pending.mode === 'link') {
       if (owner && owner.id !== pending.userId) {
@@ -1003,7 +1044,7 @@ for (const id of Object.keys(PROVIDERS) as oauth.Provider[]) {
       }
       const target = get<UserRow>('SELECT * FROM users WHERE id = ?', pending.userId!);
       if (!target) return deliverOAuth(id, res, { error: 'Conta não encontrada.' }, pending.desktop);
-      // já era dessa conta: nada a confirmar
+      // já era dessa conta (ex.: voltou só para trazer os cargos do Discord): nada a confirmar
       if (owner?.id === target.id) return deliverOAuth(id, res, { linked: true }, pending.desktop);
       // trocar de conta de fora sem desconectar antes não: senão a mesma conta do Discord passaria de uma conta do
       // Concord pra outra levando os cargos junto
@@ -1121,6 +1162,19 @@ for (const id of Object.keys(PROVIDERS) as oauth.Provider[]) {
 api.post('/auth/handoff', oauthLimit, (req, res) => {
   const result = oauth.takeHandoff(req.body?.code, req.body?.verifier) ?? fail(400, 'Esse login expirou. Tente entrar de novo.');
   res.json(result);
+});
+
+// ---- Trazer um servidor do Discord: a volta da autorização do bot (sem o token do Concord; ver discordImport.ts) ----
+// A prévia só vale para a conta que começou E só chega ao navegador que autorizou: quem mandar o próprio link
+// de autorização pra outra pessoa não fica sabendo o id da prévia.
+api.get('/discord/import/callback', oauthLimit, async (req, res) => {
+  const back = (key: string, value: string) => res.redirect(`${config.publicUrl}/#${key}=${encodeURIComponent(value)}`);
+  if (typeof req.query.error === 'string') return back('discord-import-error', 'A autorização no Discord foi cancelada.');
+  try {
+    back('discord-import', await discordImport.finishImport(String(req.query.state ?? ''), String(req.query.code ?? '')));
+  } catch (e) {
+    back('discord-import-error', e instanceof Error ? e.message : 'Não deu para ler o servidor do Discord.');
+  }
 });
 
 // ---- Patches de presente (link de resgate) ----
@@ -1711,6 +1765,217 @@ api.post('/servers', humansOnly, (req, res) => {
   res.json(serverJson(server));
 });
 
+// ---- Trazer do Discord (ver discordImport.ts): começar, ver a prévia, montar ----
+
+function requireCanCreateServer(me: string) {
+  const owned = get<{ n: number }>('SELECT COUNT(*) AS n FROM servers WHERE owner_id = ?', me)!.n;
+  if (owned >= MAX_OWNED_SERVERS) fail(400, `Você já é dono de ${MAX_OWNED_SERVERS} servidores. Apague algum antes de criar outro.`);
+}
+
+api.post('/discord/import/start', humansOnly, (_req, res) => {
+  if (!discordImport.importEnabled()) fail(404, 'Trazer do Discord não está ligado nesta instalação.');
+  requireCanCreateServer(uid(res));
+  res.json({ url: discordImport.startUrl(uid(res)) });
+});
+
+api.get('/discord/import/:id', (req, res) => {
+  const plan = discordImport.peekPlan(req.params.id, uid(res)) ?? fail(404, 'Essa prévia expirou. Comece de novo pelo Discord.');
+  const { iconUrl: _url, icon, ...rest } = plan;
+  // o ícone vai junto, como data: (o navegador não fala com o Discord)
+  const iconData = icon ? `data:image/${(detectImage(icon) ?? 'png').replace('jpg', 'jpeg')};base64,${icon.toString('base64')}` : null;
+  // esse servidor do Discord já foi trazido? (evita duas cópias do mesmo servidor)
+  const me = uid(res);
+  const existing = discordRoles.earlierImports(plan.guildId).map((e) => {
+    const mine = e.owner_id === me;
+    const member = mine || isMember(e.server_id, me);
+    // o nome da cópia só aparece pra quem está nela (pode ser um servidor fechado)
+    return { serverId: e.server_id, name: member ? e.name : null, mine, member, ownerUsername: e.owner_username, byGuildOwner: !!e.by_guild_owner, at: e.created_at };
+  });
+  const { authorizerId: _a, guildOwnerId: _o, ...shown } = rest;
+  res.json({
+    ...shown,
+    iconData,
+    existing,
+    // a cópia do dono do servidor no Discord é a oficial: quem não é o dono não monta outra
+    blocked: !plan.byOwner && existing.some((e) => e.byGuildOwner && !e.mine),
+    roles: plan.roles.map((r) => ({ ...r, risky: (r.permissions & RISKY_PERMS) !== 0 })),
+  });
+});
+
+/** O bot posta o aviso com o convite num canal do Discord e sai de lá. */
+api.post('/discord/import/announce/:id', humansOnly, async (req, res) => {
+  const channel = await discordImport.announce(req.params.id, uid(res), {
+    channelId: req.body?.channelId,
+    everyone: req.body?.everyone,
+    note: req.body?.note,
+  }).catch((e: Error) => fail(400, e.message));
+  res.json({ channel });
+});
+
+/** O dono pulou o aviso: o bot sai do servidor do Discord na hora. */
+api.post('/discord/import/announce/:id/skip', (req, res) => {
+  discordImport.skipAnnounce(req.params.id, uid(res));
+  res.json({ ok: true });
+});
+
+/** Cargos que mandam no servidor: a prévia avisa (e, quando os cargos vierem na chegada, não vêm sozinhos). */
+const { RISKY_PERMS } = discordRoles;
+
+const idList = (v: unknown) => new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 1000) : []);
+
+api.post('/discord/import/:id', humansOnly, async (req, res) => {
+  const me = uid(res);
+  const peek = discordImport.peekPlan(req.params.id, me) ?? fail(404, 'Essa prévia expirou. Comece de novo pelo Discord.');
+  // o dono do servidor no Discord já trouxe: essa é a cópia oficial, quem não é o dono não monta outra
+  if (!peek.byOwner) {
+    const official = discordRoles.earlierImports(peek.guildId).find((e) => e.by_guild_owner && e.owner_id !== me);
+    if (official) fail(409, `O dono desse servidor no Discord já trouxe ele pro Concord. Peça o convite a @${official.owner_username}.`);
+  }
+  requireCanCreateServer(me);
+  if (!serverCreateRate(me)) fail(429, 'Você já criou servidores agora há pouco. Espere um pouco.');
+  const plan = discordImport.takePlan(req.params.id, me) ?? fail(404, 'Essa prévia expirou. Comece de novo pelo Discord.');
+
+  // o que a pessoa desmarcou na prévia ("none" = canais fora de categoria)
+  const skipCats = idList(req.body?.skipCategories);
+  const skipRoles = idList(req.body?.skipRoles);
+  const withEmojis = req.body?.emojis !== false;
+  const roles = plan.roles.filter((r) => !skipRoles.has(r.id));
+  const categories = plan.categories.filter((c) => !skipCats.has(c.id));
+  const channels = plan.channels.filter((c) => !skipCats.has(c.categoryId ?? 'none'));
+
+  const serverId = randomUUID();
+  // ícone e emojis: baixados antes da transação (a transação não espera rede)
+  const saved: string[] = [];
+  let iconUrl: string | null = null;
+  const iconBuf = plan.icon ?? null;
+  if (iconBuf) {
+    try {
+      iconUrl = saveImage('icons', serverId, iconBuf);
+      saved.push(iconUrl);
+    } catch {
+      // formato que não aceitamos: fica com a cor
+    }
+  }
+  const stickers: { name: string; url: string }[] = [];
+  if (withEmojis) {
+    for (const e of plan.emojis) {
+      const buf = await discordImport.downloadImage(discordImport.emojiUrl(e));
+      if (!buf) continue;
+      try {
+        const url = saveImage('stickers', serverId, buf);
+        saved.push(url);
+        stickers.push({ name: e.name, url });
+      } catch {
+        // pula
+      }
+    }
+  }
+
+  const server: ServerRow = {
+    id: serverId,
+    name: plan.name,
+    owner_id: me,
+    kids: 0,
+    icon_color: pickColor(),
+    icon_url: iconUrl,
+    verified: 0,
+    public: 0,
+    description: plan.description,
+    afk_channel_id: null,
+    afk_timeout: plan.afkMinutes ?? 15,
+    created_at: now(),
+  };
+  const roleIds = new Map<string, string>(); // snowflake do Discord → cargo do Concord
+  const channelIds = new Map<string, string>();
+  const inviteCode = randomBytes(6).toString('base64url');
+  try {
+    tx(() => {
+      run(
+        'INSERT INTO servers (id, name, owner_id, icon_color, icon_url, kids, description, afk_timeout, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)',
+        server.id, server.name, me, server.icon_color, iconUrl, server.description, server.afk_timeout, server.created_at,
+      );
+      const insRole = 'INSERT INTO roles (id, server_id, name, color, permissions, position, is_default, hoist) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
+      const everyone = randomUUID();
+      roleIds.set(plan.guildId, everyone);
+      run(insRole, everyone, server.id, '@everyone', null, plan.everyone, 0, 1, 0);
+      roles.forEach((r, i) => {
+        const id = randomUUID();
+        roleIds.set(r.id, id);
+        // gravar a sala é sensível: ninguém recebe na importação (o dono liga depois, se quiser)
+        run(insRole, id, server.id, r.name, r.color, r.permissions & ~P.RECORD_CALLS, i + 1, 0, r.hoist ? 1 : 0);
+      });
+      run('INSERT INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)', server.id, me, now());
+      const catIds = new Map<string, string>();
+      categories.forEach((c, i) => {
+        const id = randomUUID();
+        catIds.set(c.id, id);
+        run('INSERT INTO channel_categories (id, server_id, name, position) VALUES (?, ?, ?, ?)', id, server.id, c.name, i);
+      });
+      const nextPos = new Map<string, number>();
+      for (const c of channels) {
+        const cat = c.categoryId ? catIds.get(c.categoryId) ?? null : null;
+        const key = `${c.type}|${cat}`;
+        const pos = nextPos.get(key) ?? 0;
+        nextPos.set(key, pos + 1);
+        const id = randomUUID();
+        channelIds.set(c.id, id);
+        run(
+          'INSERT INTO channels (id, server_id, name, type, topic, position, category_id, stage, user_limit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          id, server.id, normalizeChannelName(c.name, c.type), c.type, c.topic, pos, cat, c.stage ? 1 : 0, c.userLimit,
+        );
+        for (const o of c.overwrites) {
+          const role = roleIds.get(o.roleId);
+          if (role) run('INSERT INTO channel_overwrites (channel_id, role_id, allow, deny) VALUES (?, ?, ?, ?)', id, role, o.allow & ~P.RECORD_CALLS, o.deny);
+        }
+      }
+      const afk = plan.afkChannelId ? channelIds.get(plan.afkChannelId) : undefined;
+      if (afk) run('UPDATE servers SET afk_channel_id = ? WHERE id = ?', afk, server.id);
+      for (const st of stickers) {
+        run('INSERT INTO custom_stickers (id, server_id, name, url, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', randomUUID(), server.id, st.name, st.url, me, now());
+      }
+      // cargos na chegada: o mapa do Discord pra cá (cargo que manda no servidor espera o dono confirmar)
+      run(
+        'INSERT INTO discord_imports (server_id, guild_id, imported_by, created_at, roles_until, member_count, guild_owner_id, by_guild_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        server.id, plan.guildId, me, now(), now() + discordRoles.ROLES_DAYS * 24 * 3600_000, plan.memberCount || null, plan.guildOwnerId, plan.byOwner ? 1 : 0,
+      );
+      discordRoles.recordArrival(server.id, me, plan.authorizerId);
+      for (const r of roles) {
+        run(
+          'INSERT INTO discord_role_map (server_id, discord_role_id, role_id, auto) VALUES (?, ?, ?, ?)',
+          server.id, r.id, roleIds.get(r.id)!, r.permissions & RISKY_PERMS ? 0 : 1,
+        );
+      }
+      // convite pra colar no Discord: vale enquanto os cargos voltam (o aviso lá não fica com o link morto)
+      run(
+        'INSERT INTO invites (code, server_id, creator_id, uses, max_uses, expires_at, created_at) VALUES (?, ?, ?, 0, 0, ?, ?)',
+        inviteCode, server.id, me, now() + discordRoles.ROLES_DAYS * 24 * 3600_000, now(),
+      );
+    });
+  } catch (e) {
+    for (const url of saved) removeUpload(url);
+    throw e;
+  }
+  audit(server.id, me, 'server_import', {
+    target: { type: 'server', id: server.id, name: server.name },
+    changes: [
+      ...change('Cargos', null, String(roles.length)),
+      ...change('Categorias', null, String(categories.length)),
+      ...change('Canais', null, String(channels.length)),
+      ...change('Stickers', null, String(stickers.length)),
+    ],
+  });
+  joinServerRoom(me, server.id);
+  res.json({
+    server: serverJson(getServer(server.id)),
+    invite: inviteCode,
+    // "Avisar no Discord": o bot ainda está lá, esperando o dono decidir se posta o convite
+    announce: plan.announceChannels.length
+      ? { id: discordImport.newAnnounce(me, plan, `${config.publicUrl}/invite/${inviteCode}`), channels: plan.announceChannels }
+      : null,
+    counts: { roles: roles.length, categories: categories.length, channels: channels.length, stickers: stickers.length },
+  });
+});
+
 api.get('/servers/:id', (req, res) => {
   const me = uid(res);
   const server = requireMember(req.params.id, me);
@@ -1751,7 +2016,11 @@ api.get('/servers/:id', (req, res) => {
   const links = all<{ user_id: string; role_id: string }>('SELECT user_id, role_id FROM member_roles WHERE server_id = ?', server.id);
   // foto escolhida pelo Mecenas: só aparece nos servidores do contrato (ver contracts.ts#contractAvatarsIn)
   const contractAvatars = contractAvatarsIn(server.id);
+  // servidor trazido do Discord: quem era de lá ganha o selo "veio do Discord"
+  const discordInfo = discordRoles.importInfo(server.id);
+  const arrived = discordInfo ? discordRoles.arrivedIds(server.id) : null;
   const members = memberRows.map((u) => ({
+    ...(arrived?.has(u.id) ? { fromDiscord: true } : {}),
     ...userJson(contractAvatars.has(u.id) ? { ...u, avatar_url: contractAvatars.get(u.id)! } : u),
     nickname: u.nickname,
     joinedAt: u.joined_at,
@@ -1766,6 +2035,8 @@ api.get('/servers/:id', (req, res) => {
     categories,
     channels,
     members,
+    // faixa "Você tinha cargos no Discord?": servidor trazido, ainda devolvendo cargos, e a pessoa não trouxe os dela
+    ...(discordInfo && discordInfo.roles_until > Date.now() && !arrived!.has(me) ? { discordClaim: true } : {}),
     voiceStates: voiceStatesFor(server.id),
     jams: jamsFor(server.id),
     // gravar a sala: liberado neste servidor? (ver config.recordingServers)
@@ -2629,7 +2900,97 @@ api.post('/invites/:code', humansOnly, (req, res) => {
     serverChanged(server.id);
     if (server.kids) notifyGuardianJoin(me, server.name);
   }
-  res.json(serverJson(server));
+  // cargos que a pessoa trouxe do Discord (se entrou com o Discord pelo convite de um servidor trazido de lá)
+  const carried = deliverCarried(server, me);
+  res.json({ ...serverJson(server), ...(typeof carried === 'object' ? { carried } : {}) });
+});
+
+/**
+ * Dá os cargos que a pessoa trouxe do Discord (guardados no login). Cargo que manda no servidor vira pedido, e o
+ * dono fica sabendo na hora.
+ */
+function deliverCarried(server: ServerRow, me: string) {
+  const carried = discordRoles.applyCarried(server.id, me);
+  if (typeof carried === 'string') return carried;
+  // o apelido de lá: só se a pessoa pode ter apelido aqui e ele passa pelas regras do servidor
+  if (carried.nick) {
+    const perms = serverPermissions(server.id, me);
+    let ok = has(perms, P.CHANGE_NICKNAME) || has(perms, P.MANAGE_NICKNAMES);
+    try {
+      requireKidsText(server.id, carried.nick);
+    } catch {
+      ok = false;
+    }
+    if (ok) run("UPDATE members SET nickname = ? WHERE server_id = ? AND user_id = ? AND (nickname IS NULL OR nickname = '')", carried.nick, server.id, me);
+  }
+  if (carried.granted.length) audit(server.id, me, 'member_roles', { target: userTarget(me), changes: listChange('Cargos (do Discord)', carried.granted, []) });
+  serverChanged(server.id);
+  const who = get<UserRow>('SELECT * FROM users WHERE id = ?', me)!;
+  if (carried.pending.length && server.owner_id !== me) {
+    emitToUser(server.owner_id, 'discord:role-request', {
+      serverId: server.id,
+      serverName: server.name,
+      displayName: who.display_name,
+      roles: carried.pending,
+    });
+  }
+  // o dono do servidor no Discord chegou numa cópia que outra pessoa trouxe: quem cuida daqui fica sabendo
+  if (carried.guildOwner && server.owner_id !== me) {
+    emitToUser(server.owner_id, 'discord:guild-owner', { serverId: server.id, serverName: server.name, displayName: who.display_name });
+  }
+  const { granted, pending } = carried;
+  return { granted, pending };
+}
+
+/** Quem já é membro traz os cargos do Discord depois (voltou do login com o Discord por /auth/discord/start?server=). */
+api.post('/servers/:id/discord-roles/claim', humansOnly, (req, res) => {
+  const me = uid(res);
+  const server = get<ServerRow>('SELECT * FROM servers WHERE id = ?', req.params.id) ?? fail(404, 'Servidor não encontrado');
+  if (!isMember(server.id, me)) fail(403, 'Você não está nesse servidor.');
+  const carried = deliverCarried(server, me);
+  if (carried === 'already') fail(400, 'Você já trouxe seus cargos do Discord pra este servidor.');
+  if (carried === 'used') fail(400, 'Essa conta do Discord já trouxe cargos pra este servidor, em outra conta do Concord.');
+  if (carried === 'none') fail(400, 'Não achamos você nesse servidor do Discord. Entre com a conta do Discord que estava lá.');
+  res.json({ carried });
+});
+
+/** Pedidos de cargo que esperam o dono: quem chegou do Discord com um cargo que manda no servidor. */
+api.get('/servers/:id/discord-roles', (req, res) => {
+  const server = requireServerPerm(req.params.id, uid(res), P.MANAGE_ROLES);
+  const info = discordRoles.importInfo(server.id);
+  if (!info) return res.json(null);
+  const came = discordRoles.arrivals(server.id);
+  res.json({
+    rolesUntil: info.roles_until,
+    memberCount: info.member_count,
+    arrived: came.length,
+    arrivals: came.slice(0, 12).map((a) => ({ userId: a.user_id, displayName: a.display_name, avatarUrl: a.avatar_url, avatarColor: a.avatar_color, at: a.at })),
+    requests: discordRoles.listRequests(server.id).map((q) => ({
+      userId: q.user_id,
+      displayName: q.display_name,
+      username: q.username,
+      avatarUrl: q.avatar_url,
+      avatarColor: q.avatar_color,
+      roleId: q.role_id,
+      roleName: q.role_name,
+      roleColor: q.color,
+      at: q.created_at,
+    })),
+  });
+});
+
+api.post('/servers/:id/discord-roles/:userId/:roleId', (req, res) => {
+  const me = uid(res);
+  const server = requireServerPerm(req.params.id, me, P.MANAGE_ROLES);
+  const role = get<RoleRow>('SELECT * FROM roles WHERE id = ? AND server_id = ?', req.params.roleId, server.id) ?? fail(404, 'Cargo não encontrado');
+  const give = req.body?.give === true;
+  if (give && server.owner_id !== me && role.position >= highestPosition(server.id, me)) fail(403, 'Esse cargo é igual ou mais alto que o seu.');
+  if (!discordRoles.answerRequest(server.id, req.params.userId, role.id, give)) fail(404, 'Esse pedido já foi respondido.');
+  if (give) {
+    audit(server.id, me, 'member_roles', { target: userTarget(req.params.userId), changes: listChange('Cargos (do Discord)', [role.name], []) });
+    serverChanged(server.id);
+  }
+  res.json({ ok: true });
 });
 
 // ============================================================ Servidores públicos ("Descobrir")
