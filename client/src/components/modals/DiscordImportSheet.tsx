@@ -148,14 +148,7 @@ function GuildIcon({ plan, size }: { plan: Plan; size: 'sm' | 'lg' }) {
   );
 }
 
-const ConcordTile = () => (
-  <span className="relative grid h-14 w-14 place-items-center rounded-2xl bg-accent">
-    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
-      <path fill="#fff" d="M4 7.5A3.5 3.5 0 0 1 7.5 4h9A3.5 3.5 0 0 1 20 7.5v6a3.5 3.5 0 0 1-3.5 3.5H11l-4.2 3.2c-.5.4-1.3 0-1.3-.6V17A3.5 3.5 0 0 1 4 13.5z" />
-    </svg>
-    <span className="absolute top-[9px] right-[9px] h-2.5 w-2.5 rounded-full border-2 border-accent bg-accent-2" />
-  </span>
-);
+const ConcordTile = () => <img src="/brand/concord-simbolo.svg" alt="Concord" className="h-14 w-14" draggable={false} />;
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: () => void; label: string }) {
   return (
