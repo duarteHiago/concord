@@ -13,11 +13,14 @@ import { mcpRoutes } from './mcp.ts';
 import { oauthPublicRoutes } from './oauth.ts';
 import { securityHeaders } from './security.ts';
 import { requireFileSignature } from './fileLinks.ts';
+import { requestContext } from './requestContext.ts';
 
 const app = express();
 app.disable('x-powered-by');
 // só o proxy da própria máquina (Caddy) diz o IP de quem chamou: um X-Forwarded-For vindo de fora não vale
 app.set('trust proxy', 'loopback');
+// IP e conta de quem chama, para o registro de bloqueios dos limites (blocks.ts)
+app.use(requestContext);
 app.use(httpMetrics);
 app.use(securityHeaders());
 if (config.staging) {

@@ -157,8 +157,8 @@ const mineJson = (f: FeedbackRow) => ({
 });
 
 // mandar feedback é raro; mais que isso por hora é engano ou abuso
-const allowSend = limiter(6, 3_600_000);
-const allowImages = limiter(20, 3_600_000);
+const allowSend = limiter(6, 3_600_000, { name: 'feedback' });
+const allowImages = limiter(20, 3_600_000, { name: 'feedback-images' });
 
 export function registerFeedbackRoutes(api: Router) {
   api.post('/feedback', humansOnly, (req, res) => {

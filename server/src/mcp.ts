@@ -181,9 +181,9 @@ function handle(msg: Rpc, caller: McpCaller): object | null {
 }
 
 // por acesso aprovado: um agente em loop não derruba o servidor
-const allowCall = limiter(120, 60_000);
+const allowCall = limiter(120, 60_000, { name: 'mcp-call' });
 // por rede, antes de conferir o token: pedido com token falso também conta
-const allowNetwork = limiter(300, 60_000);
+const allowNetwork = limiter(300, 60_000, { name: 'mcp-network' });
 
 /** O navegador só pode chamar daqui mesmo ou do claude.ai (proteção contra DNS rebinding); servidor não manda Origin. */
 function originOk(req: Request) {

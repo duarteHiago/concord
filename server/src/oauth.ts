@@ -128,7 +128,7 @@ export function verifyAccessToken(header: string | undefined): McpCaller | null 
 }
 
 const allowRegister = limiter(20, 3_600_000, 'oauth-register');
-const allowToken = limiter(60, 60_000);
+const allowToken = limiter(60, 60_000, { name: 'oauth-token' });
 
 /** Erro no formato do OAuth (RFC 6749, 5.2). */
 const oauthError = (res: Response, status: number, error: string, description: string) =>
@@ -281,7 +281,7 @@ export function registerOAuthAppRoutes(api: Router) {
 }
 
 /** Para o portal (depois do requireAdmin): os acessos aprovados, e revogar. */
-const allowAdmin = limiter(60, 60_000);
+const allowAdmin = limiter(60, 60_000, { name: 'oauth-admin' });
 
 export function registerOAuthAdminRoutes(api: Router) {
   api.get('/admin/oauth/grants', (_req, res) => {

@@ -369,6 +369,35 @@ if [ "${MONITORING:-on}" != "off" ]; then
   sed "s|__DOMAIN__|${DOMAIN}|g" deploy/monitoring/prometheus.yml.tmpl > deploy/monitoring/prometheus.yml
   COMPOSE+=(-f docker-compose.monitoring.yml)
 fi
+# os arquivos do compose desta instalação, para o comando concord (e quem reiniciar à mão) usar os mesmos:
+# um "docker compose up -d" sem o arquivo do túnel recria o Caddy errado e o site cai com 502
+printf '%s\n' "${COMPOSE[@]:2}" > .compose-files
+
+# ---- console da VPS (comando concord, deploy/concord.py) e fail2ban no SSH. No Concord de testes (VPS
+# compartilhada com outras coisas) não: lá a máquina não é só nossa.
+if [ "${STAGING:-false}" != "true" ]; then
+  if ! command -v fail2ban-client >/dev/null 2>&1; then
+    echo ">> Instalando o fail2ban (bane por 1 h quem erra a senha do SSH 5 vezes)..."
+    { apt-get update -qq && apt-get install -y -qq fail2ban >/dev/null; } || echo "!! O fail2ban não instalou; seguindo sem ele." >&2
+  fi
+  if command -v fail2ban-client >/dev/null 2>&1; then
+    mkdir -p /etc/fail2ban/jail.d
+    cat > /etc/fail2ban/jail.d/concord.local <<'JAIL'
+[sshd]
+enabled = true
+backend = systemd
+maxretry = 5
+findtime = 10m
+bantime = 1h
+ignoreip = 127.0.0.1/8 ::1
+JAIL
+    systemctl enable fail2ban >/dev/null 2>&1 || true
+    systemctl restart fail2ban >/dev/null 2>&1 || echo "!! O fail2ban não subiu: veja journalctl -u fail2ban" >&2
+  fi
+  command -v python3 >/dev/null 2>&1 || apt-get install -y -qq python3-minimal >/dev/null || true
+  chmod +x deploy/concord.py
+  ln -sf "$(pwd)/deploy/concord.py" /usr/local/bin/concord
+fi
 
 mkdir -p data
 # O app roda como o usuário "node" (uid 1000, ver Dockerfile): os dados precisam ser dele. Para o app antes de

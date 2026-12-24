@@ -17,6 +17,7 @@ import { config } from './config.ts';
 import { all, get, run, tx, type ChannelRow, type MessageRow, type UserRow } from './db.ts';
 import { setStatus, threadRoot } from './threads.ts';
 import { fail, humansOnly, optStr, str, uid } from './http.ts';
+import { limitKeyHash, noteBlock, registerLimit } from './blocks.ts';
 import { clientIp, limiter } from './recovery.ts';
 import { removeUpload, saveImage } from './uploads.ts';
 import { audit, change, userName } from './audit.ts';
@@ -240,12 +241,16 @@ async function readBody(req: Request): Promise<{ body: Record<string, unknown>; 
 // token errado: depois de muitas tentativas do mesmo endereço, ele espera (ninguém adivinha 256 bits, mas não
 // deixamos tentar à vontade). Token CERTO passa mesmo com o IP bloqueado: senão alguém na mesma saída de rede
 // (Grafana Cloud, um NAT de empresa) derrubaria os alertas de todo mundo de lá errando de propósito.
-const badTokens = limiter(30, 10 * 60_000);
+const badTokens = limiter(30, 10 * 60_000, { name: 'webhook-bad-token' });
 const blockedIps = new Map<string, number>();
+// liberar no comando concord (blocks.ts) também tira o endereço desta espera
+registerLimit('webhook-bad-token', (hash) => {
+  for (const ip of blockedIps.keys()) if (limitKeyHash('webhook-bad-token', ip) === hash) blockedIps.delete(ip);
+});
 // por webhook: 30 mensagens por minuto (o mesmo do Discord), para um alerta em loop não afogar o canal
-const perWebhook = limiter(30, 60_000);
+const perWebhook = limiter(30, 60_000, { name: 'webhook-rate' });
 // e 60 arquivos por hora: sem isso, quem tem o endereço encheria o disco (30/min x 25 MB)
-const filesPerWebhook = limiter(60, 60 * 60_000);
+const filesPerWebhook = limiter(60, 60 * 60_000, { name: 'webhook-files' });
 
 function findWebhook(req: Request<{ id: string; token: string }>): WebhookRow {
   const hook = get<WebhookRow>('SELECT * FROM webhooks WHERE id = ?', String(req.params.id).slice(0, 64));
@@ -255,7 +260,11 @@ function findWebhook(req: Request<{ id: string; token: string }>): WebhookRow {
   const ip = clientIp(req);
   if (ip) {
     const now = Date.now();
-    if ((blockedIps.get(ip) ?? 0) > now) fail(429, 'Muitas tentativas com token inválido. Espere alguns minutos.');
+    const until = blockedIps.get(ip) ?? 0;
+    if (until > now) {
+      noteBlock('webhook-bad-token', ip, until);
+      fail(429, 'Muitas tentativas com token inválido. Espere alguns minutos.');
+    }
     if (!badTokens(ip)) {
       for (const [k, until] of blockedIps) if (until <= now) blockedIps.delete(k);
       blockedIps.set(ip, now + 10 * 60_000);
@@ -365,7 +374,7 @@ const AVATAR_COLORS = ['#5865f2', '#3ba55c', '#faa61a', '#ed4245', '#eb459e', '#
 const avatarBody = express.raw({ type: () => true, limit: '9mb' });
 
 // criar/apagar em sequência deixaria contas escondidas acumulando: um teto por pessoa
-const createsPerUser = limiter(20, 60 * 60_000);
+const createsPerUser = limiter(20, 60 * 60_000, { name: 'webhook-create' });
 
 export function registerWebhookRoutes(api: Router) {
   api.get('/channels/:id/webhooks', humansOnly, (req, res) => {

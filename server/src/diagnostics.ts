@@ -59,7 +59,7 @@ const time = (v: unknown) => {
 };
 
 // gravar e mandar leva minutos; mais que isso por hora é engano ou abuso
-const allowSend = limiter(6, 3_600_000);
+const allowSend = limiter(6, 3_600_000, { name: 'diagnostics' });
 
 export function registerDiagnosticRoutes(api: Router) {
   api.post('/diagnostics', humansOnly, express.raw({ type: () => true, limit: MAX_COMPRESSED }), (req, res) => {

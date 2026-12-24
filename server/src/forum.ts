@@ -27,9 +27,9 @@ const TAG_IDS: readonly string[] = FORUM_TAGS.map((t) => t.id);
 const STATUS_IDS: readonly string[] = FORUM_STATUSES.map((s) => s.id);
 const now = () => Date.now();
 // Ritmo por pessoa, como o do chat: cada post, resposta e voto avisa o canal inteiro.
-const postRate = limiter(10, 10 * 60_000);
-const replyRate = limiter(20, 5 * 60_000);
-const voteRate = limiter(60, 60_000);
+const postRate = limiter(10, 10 * 60_000, { name: 'forum-post' });
+const replyRate = limiter(20, 5 * 60_000, { name: 'forum-reply' });
+const voteRate = limiter(60, 60_000, { name: 'forum-vote' });
 
 function requireForum(channelId: string, userId: string, flag: number): ChannelRow {
   const channel = requireChannelPerm(channelId, userId, flag);

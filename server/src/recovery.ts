@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { config } from './config.ts';
+import { limitKeyHash, noteBlock, registerLimit } from './blocks.ts';
 import { all, run } from './db.ts';
 import { networkOf } from './net.ts';
 
@@ -35,7 +36,8 @@ export function temporaryPassword(): string {
  * seu `bucket`; a chave vai com hash (com o segredo do servidor, como a rede em networkKey).
  */
 function storedHits(bucket: string, windowMs: number) {
-  const keyOf = (key: string) => createHash('sha256').update(`${config.jwtSecret}|${bucket}|${key}`).digest('base64url').slice(0, 22);
+  const keyOf = (key: string) => limitKeyHash(bucket, key);
+  registerLimit(bucket, (hash) => run('DELETE FROM rate_events WHERE bucket = ? AND key = ?', bucket, hash));
   setInterval(() => run('DELETE FROM rate_events WHERE bucket = ? AND at < ?', bucket, Date.now() - windowMs), Math.min(windowMs, 10 * 60_000)).unref();
   return {
     /** horários dos eventos ainda dentro da janela, do mais antigo ao mais novo */
@@ -57,29 +59,45 @@ export function quota(max: number, windowMs: number, stored: string) {
   };
 }
 
-/**
- * No máximo `max` usos de cada chave por janela. Sem `stored`, fica em memória (limites de ritmo, como o
- * anti-flood de mensagens); com `stored` (um nome único), vai para o banco e sobrevive a um reinício.
- */
-export function limiter(max: number, windowMs: number, stored?: string) {
-  if (stored) {
-    const hits = storedHits(stored, windowMs);
-    return (key: string): boolean => {
-      if (hits.recent(key).length >= max) return false;
-      hits.add(key);
-      return true;
-    };
-  }
+/** Eventos em memória por chave, que se limpam sozinhos e podem ser liberados pelo registro de bloqueios. */
+function memoryHits(name: string, windowMs: number) {
   const hits = new Map<string, number[]>();
   setInterval(() => {
     const old = Date.now() - windowMs;
     for (const [k, v] of hits) if (v.every((t) => t < old)) hits.delete(k);
   }, windowMs).unref();
+  registerLimit(name, (hash) => {
+    for (const k of hits.keys()) if (limitKeyHash(name, k) === hash) hits.delete(k);
+  });
+  return hits;
+}
+
+/**
+ * No máximo `max` usos de cada chave por janela. Com `{ name }`, fica em memória (limites de ritmo, como o
+ * anti-flood de mensagens); com uma string (um nome único), vai para o banco e sobrevive a um reinício.
+ * O nome é o que aparece no registro de bloqueios (blocks.ts) quando o limite barra alguém.
+ */
+export function limiter(max: number, windowMs: number, id: string | { name: string }) {
+  if (typeof id === 'string') {
+    const hits = storedHits(id, windowMs);
+    return (key: string): boolean => {
+      const recent = hits.recent(key);
+      if (recent.length >= max) {
+        noteBlock(id, key, recent[0] + windowMs);
+        return false;
+      }
+      hits.add(key);
+      return true;
+    };
+  }
+  const { name } = id;
+  const hits = memoryHits(name, windowMs);
   return (key: string): boolean => {
     const now = Date.now();
     const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
     if (recent.length >= max) {
       hits.set(key, recent);
+      noteBlock(name, key, recent[0] + windowMs);
       return false;
     }
     recent.push(now);
@@ -106,7 +124,9 @@ export function windowCounter(max: number, windowMs: number, stored?: string) {
     return {
       wait(key: string) {
         const list = hits.recent(key);
-        return list.length < max ? 0 : Math.max(1, Math.ceil((list[0] + windowMs - Date.now()) / 60_000));
+        if (list.length < max) return 0;
+        noteBlock(stored, key, list[0] + windowMs);
+        return Math.max(1, Math.ceil((list[0] + windowMs - Date.now()) / 60_000));
       },
       add(key: string) {
         hits.add(key);

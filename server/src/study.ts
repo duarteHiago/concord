@@ -149,7 +149,7 @@ function requireStudy(channelId: unknown, userId: string, flag: number): Channel
   return channel;
 }
 
-const tableRate = limiter(10, 10 * 60_000);
+const tableRate = limiter(10, 10 * 60_000, { name: 'study-table' });
 
 function createTable(channel: ChannelRow, userId: string, subjectIdRaw: unknown, nameRaw: unknown): StudyTable {
   if (!tableRate(userId)) fail(429, 'Muitas mesas em pouco tempo. Espere um pouco.');
@@ -417,7 +417,7 @@ export function registerStudyRoutes(api: Router) {
   });
 
   // matérias da sala: quem gerencia os canais escolhe (nome, ícone e cor de cada uma)
-  const subjectsRate = limiter(30, 10 * 60_000);
+  const subjectsRate = limiter(30, 10 * 60_000, { name: 'study-subjects' });
   api.put('/channels/:id/study', (req, res) => {
     const me = uid(res);
     const channel = requireStudy(req.params.id, me, P.MANAGE_CHANNELS);
