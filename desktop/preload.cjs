@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('concordDesktop', {
   devInfoStatic: () => ipcRenderer.invoke('concord:dev-info-static'),
   devInfoLive: () => ipcRenderer.invoke('concord:dev-info-live'),
   openDevWindow: () => ipcRenderer.invoke('concord:open-dev-window'),
-  getSources: () => ipcRenderer.invoke('concord:sources'),
+  getSources: (kind) => ipcRenderer.invoke('concord:sources', kind),
   selectSource: (id) => ipcRenderer.invoke('concord:select-source', id),
   startAudio: (sourceId) => ipcRenderer.invoke('concord:audio-start', { sourceId }),
   stopAudio: () => ipcRenderer.invoke('concord:audio-stop'),

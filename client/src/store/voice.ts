@@ -27,7 +27,7 @@ import { closePopout } from '../lib/popout';
 import { applyVoiceProcessing, DEFAULT_GATE, DEFAULT_NOISE_STRENGTH, NOISE_LABEL, isAiMode, isBrowserMode, updateNoiseStrength, EFFECTS, updateGate, micLevels, voiceNotices, type ActiveNotice, type EffectId, type GateSettings, type MicLevel, type NoiseMode } from '../lib/voiceEffects';
 import { playSound } from '../lib/sounds';
 import { getSocket } from '../lib/socket';
-import { diagnoseH265, h265Support, type H265Diagnosis } from '../lib/h265';
+import { detectGpu, diagnoseH265, h265Support, isIntegratedGpu, type H265Diagnosis } from '../lib/h265';
 import { toast } from './toast';
 import { trustBlockMessage } from '../lib/trust';
 
@@ -239,6 +239,18 @@ voiceNotices.addEventListener('suspended', () => {
 
 const DEFAULT_SHARE: ShareSettings = { presetId: '1080p', fps: 60, audio: true, mode: 'motion', codec: 'auto', allowFallback: true, v: 2 };
 
+/**
+ * Preferências para abrir o seletor de transmissão. Em placa integrada, quem nunca escolheu a qualidade
+ * (ou está no padrão antigo, 1080p60, que ficava salvo sem a pessoa ter escolhido) começa em 720p30.
+ * Vale uma vez só: ao transmitir, a escolha é salva como v3 e passa a ser respeitada.
+ */
+export function shareSettingsForThisPc(s: ShareSettings): ShareSettings {
+  if ((s.v ?? 0) >= 3) return s;
+  const untouched = s.presetId === DEFAULT_SHARE.presetId && s.fps === DEFAULT_SHARE.fps;
+  if (untouched && isIntegratedGpu(detectGpu().name)) return { ...s, presetId: '720p', fps: 30, v: 3 };
+  return { ...s, v: 3 };
+}
+
 /** Carrega as preferências salvas, migrando o formato antigo (fps embutido no id do preset, ex.: "1080p60"). */
 function loadShareSettings(): ShareSettings {
   const raw = load<Partial<ShareSettings> & { presetId?: string }>('concord.share', {});
@@ -256,9 +268,10 @@ function loadShareSettings(): ShareSettings {
     audio: raw.audio ?? DEFAULT_SHARE.audio,
     mode: raw.mode ?? DEFAULT_SHARE.mode,
     // v2: codec automático (quem ficou em VP8 codificava a tela pelo processador e travava o PC)
-    codec: raw.v === 2 ? (raw.codec ?? DEFAULT_SHARE.codec) : 'auto',
+    codec: (raw.v ?? 0) >= 2 ? (raw.codec ?? DEFAULT_SHARE.codec) : 'auto',
     allowFallback: raw.allowFallback ?? DEFAULT_SHARE.allowFallback,
-    v: 2,
+    // v3: já passou pelo padrão conforme a placa de vídeo (shareSettingsForThisPc)
+    v: Math.max(raw.v ?? 0, 2),
   };
 }
 

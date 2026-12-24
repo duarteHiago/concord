@@ -54,6 +54,21 @@ export function gpuVendor(name: string): GpuVendor | null {
   return null;
 }
 
+/**
+ * Placa integrada ao processador (Intel UHD/Iris/Arc de notebook, Radeon dos Ryzen): divide memória e
+ * potência com o resto do PC, então transmitir em 1080p60 pesa até no desenho do Windows.
+ * Na dúvida devolve false. Os chips da Apple ficam de fora.
+ */
+export function isIntegratedGpu(name: string | null): boolean {
+  if (!name) return false;
+  const vendor = gpuVendor(name);
+  // as Intel dedicadas são as Arc A/B (A770, B580) e a antiga Iris Xe MAX
+  if (vendor === 'intel') return !/\barc\s*(pro\s*)?[ab]\d{2,3}|\bxe\s*max\b/i.test(name);
+  // "Radeon Graphics", "Vega 8" (as dedicadas são Vega 56/64), "R5 Graphics" e "780M"
+  if (vendor === 'amd') return /radeon\s*graphics|vega\s*(3|[6-9]|1[01])\b|\br[2-7]\s*graphics|radeon\s*[6-8][1-9]0m\b/i.test(name);
+  return false;
+}
+
 const SOFTWARE_RENDERER = /swiftshader|basic render|llvmpipe|softpipe|software/i;
 
 let gpuCache: GpuInfo | null = null;

@@ -3,28 +3,25 @@
 import { AppWindow, Monitor, Power, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { desktop, type DesktopSource } from '../../lib/desktop';
-import { SHARE_PRESETS, useVoice } from '../../store/voice';
+import { useDesktopSources } from '../../lib/desktopSources';
+import { SHARE_PRESETS, shareSettingsForThisPc, useVoice } from '../../store/voice';
 import { Spinner, cx } from '../ui';
 
 const QUALITIES = SHARE_PRESETS.filter((p) => p.id === '720p' || p.id === '1080p' || p.id === 'source');
 
 export function TvShareMenu({ onClose }: { onClose: () => void }) {
-  const settings = useVoice((s) => s.shareSettings);
+  const saved = useVoice((s) => s.shareSettings);
+  const [settings] = useState(() => shareSettingsForThisPc(saved));
   const sharing = useVoice((s) => s.sharing);
   const [presetId, setPresetId] = useState(QUALITIES.some((q) => q.id === settings.presetId) ? settings.presetId : '1080p');
   const [audio, setAudio] = useState(settings.audio);
-  const [sources, setSources] = useState<DesktopSource[] | null>(null);
-  const [kind, setKind] = useState<'screen' | 'window'>('screen');
+  // no app desktop, a pessoa escolhe a tela ou janela aqui mesmo; no navegador, o próprio navegador pergunta
+  const { kind, setKind, sources, screens } = useDesktopSources(!sharing);
   const [source, setSource] = useState<DesktopSource | null>(null);
 
-  // no app desktop, a pessoa escolhe a tela ou janela aqui mesmo; no navegador, o próprio navegador pergunta
   useEffect(() => {
-    if (!desktop || sharing) return;
-    void desktop.getSources().then((list) => {
-      setSources(list);
-      setSource(list.find((s) => s.kind === 'screen') ?? list[0] ?? null);
-    });
-  }, [sharing]);
+    if (screens?.[0]) setSource((cur) => cur ?? screens[0]);
+  }, [screens]);
 
   const start = () => {
     void useVoice.getState().startShare({ ...settings, presetId, audio }, source?.id);
@@ -81,18 +78,16 @@ export function TvShareMenu({ onClose }: { onClose: () => void }) {
                   </div>
                 ) : (
                   <div className="grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto">
-                    {sources
-                      .filter((s) => s.kind === kind)
-                      .map((s) => (
-                        <button
-                          key={s.id}
-                          onClick={() => setSource(s)}
-                          className={cx('overflow-hidden rounded-lg border-2 text-left', source?.id === s.id ? 'border-[#e8685a]' : 'border-transparent hover:border-white/20')}
-                        >
-                          {s.thumbnail ? <img src={s.thumbnail} alt="" className="aspect-video w-full bg-black object-cover" /> : <div className="aspect-video w-full bg-black" />}
-                          <div className="truncate px-1.5 py-1 text-[11px]">{s.name}</div>
-                        </button>
-                      ))}
+                    {sources.map((s) => (
+                      <button
+                        key={s.id}
+                        onClick={() => setSource(s)}
+                        className={cx('overflow-hidden rounded-lg border-2 text-left', source?.id === s.id ? 'border-[#e8685a]' : 'border-transparent hover:border-white/20')}
+                      >
+                        {s.thumbnail ? <img src={s.thumbnail} alt="" className="aspect-video w-full bg-black object-cover" /> : <div className="aspect-video w-full bg-black" />}
+                        <div className="truncate px-1.5 py-1 text-[11px]">{s.name}</div>
+                      </button>
+                    ))}
                   </div>
                 )}
               </>
