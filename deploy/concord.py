@@ -68,7 +68,8 @@ def cols():
 
 def clear():
     if sys.stdout.isatty():
-        sys.stdout.write("\033[2J\033[H")
+        # limpa também o histórico de rolagem: senão os logos das telas anteriores ficam empilhados em cima
+        sys.stdout.write("\033[H\033[2J\033[3J")
 
 
 # ------------------------------------------------------------------ logo
@@ -266,7 +267,7 @@ def section(title):
 
 
 def row(label, value):
-    print("    " + pad(dim(label), 22) + value)
+    print("    " + pad(dim(label), 22) + str(value))
 
 
 def table(headers, rows, colors=None):
@@ -316,7 +317,10 @@ def panel(title, draw, actions=None):
     live = False
     while True:
         header(title)
-        draw()
+        try:
+            draw()
+        except Exception as e:  # um painel com problema não derruba o console inteiro
+            print("    " + red(f"este painel deu erro: {type(e).__name__}: {e}"))
         print()
         extra = "  ".join(f"{coral('[' + k + ']')} {v[0]}" for k, v in actions.items())
         mode = green("ao vivo (qualquer tecla para)") if live else f"{coral('[a]')} ao vivo"
@@ -348,7 +352,11 @@ def menu(title, items):
             return
         for key, _, _, fn in items:
             if choice == key:
-                fn()
+                try:
+                    fn()
+                except Exception as e:  # nada derruba o console: mostra o erro e volta ao menu
+                    print("  " + red(f"deu erro: {type(e).__name__}: {e}"))
+                    pause()
                 break
 
 
