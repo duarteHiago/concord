@@ -9,6 +9,7 @@ import { desktop } from '../lib/desktop';
 import type { Me } from '../lib/types';
 import { LINK_SIGNUP_KEY, useApp, type ExternalProvider } from '../store/app';
 import { toast } from '../store/toast';
+import { CLAIM_ROLES_KEY } from '../lib/carriedRoles';
 import { BirthDateInput, birthDateError } from './BirthDate';
 import { Button, Input } from './ui';
 
@@ -16,21 +17,26 @@ const LABEL: Record<ExternalProvider, string> = { google: 'Google', discord: 'Di
 const ACCOUNT: Record<ExternalProvider, string> = { google: 'conta Google', discord: 'conta do Discord' };
 
 // o que esta instalação tem ligado (uma leitura do /config por tela aberta; o último resultado fica de ponto de partida)
-type Enabled = { google: boolean; discord: boolean };
-let enabledCache: Enabled = { google: false, discord: false };
+type Enabled = { google: boolean; discord: boolean; discordImport: boolean };
+let enabledCache: Enabled = { google: false, discord: false, discordImport: false };
 let configReq: Promise<Enabled> | null = null;
 function useEnabled() {
   const [on, setOn] = useState(enabledCache);
   useEffect(() => {
     configReq ??= api
-      .get<{ googleLogin?: boolean; discordLogin?: boolean }>('/config')
-      .then((c) => (enabledCache = { google: !!c.googleLogin, discord: !!c.discordLogin }))
+      .get<{ googleLogin?: boolean; discordLogin?: boolean; discordImport?: boolean }>('/config')
+      .then((c) => (enabledCache = { google: !!c.googleLogin, discord: !!c.discordLogin, discordImport: !!c.discordImport }))
       .finally(() => setTimeout(() => (configReq = null), 0));
     configReq.then(setOn, () => {});
   }, []);
   return on;
 }
-export const useExternalEnabled = (): Record<ExternalProvider, boolean> => useEnabled();
+/** "Trazer do Discord" ligado nesta instalação (o bot de leitura configurado). */
+export const useDiscordImportEnabled = () => useEnabled().discordImport;
+export function useExternalEnabled(): Record<ExternalProvider, boolean> {
+  const { google, discord } = useEnabled();
+  return { google, discord };
+}
 
 type HandoffResult = { token: string } | { mfa: string } | { signup: string } | { linked: true } | { error: string };
 
@@ -147,7 +153,12 @@ function ProviderButton({
         onError('');
         onStart?.();
         if (desktop) void start();
-        else location.href = `/api/auth/${provider}/start`;
+        else {
+          // vindo de um convite: volta pra ele depois do login (e, no Discord, já traz os cargos)
+          const code = useApp.getState().pendingInvite;
+          if (code) sessionStorage.setItem(PENDING_INVITE_KEY, code);
+          location.href = `/api/auth/${provider}/start${code && provider === 'discord' ? `?invite=${encodeURIComponent(code)}` : ''}`;
+        }
       }}
       className={
         provider === 'google'
@@ -158,6 +169,51 @@ function ProviderButton({
       {provider === 'google' ? <GoogleLogo /> : <DiscordLogo color="#fff" />} Entrar com {LABEL[provider]}
     </button>
   );
+}
+
+/**
+ * Vai ao Discord e volta (trazer servidor, trazer cargos). No navegador, a própria aba vai. No app desktop, o Discord
+ * abre numa janela do app e, na volta, esta página recarrega com o resultado no # (como faria no navegador).
+ */
+export async function goViaDiscord(url: string) {
+  if (!desktop) {
+    location.href = url;
+    return;
+  }
+  if (!desktop.discordWindow) throw new Error('Atualize o app do Concord para usar isso: feche e abra o app de novo, ou baixe a versão nova no site.');
+  const back = await desktop.discordWindow(new URL(url, location.origin).href);
+  if (!back) return;
+  location.hash = new URL(back).hash;
+  location.reload();
+}
+
+/** Guarda o convite enquanto a pessoa vai ao Discord (a página recarrega na volta) e entra direto nele depois. */
+export const PENDING_INVITE_KEY = 'concord.pendingInvite';
+
+/**
+ * Vai pro Discord a partir do convite de um servidor trazido de lá: o login também lê os cargos da pessoa nele.
+ * Sem login: entra ou cria a conta pelo Discord. Com login e Discord conectado: entra de novo (mesma conta).
+ * Com login e sem Discord: conecta o Discord a esta conta (com a página de confirmar).
+ */
+export async function goDiscordWithRoles(code: string) {
+  sessionStorage.setItem(PENDING_INVITE_KEY, code);
+  const me = useApp.getState().me;
+  const invite = `invite=${encodeURIComponent(code)}`;
+  if (me && !me.discordLinked) {
+    const { ticket } = await api.post<{ ticket: string }>('/me/discord/link-ticket');
+    return goViaDiscord(`/api/auth/discord/start?link=${encodeURIComponent(ticket)}&${invite}`);
+  }
+  return goViaDiscord(`/api/auth/discord/start?${invite}`);
+}
+
+/**
+ * Quem já é membro de um servidor trazido traz os cargos do Discord depois: vai ao Discord (conectando a conta,
+ * se ainda não estiver) e, na volta, o app pede os cargos (ver claimRolesNow no store).
+ */
+export async function claimDiscordRoles(serverId: string) {
+  sessionStorage.setItem(CLAIM_ROLES_KEY, serverId);
+  const { ticket } = await api.post<{ ticket: string }>('/me/discord/link-ticket');
+  return goViaDiscord(`/api/auth/discord/start?link=${encodeURIComponent(ticket)}&server=${encodeURIComponent(serverId)}`);
 }
 
 /** Botões "Entrar com Google" e "Entrar com Discord" da tela de login (só os que o servidor tiver configurados). */

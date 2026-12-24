@@ -11,6 +11,8 @@ import { MecenatoTab } from '../Mecenato';
 import { SupportTab } from '../Support';
 import { BotsTab } from '../modals/BotsTab';
 import { ShortcutsTab } from '../modals/ShortcutsTab';
+import { DiscordTab } from './DiscordTab';
+import { DiscordLogo } from '../ExternalLogin';
 import { Avatar, IconButton, cx } from '../ui';
 import { Account, Appearance, Audio, DevTab, MyProfile, Notifications, Privacy, type SettingsTab } from './SettingsSections';
 
@@ -25,6 +27,9 @@ interface Item {
   tint: string;
   render: () => ReactNode;
 }
+
+// o logo do Discord no lugar de um ícone do lucide (mesmo tamanho, na cor do texto)
+const DiscordIcon = (({ size = 18 }: { size?: number }) => <DiscordLogo size={size} color="currentColor" />) as unknown as LucideIcon;
 
 const GROUPS: { title: string; items: Item[] }[] = [
   {
@@ -56,6 +61,15 @@ const GROUPS: { title: string; items: Item[] }[] = [
         subtitle: 'O que os outros veem sem você dizer, e quem pode chamar você.',
         words: 'jogando ouvindo atividade spotify steam jogo música silenciar silenciadas bloquear sininho',
         render: () => <Privacy />,
+      },
+      {
+        id: 'discord',
+        icon: DiscordIcon,
+        tint: 'bg-[#5865F2]/15 text-[#5865F2]',
+        label: 'Discord',
+        subtitle: 'Traga o seu perfil e o seu servidor do Discord.',
+        words: 'discord importar trazer migrar servidor cargos emojis conectar entrar perfil foto bot convite',
+        render: () => <DiscordTab />,
       },
       {
         id: 'support',

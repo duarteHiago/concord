@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useApp, type Modal } from '../../store/app';
-import { DiscordLogo } from '../ExternalLogin';
+import { DiscordLogo, useDiscordImportEnabled } from '../ExternalLogin';
 
 /**
  * Chegada do Discord: o perfil passa do cartão do Discord para o do Concord, como a migração de um celular pro outro.
@@ -27,6 +27,10 @@ export function ArrivalSheet({ mode, next }: Extract<Modal, { type: 'externalArr
   const me = useApp((s) => s.me);
   const [run, setRun] = useState(0);
   const finish = () => useApp.setState({ modal: next ?? null });
+  const importOn = useDiscordImportEnabled();
+  // trazer um servidor: o código de recuperação (se houver) vem antes, ele só aparece uma vez
+  const toImport = () =>
+    useApp.setState({ modal: next?.type === 'recoveryCode' ? { ...next, next: { type: 'discordImport' } } : { type: 'discordImport' } });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && useApp.setState({ modal: next ?? null });
@@ -179,6 +183,17 @@ export function ArrivalSheet({ mode, next }: Extract<Modal, { type: 'externalArr
           >
             Continuar
           </button>
+          {signup && importOn && (
+            <button
+              type="button"
+              onClick={toImport}
+              className="arr-vem mt-1.5 flex h-11 items-center justify-center gap-2 rounded-[14px] bg-surface-2 text-sm font-extrabold text-fg ring-1 ring-line transition hover:bg-surface-3"
+              style={delay(3.4)}
+            >
+              <DiscordLogo size={16} />
+              Trazer um servidor seu de lá
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setRun((n) => n + 1)}

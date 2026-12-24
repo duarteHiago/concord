@@ -40,7 +40,7 @@ import type {
 export type ExternalProvider = 'google' | 'discord';
 
 /** Seções da página de Configurações (ver components/settings/SettingsPage.tsx). */
-export type SettingsTab = 'profile' | 'account' | 'privacy' | 'support' | 'mecenato' | 'appearance' | 'notifications' | 'audio' | 'shortcuts' | 'bots' | 'dev';
+export type SettingsTab = 'profile' | 'account' | 'privacy' | 'support' | 'mecenato' | 'appearance' | 'notifications' | 'audio' | 'shortcuts' | 'bots' | 'dev' | 'discord';
 
 /** "Já tenho conta" pelo Google: a conta de fora que espera ser ligada depois do login (ver finishLinkSignup). */
 export const LINK_SIGNUP_KEY = 'concord.linkSignup';
@@ -51,6 +51,8 @@ export const HOME = '@me';
 /** Conta com senha de antes do e-mail obrigatório, ainda sem e-mail confirmado: o app mostra só a tela do e-mail. */
 export const needsEmail = (me: Me | null) => !!me?.emailRequired && !me.email;
 import { toast } from './toast';
+import { announceCarried, CLAIM_ROLES_KEY, rolesList } from '../lib/carriedRoles';
+import type { CarriedRoles } from '../lib/types';
 import { FORUM_STATUSES } from '../../../shared/forum.ts';
 import { bindPlazaSocket } from './plaza';
 import { useVoice } from './voice';
@@ -61,7 +63,7 @@ import { useContracts } from './contracts';
 type StudyCall = { serverId: string; channelId: string; tableId: string; tableName: string; fromId: string };
 
 export type Modal =
-  | { type: 'addServer'; tab?: 'create' | 'join'; code?: string }
+  | { type: 'addServer'; tab?: 'create' | 'join'; code?: string; autoJoin?: boolean }
   | { type: 'discover' }
   | { type: 'feedback'; kind?: FeedbackKind; body?: string; area?: string }
   | { type: 'invite'; serverId: string }
@@ -76,6 +78,7 @@ export type Modal =
   | { type: 'nickname'; serverId: string; userId: string }
   | { type: 'recoveryCode'; code: string; next?: Modal; afterReset?: boolean }
   | { type: 'backupCodes'; codes: string[]; next?: Modal }
+  | { type: 'discordImport'; planId?: string }
   | { type: 'externalArrival'; provider: ExternalProvider; mode: 'signup' | 'link'; next?: Modal }
   | { type: 'image'; src: string; alt: string }
   | { type: 'roulette'; target: { kind: 'channel' | 'dm'; id: string } }
@@ -249,6 +252,19 @@ export const useApp = create<AppState>((set, get) => {
     set({ dms: [dm, ...list].sort((a, b) => b.lastMessageAt - a.lastMessageAt) });
   }
 
+  /** convite que voltou do login com Discord/Google: entra sem precisar clicar de novo */
+  let autoJoinCode: string | null = null;
+
+  /** Volta do Discord pelo "Trazer meus cargos": dá os cargos no servidor onde a pessoa já estava. */
+  async function claimRolesNow(serverId: string) {
+    try {
+      const { carried } = await api.post<{ carried: CarriedRoles }>(`/servers/${serverId}/discord-roles/claim`);
+      announceCarried(carried, false);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   /**
    * "Já tenho conta" de quem entra pelo Google (sem senha): a pessoa saiu para entrar com o outro jeito, e a conta
    * de fora que estava esperando é ligada agora, já com login.
@@ -278,7 +294,7 @@ export const useApp = create<AppState>((set, get) => {
       me,
       pendingInvite: null,
       ...(code
-        ? { modal: { type: 'addServer', tab: 'join', code } }
+        ? { modal: { type: 'addServer', tab: 'join', code, autoJoin: code === autoJoinCode } }
         : !me.settings?.onboarded
           ? { modal: { type: 'onboarding' } }
           : {}),
@@ -340,6 +356,16 @@ export const useApp = create<AppState>((set, get) => {
     socket.on('antispam:quarantined', ({ serverName, reason, until }: { serverName: string; reason: string; until: number | null }) => {
       const when = until ? `até as ${new Date(until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'até a moderação liberar';
       toast.error(`Você foi para a quarentena em ${serverName} (${reason}). Dá para ler e ouvir, mas não escrever, ${when}. Se não foi você, troque sua senha.`);
+    });
+    // chegou alguém do Discord com cargo que manda no servidor: o dono confirma
+    socket.on('discord:role-request', ({ serverId, serverName, displayName, roles }: { serverId: string; serverName: string; displayName: string; roles: string[] }) => {
+      toast.action(`${displayName} chegou do Discord em ${serverName} e era ${rolesList(roles)} lá.`, 'Ver pedido', () =>
+        get().openModal({ type: 'serverSettings', serverId, tab: 'discord' }),
+      );
+    });
+    // o dono do servidor no Discord chegou numa cópia que outra pessoa trouxe
+    socket.on('discord:guild-owner', ({ serverName, displayName }: { serverId: string; serverName: string; displayName: string }) => {
+      toast.info(`${displayName}, dono de ${serverName} no Discord, acabou de chegar aqui.`);
     });
     socket.on('antispam:released', ({ serverId }: { serverId: string }) => {
       const name = get().servers.find((s) => s.id === serverId)?.name ?? 'o servidor';
@@ -562,11 +588,24 @@ export const useApp = create<AppState>((set, get) => {
         // o convite só é aberto depois do login (startSession)
         history.replaceState(null, '', '/');
         set({ pendingInvite: match[1] });
+      } else {
+        // voltando do Discord/Google a partir de um convite: entra direto nele (e traz os cargos do Discord)
+        const kept = sessionStorage.getItem('concord.pendingInvite');
+        sessionStorage.removeItem('concord.pendingInvite');
+        if (kept && /^[\w-]{4,32}$/.test(kept) && /(google|discord)-/.test(location.hash)) {
+          set({ pendingInvite: kept });
+          autoJoinCode = kept;
+        }
       }
       // volta do login com Google ou Discord: o resultado vem no fragmento (#google-token=..., #discord-signup=...)
       // e é apagado da barra de endereço
       const hash = new URLSearchParams(location.hash.slice(1));
       let googleNote: (() => void) | null = null;
+      // volta do "Trazer do Discord": a prévia (ou o motivo de não ter dado)
+      const importPlan = hash.get('discord-import');
+      const importError = hash.get('discord-import-error');
+      if (importPlan) googleNote = () => set({ modal: { type: 'discordImport', planId: importPlan } });
+      if (importError) googleNote = () => toast.error(importError);
       for (const provider of ['google', 'discord'] as const) {
         if (![...hash.keys()].some((k) => k.startsWith(`${provider}-`))) continue;
         history.replaceState(null, '', location.pathname + location.search);
@@ -579,8 +618,12 @@ export const useApp = create<AppState>((set, get) => {
         if (ticket) set({ externalSignup: { provider, ticket } });
         if (err) googleNote = () => toast.error(err);
         if (hash.get(`${provider}-linked`)) {
-          // Discord: a animação do selo indo pra foto; Google: só o aviso
-          if (provider === 'discord') googleNote = () => set({ modal: { type: 'externalArrival', provider, mode: 'link', next: get().modal ?? undefined } });
+          // voltou do "Trazer meus cargos" de dentro do servidor: traz os cargos (a conta já estava ou acabou de ser ligada).
+          // Senão, no Discord, a animação do selo indo pra foto; no Google, só o aviso
+          const claim = provider === 'discord' ? sessionStorage.getItem(CLAIM_ROLES_KEY) : null;
+          sessionStorage.removeItem(CLAIM_ROLES_KEY);
+          if (claim) googleNote = () => void claimRolesNow(claim);
+          else if (provider === 'discord') googleNote = () => set({ modal: { type: 'externalArrival', provider, mode: 'link', next: get().modal ?? undefined } });
           else googleNote = () => toast.success('Conta Google conectada. Agora você também entra com ela.');
         }
       }

@@ -128,6 +128,52 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)
 // login com Discord: só o id da conta do Discord (uma conta do Discord entra em uma conta do Concord só)
 addColumn('users', 'discord_id', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord ON users(discord_id) WHERE discord_id IS NOT NULL');
+// servidor trazido do Discord: o mapa "cargo do Discord → cargo daqui", para quem chega entrando com o Discord
+// receber os cargos que tinha lá (até roles_until). Cargo que manda no servidor (auto = 0) espera o dono confirmar.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS discord_imports (
+    server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    guild_id TEXT NOT NULL,
+    imported_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    roles_until INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_discord_imports_guild ON discord_imports(guild_id);
+  CREATE TABLE IF NOT EXISTS discord_role_map (
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    discord_role_id TEXT NOT NULL,
+    role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    auto INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (server_id, discord_role_id)
+  );
+  -- o bot do importador fica no servidor do Discord só até postar o aviso (ou até leave_at): sai mesmo depois de um reinício
+  CREATE TABLE IF NOT EXISTS discord_bot_stays (
+    guild_id TEXT PRIMARY KEY,
+    leave_at INTEGER NOT NULL
+  );
+  -- quem chegou do Discord (entrou com o Discord e era membro do servidor de lá): "X de Y já chegaram" e o selo
+  CREATE TABLE IF NOT EXISTS discord_arrivals (
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (server_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS discord_role_requests (
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (server_id, user_id, role_id)
+  );
+`);
+// quantos membros o servidor tinha no Discord quando foi trazido (o "Y" de "X de Y já chegaram")
+addColumn('discord_imports', 'member_count', 'INTEGER');
+// quem é dono do servidor no Discord, e se foi ele quem trouxe (a cópia do dono não deixa outra ser montada)
+addColumn('discord_imports', 'guild_owner_id', 'TEXT');
+addColumn('discord_imports', 'by_guild_owner', 'INTEGER NOT NULL DEFAULT 0');
+// cada conta do Discord traz cargos uma vez por servidor (trocar de conta do Concord não repete)
+addColumn('discord_arrivals', 'discord_id', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_discord_arrivals_discord ON discord_arrivals(server_id, discord_id)');
 // selo de verificado: só quem tem Administrador no servidor configurado como autoridade da instância
 // (AUTHORITY_SERVER_ID) concede isso, em qualquer servidor ou pessoa — ver access.ts#isInstanceAuthority
 addColumn('users', 'verified', 'INTEGER NOT NULL DEFAULT 0');

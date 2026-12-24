@@ -4,6 +4,8 @@ import { ServerPatchesPanel } from '../ServerPatches';
 import { TrustRulesEditor } from '../TrustRules';
 import { AuditLog } from '../AuditLog';
 import { StoragePanel } from '../StoragePanel';
+import { DiscordRolesPanel } from '../DiscordRolesPanel';
+import { DiscordLogo } from '../ExternalLogin';
 import { AntispamPanel, canModerateQuarantine } from '../Antispam';
 import { pickImage, prepareImage, uploadImage } from '../../lib/upload';
 import { useEffect, useState } from 'react';
@@ -34,6 +36,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
     { id: 'overview', label: 'Visão geral', icon: <Wrench size={16} />, show: has(perms, P.MANAGE_SERVER) || !!me?.isAuthority },
     { id: 'roles', label: 'Cargos', icon: <Shield size={16} />, show: has(perms, P.MANAGE_ROLES) },
     { id: 'members', label: 'Membros', icon: <Users size={16} />, show: true },
+    { id: 'discord', label: 'Do Discord', icon: <DiscordLogo size={16} color="currentColor" />, show: has(perms, P.MANAGE_ROLES) && !!detail.server.fromDiscord },
     { id: 'invites', label: 'Convites', icon: <Link2 size={16} />, show: has(perms, P.CREATE_INVITE) },
     { id: 'bans', label: 'Banidos', icon: <Ban size={16} />, show: has(perms, P.BAN_MEMBERS) },
     { id: 'trust', label: 'Segurança', icon: <ShieldCheck size={16} />, show: has(perms, P.MANAGE_SERVER) },
@@ -80,6 +83,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
           {current === 'roles' && <Roles detail={detail} />}
           {current === 'members' && <Members detail={detail} />}
           {current === 'invites' && <Invites detail={detail} />}
+          {current === 'discord' && <DiscordRolesPanel detail={detail} />}
           {current === 'bans' && <Bans detail={detail} />}
           {current === 'audit' && <AuditLog serverId={detail.server.id} />}
           {current === 'storage' && <StoragePanel detail={detail} />}

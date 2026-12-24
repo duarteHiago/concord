@@ -28,6 +28,7 @@ import { FinePixModal, PranksModal, RenewalModal } from '../Mecenato';
 import { BackupCodesModal } from '../TwoFactor';
 import { MembersModal } from '../MemberList';
 import { ArrivalSheet } from './ArrivalSheet';
+import { DiscordImportSheet } from './DiscordImportSheet';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -51,7 +52,7 @@ function modalKey(modal: ModalState): string {
 function ModalSwitch({ modal }: { modal: ModalState }) {
   switch (modal.type) {
     case 'addServer':
-      return <AddServerModal initialTab={modal.tab} code={modal.code} />;
+      return <AddServerModal initialTab={modal.tab} code={modal.code} autoJoin={modal.autoJoin} />;
     case 'discover':
       return <DiscoverModal />;
     case 'feedback':
@@ -87,6 +88,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <RecoveryCodeModal {...modal} />;
     case 'backupCodes':
       return <BackupCodesModal {...modal} />;
+    case 'discordImport':
+      return <DiscordImportSheet {...modal} />;
     case 'externalArrival':
       return <ArrivalSheet {...modal} />;
     case 'members':

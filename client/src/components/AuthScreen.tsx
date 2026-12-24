@@ -157,7 +157,11 @@ export function AuthScreen() {
               <div className="min-w-0">
                 <div className="text-xs text-fg-muted">Você foi convidado para</div>
                 <div className="truncate font-bold">{invite.server.name}</div>
-                <div className="text-xs text-fg-subtle">{invite.memberCount} membro(s) · entre ou crie sua conta para aceitar</div>
+                <div className="text-xs text-fg-subtle">
+                  {invite.discordRoles
+                    ? 'Veio do Discord: entre com ele e chegue com seus cargos'
+                    : `${invite.memberCount} membro(s) · entre ou crie sua conta para aceitar`}
+                </div>
               </div>
             </div>
           )}

@@ -10,6 +10,7 @@ import { toast } from '../store/toast';
 import { useVoice } from '../store/voice';
 import { Avatar, RoleDot, VerifiedBadge, cx } from './ui';
 import { PATCH_TILTS, PatchBadge } from './PatchBadge';
+import { DiscordLogo } from './ExternalLogin';
 import { SupporterPatch } from './SupporterPatch';
 import { usePatchInspect } from '../store/patchInspect';
 import { FriendButton } from './Friends';
@@ -197,6 +198,12 @@ export function MemberPopover() {
           <div className="text-sm text-fg-muted">
             {member.nickname ? `${member.displayName} · ` : ''}@{member.username}
           </div>
+          {member.fromDiscord && (
+            // chegou do servidor do Discord de onde este foi trazido
+            <div title="Era membro do servidor no Discord e chegou por ele" className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[#5865F2]/15 px-2.5 py-0.5 text-xs font-semibold text-[#8b93ff]">
+              <DiscordLogo color="currentColor" size={12} /> veio do Discord
+            </div>
+          )}
           {member.mecenasBy && (
             <div className="mt-1 flex items-center gap-1 text-xs font-semibold text-warn">
               <Gem size={12} /> Mecenas: @{member.mecenasBy}

@@ -19,9 +19,11 @@ export const config = {
   publicUrl: (env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
   google: { clientId: env.GOOGLE_CLIENT_ID ?? '', clientSecret: env.GOOGLE_CLIENT_SECRET ?? '' },
   // login com Discord (app do Discord Developer Portal). Sem as duas chaves, o botão some do app.
+  // Com o token do bot também, aparece "Trazer do Discord" (o bot só lê a estrutura do servidor e sai).
   discord: {
     clientId: (env.DISCORD_CLIENT_ID ?? '').trim(),
     clientSecret: (env.DISCORD_CLIENT_SECRET ?? '').trim(),
+    botToken: (env.DISCORD_BOT_TOKEN ?? '').trim(),
   },
   // e-mail de recuperação de senha (opcional), enviado pela API do Brevo. Sem chave, a função some do app.
   mail: { brevoKey: env.BREVO_API_KEY ?? '', from: (env.MAIL_FROM ?? '').trim(), fromName: env.MAIL_FROM_NAME || 'Concord', logoUrl: env.MAIL_LOGO_URL || '' },

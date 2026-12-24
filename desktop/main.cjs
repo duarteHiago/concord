@@ -568,6 +568,75 @@ handle('concord:oauth-auth', (_e, provider, link) => {
 });
 handle('concord:oauth-auth-cancel', () => googleAuth?.cancel());
 
+// "Trazer do Discord" e "Trazer meus cargos": o Discord abre numa janela do próprio app, não no navegador padrão,
+// porque o resultado (a prévia do servidor, os cargos) é da conta logada aqui. Na volta ao Concord a janela fecha e
+// devolve o endereço final para a página, que o abre (o resultado vem no #, como no navegador).
+// A janela usa uma sessão separada: o login do Discord não se mistura com a do Concord.
+let discordWin = null;
+function openDiscordWindow(url) {
+  const origin = serverOrigin();
+  let start;
+  try {
+    start = new URL(String(url));
+  } catch {
+    throw new Error('Endereço inválido');
+  }
+  const allowed =
+    (start.origin === origin && start.pathname.startsWith('/api/')) ||
+    (start.protocol === 'https:' && (start.hostname === 'discord.com' || start.hostname.endsWith('.discord.com')));
+  if (!allowed) throw new Error('Endereço não permitido');
+  if (discordWin && !discordWin.isDestroyed()) discordWin.close();
+  return new Promise((resolve) => {
+    const child = new BrowserWindow({
+      parent: win ?? undefined,
+      width: 520,
+      height: 780,
+      autoHideMenuBar: true,
+      title: 'Discord · Concord',
+      icon: APP_ICON,
+      backgroundColor: '#313338',
+      webPreferences: { contextIsolation: true, sandbox: true, partition: 'persist:discord' },
+    });
+    discordWin = child;
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+      if (!child.isDestroyed()) child.close();
+      if (value && win && !win.isDestroyed()) {
+        if (win.isMinimized()) win.restore();
+        win.focus();
+      }
+    };
+    // voltou para uma página do Concord que não é da API: acabou (o resultado está no #)
+    const watch = (event, next) => {
+      try {
+        const n = new URL(next);
+        if (n.origin === origin && !n.pathname.startsWith('/api/')) {
+          event.preventDefault();
+          finish(n.href);
+        } else if (n.origin !== origin && n.protocol !== 'https:') {
+          event.preventDefault();
+        }
+      } catch {
+        event.preventDefault();
+      }
+    };
+    child.webContents.on('will-redirect', watch);
+    child.webContents.on('will-navigate', watch);
+    child.webContents.setWindowOpenHandler(({ url: u }) => {
+      if (/^https?:\/\//.test(u)) openLink(u);
+      return { action: 'deny' };
+    });
+    child.on('closed', () => {
+      if (discordWin === child) discordWin = null;
+      finish(null);
+    });
+    void child.loadURL(start.href);
+  });
+}
+handle('concord:discord-window', (_e, url) => openDiscordWindow(url));
 
 // ------------------------------------------------------------------ atividade ("Jogando…", "Ouvindo…")
 //
