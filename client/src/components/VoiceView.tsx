@@ -53,6 +53,7 @@ import { isPoppedOut, popOutVideo } from '../lib/popout';
 import { toast } from '../store/toast';
 import { onVisibilityChange } from '../lib/visibility';
 import { MobileBackButton } from './MobileNav';
+import { StreamFullscreen, nativeFullscreen } from './StreamFullscreen';
 import { Avatar, AvatarStack, Button, LivePill, Spinner, cx } from './ui';
 import { SearchButton } from './modals/SearchMessages';
 import { useRoomChat } from './RoomChatDock';
@@ -685,6 +686,8 @@ function Tile({
   const setShowOwnScreen = useVoice((s) => s.setShowOwnScreen);
   const ref = useRef<HTMLDivElement>(null);
   const [isFullscreen, setFullscreen] = useState(false);
+  /** tela cheia feita pelo app, onde o navegador não tem a dele (iPhone) */
+  const [expanded, setExpanded] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const openPopover = usePopover((s) => s.open);
   const deafened = useDeafened(detail.server.id, p.identity);
@@ -698,8 +701,15 @@ function Tile({
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void ref.current?.requestFullscreen();
+    else if (nativeFullscreen()) void ref.current?.requestFullscreen();
+    else if (hasScreen && (isLocal || watching)) setExpanded(true);
   };
+
+  // a transmissão acabou com a tela ampliada: a próxima não abre ampliada sozinha
+  const hasScreen = kind === 'screen' && !!p.getTrackPublication(Track.Source.ScreenShare)?.track;
+  useEffect(() => {
+    if (!hasScreen) setExpanded(false);
+  }, [hasScreen]);
 
   const shape = focused ? 'h-full w-full' : compact ? 'h-full w-full rounded-[20px]' : 'h-full w-full rounded-[24px]';
 
@@ -708,6 +718,8 @@ function Tile({
     const track = pub?.track as LocalTrack | RemoteTrack | undefined;
     const canView = isLocal || watching;
     const hideOwn = isLocal && shareIsScreen && !showOwnScreen;
+    // sem a tela cheia do navegador, só dá para ampliar quando tem imagem
+    const canExpand = canView && !!track && !hideOwn && !(!isLocal && blocked);
     const watcherPeople = (viewers ?? []).map((t) => {
       const member = detail.members.find((m) => m.id === t.participant.identity);
       return {
@@ -817,10 +829,15 @@ function Tile({
                 <Flag size={16} />
               </OverlayButton>
             )}
-            <OverlayButton label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'} onClick={toggleFullscreen}>
-              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </OverlayButton>
+            {(nativeFullscreen() || canExpand) && (
+              <OverlayButton label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'} onClick={toggleFullscreen}>
+                {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </OverlayButton>
+            )}
           </div>
+        )}
+        {expanded && canExpand && track && (
+          <StreamFullscreen track={track} label={`Tela de ${isLocal ? 'você' : name}`} onClose={() => setExpanded(false)} />
         )}
       </div>
     );
