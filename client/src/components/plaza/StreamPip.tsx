@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Maximize, Maximize2, Volume2, VolumeX, X } f
 import { Track, type LocalTrack, type RemoteTrack } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { useVoice } from '../../store/voice';
+import { StreamFullscreen, nativeFullscreen } from '../StreamFullscreen';
 import { Spinner } from '../ui';
 
 const MIN_W = 240;
@@ -29,6 +30,8 @@ export function StreamPip({
   const volume = useVoice((s) => s.streamVolumes[userId] ?? 1);
   const setVolume = useVoice((s) => s.setVolume);
   const boxRef = useRef<HTMLDivElement>(null);
+  /** tela cheia feita pelo app, onde o navegador não tem a dele (iPhone) */
+  const [expanded, setExpanded] = useState(false);
   const [rect, setRect] = useState(() => {
     // celular: quase a largura toda, centralizada e abaixo da barra de cima (e do entalhe do iPhone)
     const narrow = window.innerWidth < 768;
@@ -46,6 +49,11 @@ export function StreamPip({
 
   const participant = room ? (room.localParticipant.identity === userId ? room.localParticipant : room.remoteParticipants.get(userId)) : undefined;
   const track = participant?.getTrackPublication(Track.Source.ScreenShare)?.track as LocalTrack | RemoteTrack | undefined;
+
+  // a transmissão acabou com a tela ampliada: a próxima não abre ampliada sozinha
+  useEffect(() => {
+    if (!track) setExpanded(false);
+  }, [track]);
 
   const drag = (e: React.PointerEvent, mode: 'move' | 'resize') => {
     e.preventDefault();
@@ -106,6 +114,7 @@ export function StreamPip({
       className="animate-pop-in absolute z-[65] select-none"
       style={{ left: rect.x, top: rect.y, width: rect.w }}
     >
+      {expanded && track && <StreamFullscreen track={track} label={`Transmissão de ${name}`} onClose={() => setExpanded(false)} />}
       {/* antena */}
       <div className="pointer-events-none absolute -top-7 left-1/2 h-8 w-16 -translate-x-1/2">
         <span className="absolute bottom-0 left-1/2 h-8 w-[3px] origin-bottom -rotate-[28deg] rounded bg-[#4b4470]" />
@@ -122,7 +131,10 @@ export function StreamPip({
           </button>
           <button
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => void boxRef.current?.querySelector('video')?.requestFullscreen()}
+            onClick={() => {
+              if (nativeFullscreen()) void boxRef.current?.querySelector('video')?.requestFullscreen();
+              else if (track) setExpanded(true);
+            }}
             title="Tela cheia"
             aria-label="Tela cheia"
             className="rounded-lg p-1 hover:bg-white/10"
